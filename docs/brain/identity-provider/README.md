@@ -1,6 +1,10 @@
 # Identity Provider / OpenID Provider
 
-> **Estado:** Borrador (en construcción) **Versión:** 0.1.0
+| Campo | Valor |
+| --- | --- |
+| **Estado:** | Borrador (en construcción) |
+| **Versión:** | 0.2.0 |
+| **Responsable:** | `briancastro-bc` |
 
 El ámbito actual define la documentación específica para el desarrollo de un servidor de autorización basado en el marco de trabajo OAuth2.0 y autenticación basada en el prótocolo OpenID Connect (IEFT RFC 6749 and 6750). Dicho servidor es propio y no consume un proveedor de autorización y autenticación externo.
 
@@ -45,9 +49,17 @@ El stack tecnológico definido en la tabla a continuación únicamente hace part
 
 | Contexto | Descripción | Fuente |
 | -------- | ----------- | ------ |
-| Dynamic Client Registration | Documentación asociada al registro dinámico de nuevos clientes para asociar al flujo de OAuth2.0 | `./client-registry` |
-| Identity and Accounts | Identidad y cuentas de los usuarios (o resource owners), son la fuente y dueños de la información persistida en el ***resource-server*** | `./identity-and-accounts` |
-| Authentication | Proceso de autenticación de usuarios finales | `./authentication` |
-| Authorization | Proceso de autorización de clientes por medio de los usuarios finales | `./authorization` |
-| Consent and grants | Proceso de consentimiento de usuarios y permisos | `./consent-and-grants/` |
-|  
+| **Dynamic Client Registration** | Documentación asociada al registro dinámico de nuevos clientes para asociar al flujo de OAuth2.0 | `./client-registry` |
+| **Identity and Accounts** | Identidad y cuentas de los usuarios (o resource owners), son la fuente y dueños de la información persistida en el ***resource-server*** | `./identity-and-accounts` |
+| **Authentication** | Proceso de autenticación de usuarios finales | `./authentication` |
+| **Authorization** | Proceso de autorización de clientes por medio de los usuarios finales | `./authorization` |
+| **Consent and grants** | Proceso de consentimiento de usuarios y permisos | `./consent-and-grants/` |
+| **Key Management** | Manejo de llaves y algoritmos RS256/ED256 | `./key-management` |
+
+## Reglas generales de la aplicación
+
+...
+
+## Convenciones
+
+...

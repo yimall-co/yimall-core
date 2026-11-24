@@ -1,10 +1,10 @@
 # SPEC: client-registry (registro dinámico de clientes OAuth 2.0 / OpenID Connect)
 
 | Campo | Valor |
-|---|---|
+| --- | --- |
 | Estado | en revisión |
 | Versión | 0.3.1 |
-| Responsable | Brian Castro |
+| Responsable | `briancastro-bc` |
 | Última actualización | 2026-11-23 |
 | Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) |
 

@@ -1,0 +1,240 @@
+//! Transacción con *overlay* sobre el almacén en memoria.
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::MutexGuard;
+use std::sync::atomic::Ordering;
+
+use super::store::{Shared, State, lock_state};
+use crate::client_registry::application::ports::{RegistrationAttemptLog, Transaction};
+use crate::client_registry::domain::{
+	AuditEvent, AuditLog, Client, ClientId, ClientRepository, InitialAccessToken,
+	InitialAccessTokenId, InitialAccessTokenRepository, TokenHash,
+};
+use crate::shared_kernel::{DomainError, Timestamp};
+use std::sync::Mutex;
+
+/// Copia lo que se guarda: el estado, sin eventos pendientes (D-30).
+fn stored_client(client: &Client) -> Client {
+	let mut copy = client.clone();
+	copy.pull_events();
+	copy
+}
+
+fn stored_token(token: &InitialAccessToken) -> InitialAccessToken {
+	let mut copy = token.clone();
+	copy.pull_events();
+	copy
+}
+
+struct ClientOverlay<'a> {
+	base: &'a Mutex<State>,
+	pending: HashMap<String, Client>,
+}
+
+impl ClientOverlay<'_> {
+	fn exists(&self, id: &ClientId) -> Result<bool, DomainError> {
+		if self.pending.contains_key(id.as_str()) {
+			return Ok(true);
+		}
+		Ok(lock_state(self.base)?.clients.contains_key(id.as_str()))
+	}
+}
+
+impl ClientRepository for ClientOverlay<'_> {
+	fn get(&self, id: &ClientId) -> Result<Option<Client>, DomainError> {
+		if let Some(client) = self.pending.get(id.as_str()) {
+			return Ok(Some(client.clone()));
+		}
+		Ok(lock_state(self.base)?.clients.get(id.as_str()).cloned())
+	}
+
+	fn insert(&mut self, client: &Client) -> Result<(), DomainError> {
+		if self.exists(client.id())? {
+			return Err(DomainError::conflict("el client_id ya existe (BR-010)"));
+		}
+		self.pending
+			.insert(client.id().as_str().to_owned(), stored_client(client));
+		Ok(())
+	}
+
+	fn save(&mut self, client: &Client) -> Result<(), DomainError> {
+		if !self.exists(client.id())? {
+			return Err(DomainError::not_found("el cliente no existe"));
+		}
+		self.pending
+			.insert(client.id().as_str().to_owned(), stored_client(client));
+		Ok(())
+	}
+}
+
+struct TokenOverlay<'a> {
+	base: &'a Mutex<State>,
+	pending: HashMap<String, InitialAccessToken>,
+}
+
+impl TokenOverlay<'_> {
+	fn id_exists(&self, id: &InitialAccessTokenId) -> Result<bool, DomainError> {
+		if self.pending.contains_key(id.as_str()) {
+			return Ok(true);
+		}
+		Ok(lock_state(self.base)?.tokens.contains_key(id.as_str()))
+	}
+}
+
+impl InitialAccessTokenRepository for TokenOverlay<'_> {
+	fn get(&self, id: &InitialAccessTokenId) -> Result<Option<InitialAccessToken>, DomainError> {
+		if let Some(token) = self.pending.get(id.as_str()) {
+			return Ok(Some(token.clone()));
+		}
+		Ok(lock_state(self.base)?.tokens.get(id.as_str()).cloned())
+	}
+
+	fn find_by_hash(&self, hash: &TokenHash) -> Result<Option<InitialAccessToken>, DomainError> {
+		if let Some(token) = self.pending.values().find(|t| t.token_hash() == hash) {
+			return Ok(Some(token.clone()));
+		}
+		let state = lock_state(self.base)?;
+		// Un token ya presente en el overlay se vio arriba con su versión
+		// más reciente.
+		Ok(state
+			.tokens
+			.values()
+			.find(|t| t.token_hash() == hash && !self.pending.contains_key(t.id().as_str()))
+			.cloned())
+	}
+
+	fn insert(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
+		if self.id_exists(token.id())? || self.find_by_hash(token.token_hash())?.is_some() {
+			return Err(DomainError::conflict(
+				"el initial access token ya existe (id o hash repetido)",
+			));
+		}
+		self.pending
+			.insert(token.id().as_str().to_owned(), stored_token(token));
+		Ok(())
+	}
+
+	fn save(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
+		if !self.id_exists(token.id())? {
+			return Err(DomainError::not_found("el initial access token no existe"));
+		}
+		self.pending
+			.insert(token.id().as_str().to_owned(), stored_token(token));
+		Ok(())
+	}
+}
+
+#[derive(Default)]
+struct AuditOverlay {
+	pending: Vec<AuditEvent>,
+}
+
+impl AuditLog for AuditOverlay {
+	fn append(&mut self, event: AuditEvent) -> Result<(), DomainError> {
+		self.pending.push(event);
+		Ok(())
+	}
+}
+
+struct AttemptOverlay<'a> {
+	base: &'a Mutex<State>,
+	pending: Vec<(IpAddr, Timestamp)>,
+}
+
+impl RegistrationAttemptLog for AttemptOverlay<'_> {
+	fn completed_since(&self, ip: IpAddr, since: Timestamp) -> Result<Vec<Timestamp>, DomainError> {
+		let mut found: Vec<Timestamp> = lock_state(self.base)?
+			.attempts
+			.get(&ip)
+			.map(|all| {
+				all.iter()
+					.copied()
+					.filter(|at| !at.is_before(since))
+					.collect()
+			})
+			.unwrap_or_default();
+		found.extend(
+			self.pending
+				.iter()
+				.filter(|(pending_ip, at)| *pending_ip == ip && !at.is_before(since))
+				.map(|(_, at)| *at),
+		);
+		Ok(found)
+	}
+
+	fn record_completed(&mut self, ip: IpAddr, at: Timestamp) -> Result<(), DomainError> {
+		self.pending.push((ip, at));
+		Ok(())
+	}
+}
+
+/// Transacción en curso: tiene el cerrojo de serialización y escribe solo en
+/// sus *overlays*; `commit` los aplica de una vez y soltarla los descarta.
+pub(super) struct MemoryTransaction<'a> {
+	shared: &'a Shared,
+	clients: ClientOverlay<'a>,
+	tokens: TokenOverlay<'a>,
+	audit: AuditOverlay,
+	attempts: AttemptOverlay<'a>,
+	/// Se suelta al final (después de aplicar o descartar).
+	_gate: MutexGuard<'a, ()>,
+}
+
+impl<'a> MemoryTransaction<'a> {
+	pub(super) fn new(shared: &'a Shared, gate: MutexGuard<'a, ()>) -> Self {
+		Self {
+			shared,
+			clients: ClientOverlay {
+				base: &shared.state,
+				pending: HashMap::new(),
+			},
+			tokens: TokenOverlay {
+				base: &shared.state,
+				pending: HashMap::new(),
+			},
+			audit: AuditOverlay::default(),
+			attempts: AttemptOverlay {
+				base: &shared.state,
+				pending: Vec::new(),
+			},
+			_gate: gate,
+		}
+	}
+}
+
+impl Transaction for MemoryTransaction<'_> {
+	fn clients(&mut self) -> &mut dyn ClientRepository {
+		&mut self.clients
+	}
+
+	fn initial_access_tokens(&mut self) -> &mut dyn InitialAccessTokenRepository {
+		&mut self.tokens
+	}
+
+	fn audit(&mut self) -> &mut dyn AuditLog {
+		&mut self.audit
+	}
+
+	fn registration_attempts(&mut self) -> &mut dyn RegistrationAttemptLog {
+		&mut self.attempts
+	}
+
+	fn commit(self: Box<Self>) -> Result<(), DomainError> {
+		if self.shared.fail_next_commit.swap(false, Ordering::SeqCst) {
+			return Err(DomainError::unavailable(
+				"fallo de almacenamiento simulado: no se guardó nada",
+			));
+		}
+		let mut state = lock_state(&self.shared.state)?;
+		// Todo bajo un único cerrojo: las consultas ven todo o nada.
+		let this = *self;
+		state.clients.extend(this.clients.pending);
+		state.tokens.extend(this.tokens.pending);
+		state.audit.extend(this.audit.pending);
+		for (ip, at) in this.attempts.pending {
+			state.attempts.entry(ip).or_default().push(at);
+		}
+		Ok(())
+	}
+}
