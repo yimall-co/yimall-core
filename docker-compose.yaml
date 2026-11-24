@@ -1,0 +1,22 @@
+# PostgreSQL NO se define aquí: se reutiliza el contenedor `postgres` (v15) que
+# ya existe y publica el puerto 5432 en el host. El servidor lo alcanza por
+# `host.docker.internal`.
+services:
+  server:
+    build:
+      context: ./apps/identity-provider
+      target: final
+    ports:
+      - 8443:8443
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - IDP_BIND_ADDR=0.0.0.0:8443
+      - IDP_TLS_CERT_PATH=/certs/cert.pem
+      - IDP_TLS_KEY_PATH=/certs/key.pem
+      - IDP_REGISTRATION_ENDPOINT=https://localhost:8443/register
+      # La clave sale del entorno del host (p. ej. de un .env junto a este archivo).
+      - IDP_DATABASE_URL=postgres://yito:${POSTGRES_PASSWORD}@host.docker.internal:5432/idp-db
+      - IDP_ADMIN_TOKEN=${IDP_ADMIN_TOKEN:-}
+    volumes:
+      - ${IDP_CERTS_DIR:-~/.idp-dev-certs}:/certs:ro
