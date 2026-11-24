@@ -54,7 +54,7 @@ El stack tecnológico definido en la tabla a continuación únicamente hace part
 | **Authentication** | Proceso de autenticación de usuarios finales | `./authentication` |
 | **Authorization** | Proceso de autorización de clientes por medio de los usuarios finales | `./authorization` |
 | **Consent and grants** | Proceso de consentimiento de usuarios y permisos | `./consent-and-grants/` |
-| **Key Management** | Manejo de llaves y algoritmos RS256/ED256 | `./key-management` |
+| **Key Management** | Generación, custodia, rotación y publicación (JWKS y descubrimiento) de las claves del Identity Provider. Firma RS256, ES256 y EdDSA; cifrado RSA-OAEP y RSA-OAEP-256 | `./key-management` |
 
 ## Reglas generales de la aplicación
 

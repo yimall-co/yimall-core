@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-071, FR-072, FR-090, BR-004, NFR-009 |
+| Requisitos cubiertos | FR-070, FR-071, FR-072, FR-090, BR-004, BR-022, NFR-009 |
 | Depende de | ninguna (el administrador se autentica mediante el contexto `identity-and-accounts`) |
 
 ## Historia
@@ -17,7 +17,7 @@
 
 El initial access token es la única forma de registrar un cliente con `client_credentials` ([US-008](US-008-token-registration.md)). Solo el administrador lo emite, por la API de administración. Sirve para un solo intento de registro y expira 24 horas después de emitido (BR-004). La respuesta devuelve su valor y su fecha y hora de expiración. El registro guarda el token solo como hash (NFR-009). Mientras el token no se haya usado, el administrador puede revocarlo; desde ese momento queda invalidado y un registro que lo presente recibe 401 `invalid_token` (FR-090, FR-010).
 
-Todas las operaciones de la API de administración exigen que la solicitud esté autenticada como administrador por el contexto `identity-and-accounts`, fuera del alcance de este documento; si no lo está, el registro la rechaza sin ejecutar la operación (FR-070). El código de respuesta de ese rechazo es la pregunta OQ-026, que no bloquea esta historia.
+Todas las operaciones de la API de administración exigen que la solicitud esté autenticada como administrador por el contexto `identity-and-accounts`, fuera del alcance de este documento; si no lo está, el registro responde 401 `unauthenticated` (sin autenticar) o 403 `forbidden` (no es administrador) sin ejecutar la operación (FR-070, BR-022).
 
 ## Criterios de aceptación
 
@@ -49,30 +49,28 @@ Característica: Emisión y revocación de initial access tokens
 		Y un registro que presente "iat-7Q2x" el 2026-11-23 a las 13:00:00 UTC recibe código 401 y el error "invalid_token"
 		Y no se crea ningún cliente
 
-	# El código de respuesta del rechazo es la pregunta OQ-026.
 	@FR-070
 	Esquema del escenario: Una solicitud que no está autenticada como administrador no emite ningún token
 		Dado una solicitud a la API de administración <credencial>
 		Cuando la solicitud pide un initial access token
-		Entonces el registro la rechaza sin ejecutar la operación
+		Entonces el registro responde con código <código> y el error "<error>" sin ejecutar la operación
 		Y no se emite ningún initial access token
 
 		Ejemplos:
-			| credencial                                                                                  |
-			| sin ninguna credencial                                                                      |
-			| autenticada por el contexto "identity-and-accounts" como un usuario que no es administrador |
+			| credencial                                                                                  | código | error           |
+			| sin ninguna credencial                                                                      | 401    | unauthenticated |
+			| autenticada por el contexto "identity-and-accounts" como un usuario que no es administrador | 403    | forbidden       |
 
-	# El código de respuesta del rechazo es la pregunta OQ-026.
 	@FR-070 @FR-090
 	Escenario: Una solicitud sin credenciales de administrador no revoca el token
 		Dado un initial access token "iat-7Q2x" emitido y sin usar
 		Y una solicitud a la API de administración sin ninguna credencial
 		Cuando la solicitud pide revocar "iat-7Q2x"
-		Entonces el registro la rechaza sin ejecutar la operación
+		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y "iat-7Q2x" sigue siendo válido para un registro con token
 ```
 
-> **Nota (OQ-026):** el código y el error con que la API de administración rechaza una solicitud no autenticada como administrador es la pregunta OQ-026. No bloquea la historia: los escenarios exigen el rechazo sin ejecutar la operación, no un código concreto. El SPEC tampoco define la respuesta si el administrador intenta revocar un token ya usado; BR-004 solo permite revocarlo mientras no se haya usado.
+> **Nota:** el SPEC no define la respuesta si el administrador intenta revocar un token ya usado; BR-004 solo permite revocarlo mientras no se haya usado.
 
 ## Reglas de negocio aplicadas
 
@@ -91,7 +89,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 | Respuesta | Valor del token y fecha y hora de expiración | FR-071 |
 | Expiración | Emisión + 24 horas | FR-072; el instante exacto de las 24 h es la pregunta OQ-025 |
 | Almacenamiento del token | Solo el hash | NFR-009 |
-| Rechazo por falta de autenticación | Sin ejecutar la operación | FR-070; código: OQ-026 |
+| Rechazo por falta de autenticación | Sin ejecutar la operación | FR-070; 401 `unauthenticated` o 403 `forbidden` (BR-022) |
 
 ## Fuera del alcance de esta historia
 
@@ -101,7 +99,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 
 ## Preguntas abiertas
 
-- ninguna (OQ-025 y OQ-026, sobre el instante exacto de expiración y el código de rechazo, no bloquean esta historia)
+- ninguna (OQ-025, sobre el instante exacto de expiración, no bloquea esta historia)
 
 ## Verificación INVEST
 
@@ -118,7 +116,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
 
 ## Definición de terminado
 

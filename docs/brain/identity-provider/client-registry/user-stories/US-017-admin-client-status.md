@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-075, FR-076, FR-077, FR-078, FR-079, BR-009 |
+| Requisitos cubiertos | FR-066, FR-068, FR-070, FR-075, FR-076, FR-077, FR-078, FR-079, FR-094, BR-009, BR-022 |
 | Depende de | US-001 |
 
 ## Historia
@@ -59,7 +59,7 @@ Característica: Cambios de estado de un cliente por el administrador
 	Esquema del escenario: Un cliente revocado no admite cambios de estado
 		Dado un cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" en estado revocado
 		Cuando el administrador intenta <operación> el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d"
-		Entonces el registro rechaza la operación
+		Entonces el registro responde con código 409 y el error "invalid_state_transition"
 		Y el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" sigue en estado revocado
 
 		Ejemplos:
@@ -72,7 +72,7 @@ Característica: Cambios de estado de un cliente por el administrador
 	Esquema del escenario: Una transición de estado inexistente se rechaza sin cambiar el estado
 		Dado un cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" en estado <estado>
 		Cuando el administrador intenta <operación> el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d"
-		Entonces el registro rechaza la operación
+		Entonces el registro responde con código 409 y el error "invalid_state_transition"
 		Y el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" sigue en estado <estado>
 
 		Ejemplos:
@@ -87,17 +87,19 @@ Característica: Cambios de estado de un cliente por el administrador
 		Cuando el registro procesa la actualización
 		Entonces el registro responde a la actualización con código 401 y el error "invalid_token"
 
-	# El código de respuesta del rechazo es la pregunta OQ-026.
 	@FR-070
 	Escenario: Un cambio de estado sin credenciales de administrador se rechaza
 		Dado un cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" en estado activo
 		Y una solicitud a la API de administración sin ninguna credencial que pide suspender "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d"
 		Cuando el registro procesa la solicitud
-		Entonces el registro la rechaza sin ejecutar la operación
+		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" sigue en estado activo
-```
 
-> **Nota (OQ-026):** el código y el error con que la API de administración rechaza una solicitud no autenticada como administrador, y los rechazos de FR-078 y FR-079, son la pregunta OQ-026. No bloquea la historia: los escenarios exigen el rechazo sin cambiar el estado, no un código concreto.
+	@FR-094 @BR-022
+	Escenario: Un cambio de estado de un client_id inexistente responde 404
+		Cuando el administrador intenta suspender el cliente "zzzz0000000000000000000000000000zz"
+		Entonces el registro responde con código 404 y el error "not_found"
+```
 
 ## Reglas de negocio aplicadas
 
@@ -114,8 +116,8 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 | API de administración: suspender | Solo desde activo | FR-075 |
 | API de administración: reactivar | Solo desde suspendido | FR-076 |
 | API de administración: revocar | Desde activo o suspendido | FR-077 |
-| Rechazo | Transición inexistente o cliente revocado | FR-078, FR-079; código: OQ-026 |
-| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; código del rechazo: OQ-026 |
+| Rechazo | Transición inexistente o cliente revocado | FR-078, FR-079; 409 `invalid_state_transition`; `client_id` inexistente: 404 `not_found` (FR-094, BR-022) |
+| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; 401 `unauthenticated` o 403 `forbidden` (BR-022) |
 
 ## Fuera del alcance de esta historia
 
@@ -127,7 +129,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 
 ## Preguntas abiertas
 
-- ninguna (OQ-026, sobre el código de los rechazos, y OQ-029, sobre el efecto de la suspensión en el contexto `authorization`, no bloquean esta historia)
+- ninguna (OQ-029, sobre el efecto de la suspensión en el contexto `authorization`, no bloquean esta historia)
 
 ## Verificación INVEST
 
@@ -144,7 +146,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
 
 ## Definición de terminado
 

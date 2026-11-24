@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-085, FR-086, BR-019 |
+| Requisitos cubiertos | FR-085, FR-086, FR-095, BR-007, BR-019 |
 | Depende de | US-001 |
 
 ## Historia
@@ -17,7 +17,7 @@
 
 El registro es la única fuente de los datos de los clientes y el único que conoce el hash de cada `client_secret`. Los contextos `authorization` y `consent-and-grants` necesitan consultar un cliente por `client_id` (metadatos, estado y nivel de confianza, nunca el secreto) y comprobar si un `client_secret` coincide con el vigente (SPEC, sección 10.9).
 
-El contrato es síncrono (respuesta a OQ-017): el registro responde en el momento de cada operación con los datos vigentes, sin copias diferidas. Por eso, si un cliente está revocado, no obtiene acceso desde ese momento (BR-019); quien niega el acceso es el contexto `authorization` con el estado que le devuelve el registro. La forma concreta del contrato (canal y formato) se define en el diseño con `authorization` (SPEC, sección 15). La respuesta ante un `client_id` inexistente es la pregunta OQ-026, y si la suspensión también quita el acceso de inmediato, la pregunta OQ-029; ninguna bloquea esta historia.
+El contrato es síncrono (respuesta a OQ-017): el registro responde en el momento de cada operación con los datos vigentes, sin copias diferidas. Por eso, si un cliente está revocado, no obtiene acceso desde ese momento (BR-019); quien niega el acceso es el contexto `authorization` con el estado que le devuelve el registro. La forma concreta del contrato (canal y formato) se define en el diseño con `authorization` (SPEC, sección 15). Ante un `client_id` inexistente, el registro responde con un resultado «no encontrado» (FR-095). Si la suspensión también quita el acceso de inmediato es la pregunta OQ-029, que no bloquea esta historia.
 
 ## Criterios de aceptación
 
@@ -71,9 +71,15 @@ Característica: Consulta de clientes desde otros contextos
 		Dado que el client_secret del cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" se rotó y el nuevo es "sec-nuevo"
 		Cuando el contexto "authorization" pide verificar el secreto "sec-actual" del cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d"
 		Entonces el registro responde que no coincide con el vigente
+
+	@FR-095
+	Escenario: La consulta de un client_id inexistente devuelve «no encontrado»
+		Cuando el contexto "authorization" consulta el cliente "zzzz0000000000000000000000000000zz"
+		Entonces el registro responde con un resultado «no encontrado»
+		Y ese resultado es distinto del de un cliente revocado
 ```
 
-> **Nota (OQ-026 y OQ-029):** la respuesta ante un `client_id` inexistente es la pregunta OQ-026, y si la suspensión quita el acceso de inmediato igual que la revocación, la pregunta OQ-029 (contrato con `authorization`). Ninguna bloquea esta historia: el registro devuelve el estado vigente en ambos casos.
+> **Nota (OQ-029):** si la suspensión quita el acceso de inmediato igual que la revocación es la pregunta OQ-029 (contrato con `authorization`). No bloquea esta historia: el registro devuelve el estado vigente.
 
 ## Reglas de negocio aplicadas
 
@@ -88,7 +94,7 @@ N/A — interfaz interna entre contextos, sin interfaz gráfica.
 
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
-| Consulta por `client_id` | Síncrona; devuelve metadatos, estado y nivel de confianza vigentes; sin `client_secret` | FR-085, BR-019; `client_id` inexistente: OQ-026 |
+| Consulta por `client_id` | Síncrona; devuelve metadatos, estado y nivel de confianza vigentes; sin `client_secret` | FR-085, BR-019; `client_id` inexistente: resultado «no encontrado» (FR-095) |
 | Verificación de `client_secret` | Síncrona; responde si coincide con el vigente | FR-086, BR-019 |
 
 ## Fuera del alcance de esta historia
@@ -99,7 +105,7 @@ N/A — interfaz interna entre contextos, sin interfaz gráfica.
 
 ## Preguntas abiertas
 
-- ninguna (OQ-026 y OQ-029 no bloquean esta historia)
+- ninguna (OQ-029 no bloquea esta historia)
 
 ## Verificación INVEST
 
@@ -116,7 +122,7 @@ N/A — interfaz interna entre contextos, sin interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
 
 ## Definición de terminado
 

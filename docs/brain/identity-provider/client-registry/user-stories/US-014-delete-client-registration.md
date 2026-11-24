@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-065, FR-066, BR-009, BR-010 |
+| Requisitos cubiertos | FR-065, FR-066, FR-068, BR-009, BR-010 |
 | Depende de | US-001 |
 
 ## Historia

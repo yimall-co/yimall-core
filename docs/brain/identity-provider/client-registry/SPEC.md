@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.3.1 |
+| Versión | 0.6.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-11-23 |
+| Última actualización | 2026-11-24 |
 | Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) |
 
 **Convenciones del documento.**
@@ -131,7 +131,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Userinfo | Endpoint de OpenID Connect que devuelve datos del usuario. | |
 | Request object | JWT con los parámetros de una solicitud de autorización (OpenID Connect). | |
 | `subject_type` | Forma de calcular el identificador del usuario (`sub`) para un cliente. En el MVP solo `public`: el mismo `sub` para todos los clientes. | |
-| RS256 / ES256 | Algoritmos de firma: RSA con SHA-256 y ECDSA P-256 con SHA-256. | |
+| RS256 / ES256 / EdDSA | Algoritmos de firma: RSA con SHA-256, ECDSA P-256 con SHA-256 y Edwards-curve con Ed25519 (RFC 8037). | |
 | Estado del cliente | **Activo** (opera), **suspendido** (bloqueado de forma reversible) o **revocado** (bloqueado de forma definitiva). | |
 | Promover / degradar | Cambiar el nivel de confianza de tercero a propio, o de propio a tercero. | |
 | Rotar | Reemplazar una credencial por una nueva e invalidar la anterior. | |
@@ -151,7 +151,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 	- `identity-and-accounts`: autentica y autoriza al administrador (respuesta a OQ-006).
 	- `authorization`: consulta de forma síncrona los datos y el estado del cliente, exige PKCE y niega el acceso a un cliente revocado (BR-019). El efecto de la suspensión es la pregunta OQ-029.
 	- `consent-and-grants`: usará el nivel de confianza para decidir sobre el consentimiento.
-	- `key-management`: algoritmos de firma y cifrado que el Identity Provider es capaz de usar (OQ-003, OQ-004).
+	- `key-management`: catálogo de algoritmos de firma y cifrado que admite el Identity Provider ([SPEC de key-management](../key-management/SPEC.md), FR-030; resuelve OQ-003 y OQ-004).
 
 ## 9. Visión general de la solución
 
@@ -208,8 +208,8 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | FR-024 | Si `token_endpoint_auth_method` es distinto de `none`, `client_secret_basic`, `client_secret_post` o `private_key_jwt`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-015. | prueba |
 | FR-025 | Si el método de autenticación es `private_key_jwt` y la solicitud no incluye `jwks` ni `jwks_uri`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Sin claves públicas no se puede verificar al cliente. | prueba |
 | FR-026 | Si una solicitud incluye `jwks` y `jwks_uri` a la vez, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | La RFC 7591 (sección 2) prohíbe usar ambos. | prueba |
-| FR-027 | Cuando el método de autenticación sea `private_key_jwt` y la solicitud no incluya `token_endpoint_auth_signing_alg`, el registro deberá aceptar los algoritmos RS256 y ES256. | BR-014. | prueba |
-| FR-028 | Si `token_endpoint_auth_signing_alg` es distinto de RS256 o ES256, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-014. | prueba |
+| FR-027 | Cuando el método de autenticación sea `private_key_jwt` y la solicitud no incluya `token_endpoint_auth_signing_alg`, el registro deberá aceptar los algoritmos RS256, ES256 y EdDSA. | BR-014. | prueba |
+| FR-028 | Si `token_endpoint_auth_signing_alg` es distinto de RS256, ES256 y EdDSA, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-014. | prueba |
 
 ### 10.3 Redirect URIs
 
@@ -238,14 +238,14 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 |---|---|---|---|
 | FR-040 | Si un cliente con origen abierto pide `client_credentials` en una actualización, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-002 se mantiene después del registro. | prueba |
 | FR-041 | Cuando una solicitud no incluya `id_token_signed_response_alg`, el registro deberá asignar RS256. | Valor por defecto de OpenID Connect Registration, sección 2. | prueba |
-| FR-042 | Si `id_token_signed_response_alg` es distinto de RS256 o ES256, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-014. | prueba |
+| FR-042 | Si `id_token_signed_response_alg` es distinto de RS256, ES256 y EdDSA, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-014. | prueba |
 | FR-043 | Cuando una solicitud no incluya `subject_type`, el registro deberá asignar `public`. | BR-013. | prueba |
 | FR-044 | Si `subject_type` es distinto de `public`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-013; pairwise es PROP-003. | prueba |
-| FR-045 | Si un metadato `*_encrypted_response_alg` o `request_object_encryption_alg` tiene un valor no admitido, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. **(bloqueado por OQ-003)** | Algoritmos de cifrado por definir. | prueba |
+| FR-045 | Si un metadato `*_encrypted_response_alg` o `request_object_encryption_alg` tiene un valor distinto de RSA-OAEP y RSA-OAEP-256, o un metadato `*_encrypted_response_enc` o `request_object_encryption_enc` tiene un valor distinto de A128CBC-HS256 y A256GCM, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Catálogo de `key-management` (BR-002 de ese contexto; respuesta a OQ-003). | prueba |
 | FR-046 | Si un metadato `*_encrypted_response_enc` o `request_object_encryption_enc` se incluye sin su metadato `*_alg` correspondiente, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | OpenID Connect Registration, sección 2. | prueba |
-| FR-047 | Cuando una solicitud incluya un metadato `*_encrypted_response_alg` o `request_object_encryption_alg` sin su `*_enc`, el registro deberá asignar `A128CBC-HS256` como `enc`. **(bloqueado por OQ-003)** | Valor por defecto de OpenID Connect Registration, sección 2; depende de que ese valor esté admitido. | prueba |
+| FR-047 | Cuando una solicitud incluya un metadato `*_encrypted_response_alg` o `request_object_encryption_alg` sin su `*_enc`, el registro deberá asignar `A128CBC-HS256` como `enc`. | Valor por defecto de OpenID Connect Registration, sección 2; está admitido por `key-management` (respuesta a OQ-003). | prueba |
 | FR-048 | Si una solicitud pide cifrado de ID token o de userinfo y no incluye `jwks` ni `jwks_uri`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | El servidor cifra esas respuestas con las claves del cliente (OpenID Connect Registration, sección 2). Los request objects los cifra el cliente con las claves del servidor (OpenID Connect Core, sección 6.3.1), así que no exigen claves del cliente (respuesta a OQ-022). | prueba |
-| FR-049 | Si `userinfo_signed_response_alg` o `request_object_signing_alg` tiene un valor distinto de `none` y de los algoritmos que resuelva la parte abierta de OQ-004, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. **(bloqueado por OQ-004)** | `none` se admite (respuesta parcial a OQ-004); falta confirmar los demás valores. | prueba |
+| FR-049 | Si `userinfo_signed_response_alg` o `request_object_signing_alg` tiene un valor distinto de `none`, RS256, ES256 y EdDSA, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Respuesta a OQ-004; catálogo de `key-management` (BR-001 y BR-011 de ese contexto). | prueba |
 | FR-050 | Si un valor de `request_uris` no es una URL absoluta, o no usa `https` mientras `request_object_signing_alg` sea `none` o no esté registrado, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | `request_uris` debe usar `https` salvo que el request object esté firmado de forma verificable por el servidor (OpenID Connect Registration, sección 2; Core, sección 6.2); respuesta a OQ-005. | prueba |
 | FR-051 | Si un valor de `post_logout_redirect_uris` no es una URI absoluta, o usa `http` en un cliente público, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Se admiten `https` y esquemas alternativos; `http` solo en clientes confidenciales (OpenID Connect RP-Initiated Logout, sección 3.1); respuesta a OQ-005. | prueba |
 | FR-052 | Si `logo_uri`, `client_uri`, `policy_uri`, `tos_uri`, `jwks_uri` o `sector_identifier_uri` no es una URL absoluta, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | RFC 7591 y OpenID Connect Registration definen estos campos como URL. | prueba |
@@ -281,7 +281,7 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 
 | ID | Requisito | Justificación | Verificación |
 |---|---|---|---|
-| FR-070 | Si una solicitud a la API de administración no está autenticada como administrador por el contexto `identity-and-accounts`, entonces el registro deberá rechazarla sin ejecutar la operación. | Solo el administrador opera la API (respuesta a OQ-006). El código de respuesta es la pregunta OQ-026. | prueba |
+| FR-070 | Si una solicitud a la API de administración no está autenticada, entonces el registro deberá responder con código 401 y el error `unauthenticated`; si la hace alguien autenticado por `identity-and-accounts` que no es administrador, con código 403 y el error `forbidden`. En ambos casos, sin ejecutar la operación. | Solo el administrador opera la API (respuesta a OQ-006); códigos de BR-022 (respuesta a OQ-026). | prueba |
 | FR-071 | Cuando el administrador solicite un initial access token, el registro deberá emitirlo y devolver su valor y su fecha y hora de expiración. | BR-004. | prueba |
 | FR-072 | Cuando el registro emita un initial access token, deberá fijar su expiración en 24 horas desde la emisión. | BR-004. | prueba |
 | FR-073 | Cuando el administrador consulte la lista de clientes, el registro deberá devolver para cada uno su `client_id`, `client_name`, estado, nivel de confianza, origen del registro y fecha de registro. | Supervisión. | prueba |
@@ -289,13 +289,13 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | FR-075 | Cuando el administrador suspenda un cliente activo, el registro deberá cambiar su estado a suspendido. | BR-009. | prueba |
 | FR-076 | Cuando el administrador reactive un cliente suspendido, el registro deberá cambiar su estado a activo. | BR-009. | prueba |
 | FR-077 | Cuando el administrador revoque un cliente activo o suspendido, el registro deberá cambiar su estado a revocado. | BR-009. | prueba |
-| FR-078 | Si el administrador intenta cambiar el estado o el nivel de confianza de un cliente revocado, entonces el registro deberá rechazar la operación. | La revocación es definitiva (BR-009). | prueba |
-| FR-079 | Si el administrador pide una transición de estado que no existe (por ejemplo, reactivar un cliente activo), entonces el registro deberá rechazar la operación sin cambiar el estado. | BR-009. | prueba |
+| FR-078 | Si el administrador intenta cambiar el estado o el nivel de confianza de un cliente revocado, entonces el registro deberá responder con código 409 y el error `invalid_state_transition`, sin cambiar el cliente. | La revocación es definitiva (BR-009); código de BR-022. | prueba |
+| FR-079 | Si el administrador pide una transición de estado que no existe (por ejemplo, reactivar un cliente activo), entonces el registro deberá responder con código 409 y el error `invalid_state_transition`, sin cambiar el estado. | BR-009; código de BR-022. | prueba |
 | FR-080 | Cuando el administrador promueva un cliente tercero, el registro deberá cambiar su nivel de confianza a propio. | BR-001. | prueba |
 | FR-081 | Cuando el administrador degrade un cliente propio, el registro deberá cambiar su nivel de confianza a tercero. | BR-001. | prueba |
 | FR-082 | Cuando el registro cambie el nivel de confianza de un cliente, deberá recortar sus scopes registrados a la lista permitida del nuevo nivel. | Respuesta a OQ-008. | prueba |
 | FR-083 | Cuando el administrador rote el `client_secret` de un cliente con método `client_secret_basic` o `client_secret_post`, el registro deberá generar uno nuevo, devolverlo una sola vez e invalidar el anterior de inmediato. | BR-007. | prueba |
-| FR-084 | Si el administrador intenta rotar el `client_secret` de un cliente con método `none` o `private_key_jwt`, entonces el registro deberá rechazar la operación. | Esos clientes no tienen secreto. | prueba |
+| FR-084 | Si el administrador intenta rotar el `client_secret` de un cliente con método `none` o `private_key_jwt`, entonces el registro deberá responder con código 409 y el error `client_has_no_secret`, sin generar ningún secreto. | Esos clientes no tienen secreto; código de BR-022. | prueba |
 
 ### 10.9 Consulta para otros contextos
 
@@ -319,7 +319,9 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | FR-090 | Cuando el administrador revoque un initial access token sin usar, el registro deberá invalidarlo. | Respuesta a OQ-015; BR-004. | prueba |
 | FR-091 | Cuando el administrador consulte los eventos de auditoría, el registro deberá devolverlos con los datos de FR-089. | Respuesta a OQ-016. | prueba |
 | FR-092 | Si al registrar o actualizar un cliente su `jwks_uri` no es accesible o no contiene un conjunto de claves JWK válido, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | La validación ocurre al registrar (respuesta a OQ-020). | prueba |
-| FR-093 | Si un cliente confidencial registra un valor `http` en `post_logout_redirect_uris`, entonces el registro deberá aplicar la regla que resuelva OQ-030. **(bloqueado por OQ-030)** | El estándar admite `http` en clientes confidenciales solo si el servidor lo permite. | prueba |
+| FR-093 | Cuando un cliente confidencial registre un valor `http` absoluto en `post_logout_redirect_uris`, el registro deberá aceptarlo. | El estándar admite `http` en clientes confidenciales solo si el servidor lo permite; el Identity Provider lo permite (respuesta a OQ-030). Los clientes públicos siguen limitados a `https` o esquemas alternativos (FR-051). | prueba |
+| FR-094 | Si el administrador consulta, cambia de estado, cambia de nivel de confianza o rota el `client_secret` de un `client_id` inexistente, entonces el registro deberá responder con código 404 y el error `not_found`. | Respuesta a OQ-026; código de BR-022. | prueba |
+| FR-095 | Cuando un contexto interno consulte un `client_id` inexistente, el registro deberá responder con un resultado «no encontrado», distinto de los datos de un cliente revocado. | El contexto que consulta decide la respuesta a su cliente (por ejemplo, `authorization` responde `invalid_client`); respuesta a OQ-026. | prueba |
 
 
 ## 11. Reglas de negocio y flujos
@@ -341,7 +343,7 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | BR-011 | Un cliente suspendido no puede leer, actualizar ni eliminar su registro por la RFC 7592. | FR-069 | Usuario, 2026-11-23 |
 | BR-012 | Grant types admitidos: `authorization_code`, `refresh_token` y `client_credentials`. Response type admitido: `code`. | FR-017, FR-018 | Usuario, 2026-11-23 |
 | BR-013 | El único `subject_type` admitido es `public`. | FR-043, FR-044 | Usuario, 2026-11-23 |
-| BR-014 | Algoritmos de firma admitidos para el ID token y para `private_key_jwt`: RS256 y ES256. | FR-027, FR-028, FR-041, FR-042 | Usuario, 2026-11-23 |
+| BR-014 | Algoritmos de firma admitidos para el ID token y para `private_key_jwt`: RS256, ES256 y EdDSA. Los define el catálogo de `key-management`. | FR-027, FR-028, FR-041, FR-042 | Usuario, 2026-11-23; EdDSA añadido 2026-11-24 |
 | BR-015 | Métodos de autenticación admitidos: `none`, `client_secret_basic`, `client_secret_post` y `private_key_jwt`. | FR-024 | Usuario, 2026-11-23 |
 | BR-016 | Redirect URIs con coincidencia exacta y sin comodines. Clientes `web`: `https` o `http://localhost`. Clientes `native`: `https`, loopback `http` (`127.0.0.1` o `[::1]`) o esquema privado. | FR-030 a FR-034 | Usuario, 2026-11-23; RFC 8252 |
 | BR-017 | El catálogo de scopes se define en la configuración del Identity Provider; cambiarlo requiere un despliegue. | FR-037 | Usuario, 2026-11-23 |
@@ -349,6 +351,7 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | BR-019 | La consulta de los contextos internos es síncrona: si un cliente está revocado, no obtiene acceso desde ese momento. | FR-085, FR-086 | Usuario, 2026-11-23 (OQ-017) |
 | BR-020 | No se admiten metadatos con etiqueta de idioma (por ejemplo, `client_name#es`); se tratan como metadatos no reconocidos (FR-013). | FR-013 | Usuario, 2026-11-23 (OQ-018) |
 | BR-021 | Los scopes base son `openid`, `profile` y `email`. El nivel tercero solo permite los scopes base. El nivel propio permite todos los scopes del catálogo. Un scope que no está en el catálogo no está permitido para ningún nivel. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider. | FR-037, FR-039, FR-082 | Usuario, 2026-11-23 (OQ-001) |
+| BR-022 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `key-management` (BR-014 de ese contexto): 401 `unauthenticated`; 403 `forbidden`; 400 `invalid_request` (solicitud mal formada); 404 `not_found`; 409 `invalid_state_transition` (cliente revocado o transición inexistente) o `client_has_no_secret`. | FR-070, FR-078, FR-079, FR-084, FR-094 | Usuario, 2026-11-24 (OQ-026) |
 
 ### Flujos
 
@@ -448,7 +451,7 @@ sequenceDiagram
 | Cliente | `jwks` / `jwks_uri` | JSON / URL | según método y cifrado | FR-025, FR-026, FR-048 | Excluyentes |
 | Cliente | `id_token_signed_response_alg` | texto | sí (por defecto) | BR-014 | |
 | Cliente | `subject_type` | `public` | sí (por defecto) | BR-013 | |
-| Cliente | metadatos de cifrado y de request objects | texto / lista | no | FR-045 a FR-050 | FR-045, FR-047 y FR-049 bloqueados por OQ-003 y OQ-004 |
+| Cliente | metadatos de cifrado y de request objects | texto / lista | no | FR-045 a FR-050 | Valores admitidos según el catálogo de `key-management` |
 | Cliente | `post_logout_redirect_uris` | lista de URI | no | FR-051, FR-093 | |
 | Registration access token | valor | hash | sí | — | Uno vigente por cliente (NFR-009) |
 | Initial access token | valor | hash | sí | — | NFR-009 |
@@ -480,7 +483,9 @@ sequenceDiagram
 | Permisos | Cliente de origen abierto pide `client_credentials` por actualización | 400 `invalid_client_metadata` | FR-040 |
 | Permisos | Cliente suspendido usa la RFC 7592 | 403 | FR-069 |
 | Permisos | Token de otro cliente en el endpoint de configuración | 401 `invalid_token` | FR-067 |
-| Permisos | Llamada a la API de administración sin autenticación de administrador de `identity-and-accounts` | Rechazo sin ejecutar la operación (código: OQ-026) | FR-070 |
+| Permisos | Llamada a la API de administración sin autenticar, o de alguien que no es administrador | 401 `unauthenticated` o 403 `forbidden`, sin ejecutar la operación | FR-070 |
+| Nulo / vacío | Operación de administración sobre un `client_id` inexistente | 404 `not_found` | FR-094 |
+| Nulo / vacío | Un contexto interno consulta un `client_id` inexistente | Resultado «no encontrado» | FR-095 |
 | Permisos | Pedir scopes no permitidos para tercero | Se recortan y se devuelve el `scope` efectivo | FR-037, FR-038 |
 | Límites | Sexto registro de una IP en una hora, sumando abiertos y con token | 429 + `Retry-After` (valor: OQ-024) | FR-053, FR-054 |
 | Límites | Initial access token usado 24 h y 1 s después de emitido | 401 `invalid_token` | FR-010, FR-072 |
@@ -515,7 +520,7 @@ sequenceDiagram
 | Uso de tokens Bearer | Presentación del initial access token y del registration access token | [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750) |
 | API de administración | Operaciones del administrador | Contrato por definir en el diseño; autenticación delegada en `identity-and-accounts` |
 | Consulta para contextos internos | Datos del cliente y verificación del secreto | Contrato síncrono (BR-019); detalle por definir con `authorization` |
-| Contexto `key-management` | Algoritmos que el Identity Provider puede usar | OQ-003, OQ-004 |
+| Contexto `key-management` | Catálogo de algoritmos que admite el Identity Provider | [SPEC de key-management](../key-management/SPEC.md), FR-030 |
 
 ## 16. Consideraciones de entrega
 
@@ -529,8 +534,8 @@ sequenceDiagram
 |---|---|---|---|---|---|
 | OQ-001 | ¿Qué scopes contiene el catálogo y cuáles permite cada nivel de confianza? | Usuario | Valores de prueba de FR-037 | respondida (2026-11-23) | tercero: scopes base (userinfo, profile). propietario: todos los scopes. Los scopes se definen una vez estén creados los otros Bounded Context del IdP. Aclaración (2026-11-23): "userinfo" es `openid`, "propietario" es el nivel propio y `email` también es scope base. Aplicado en BR-021. |
 | OQ-002 | ¿Qué scopes se asignan cuando el cliente no pide ninguno? | Usuario | FR-039 | respondida (2026-11-23) | Scopes básicos, acceso al correo y nombre público como IdP's comunes. Interpretación aplicada en FR-039: `openid`, `email` y `profile`. |
-| OQ-003 | ¿Qué algoritmos de cifrado (`alg` y `enc`) se admiten para ID token, userinfo y request objects? | `key-management` | FR-045, FR-047 | abierta | Depende de la definición del Bounded Context (key-management). Sin definir. |
-| OQ-004 | ¿Qué algoritmos de firma se admiten para userinfo y request objects? ¿Se admite `none`? | Usuario / `key-management` | FR-049 | parcial (2026-11-23) | Se admite `none`. Además de RS256 y ES256 |
+| OQ-003 | ¿Qué algoritmos de cifrado (`alg` y `enc`) se admiten para ID token, userinfo y request objects? | `key-management` | FR-045, FR-047 | respondida (2026-11-24) | `alg`: RSA-OAEP y RSA-OAEP-256; `enc`: A128CBC-HS256 y A256GCM (BR-002 de `key-management`). Aplicado en FR-045 y FR-047. |
+| OQ-004 | ¿Qué algoritmos de firma se admiten para userinfo y request objects? ¿Se admite `none`? | Usuario / `key-management` | FR-049 | respondida (2026-11-24) | `none`, RS256, ES256 y EdDSA (BR-001 y BR-011 de `key-management`). Aplicado en FR-049. |
 | OQ-005 | ¿Qué reglas de validación aplican a `request_uris` y a `post_logout_redirect_uris`? | Usuario | FR-050, FR-051 | respondida (2026-11-23) | Las reglas definidas por estándar |
 | OQ-006 | ¿Cómo se autentica y autoriza el administrador ante la API de administración? | Usuario / `identity-and-accounts` | FR-070 y todas las historias de administración | respondida (2026-11-23) | Por medio del Bounded Context de `identity-and-accounts` que está fuera de este scope |
 | OQ-007 | ¿Con qué mecanismo pide el cliente, en una actualización RFC 7592, la rotación de su `client_secret`? | Usuario | FR-064 | abierta | — |
@@ -552,11 +557,11 @@ sequenceDiagram
 | OQ-023 | ¿Se rechaza un esquema privado que no se basa en un dominio invertido (por ejemplo, `trucker:/cb`)? | Usuario | FR-034 (caso límite) | abierta | — |
 | OQ-024 | ¿Qué valor lleva la cabecera `Retry-After` cuando se supera el límite de registros? | Usuario | FR-053 (valor de la cabecera) | abierta | — |
 | OQ-025 | ¿Un initial access token sigue siendo válido exactamente a las 24 h de emitido, o expira en ese instante? | Usuario | FR-072 (caso límite) | abierta | — |
-| OQ-026 | ¿Qué código y error devuelve la API de administración al rechazar una operación (FR-070, FR-078, FR-079, FR-084) y al consultar un `client_id` inexistente (FR-074, FR-085)? | Usuario | Código exacto de esas respuestas | abierta | — |
+| OQ-026 | ¿Qué código y error devuelve la API de administración al rechazar una operación (FR-070, FR-078, FR-079, FR-084) y al consultar un `client_id` inexistente (FR-074, FR-085)? | Usuario | Código exacto de esas respuestas | respondida (2026-11-24) | Mismos códigos que `key-management`: 401 `unauthenticated`, 403 `forbidden`, 400 `invalid_request`, 404 `not_found`, 409 `invalid_state_transition` / `client_has_no_secret`; interfaz interna: resultado «no encontrado». Aplicado en BR-022, FR-070, FR-078, FR-079, FR-084, FR-094 y FR-095. |
 | OQ-027 | ¿Qué ocurre al promover un cliente que ya es propio, degradar uno que ya es tercero, rotar el secreto de un cliente suspendido o revocado, o pedir rotación desde un cliente `none` o `private_key_jwt`? | Usuario | Casos límite de FR-064, FR-080, FR-081 y FR-083 | abierta | — |
 | OQ-028 | ¿Las operaciones rechazadas (validación, límite, token inválido) generan evento de auditoría? | Usuario | FR-087 (alcance) | abierta | — |
 | OQ-029 | ¿La suspensión de un cliente también le quita el acceso de inmediato, igual que la revocación (BR-019)? | Usuario / `authorization` | Contrato con `authorization` | abierta | — |
-| OQ-030 | ¿El Identity Provider admite `http` en `post_logout_redirect_uris` de clientes confidenciales? (El estándar lo deja a decisión del servidor.) | Usuario | FR-093 | abierta | — |
+| OQ-030 | ¿El Identity Provider admite `http` en `post_logout_redirect_uris` de clientes confidenciales? (El estándar lo deja a decisión del servidor.) | Usuario | FR-093 | respondida (2026-11-24) | Sí en clientes confidenciales; en los demás, solo por TLS (`https`). Aplicado en FR-093. |
 | OQ-031 | Si se cambia o se revierte el catálogo de scopes en la configuración, ¿qué pasa con los scopes ya registrados de los clientes existentes? | Usuario | Consideraciones de reversión (sección 16) | abierta | — |
 | OQ-032 | ¿Qué responde el registro si el administrador intenta revocar un initial access token ya usado o expirado? | Usuario | Caso límite de FR-090 | abierta | — |
 | OQ-033 | ¿Se consume el initial access token cuando el registro se rechaza por el límite de BR-005 (429) o por un `software_statement` (FR-014)? | Usuario | Casos límite de FR-011, FR-014 y FR-053 | abierta | — |
@@ -616,11 +621,11 @@ Historias `draft` (3): US-007, US-013, US-022.
 | FR-042 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
 | FR-043 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
 | FR-044 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| FR-045 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-003) |
+| FR-045 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-046 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-047 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-003) |
+| FR-047 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-048 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-049 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-004) |
+| FR-049 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-050 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-051 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-052 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
@@ -637,15 +642,15 @@ Historias `draft` (3): US-007, US-013, US-022.
 | FR-063 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | FR-064 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md) | cubierto (bloqueado por OQ-007) |
 | FR-065 | [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
-| FR-066 | [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
+| FR-066 | [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-067 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
-| FR-068 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
+| FR-068 | [US-011](user-stories/US-011-read-client-registration.md), [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-069 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
 | FR-070 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
 | FR-071 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | FR-072 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | FR-073 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
-| FR-074 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
+| FR-074 | [US-016](user-stories/US-016-admin-client-queries.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
 | FR-075 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-076 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-077 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
@@ -664,14 +669,16 @@ Historias `draft` (3): US-007, US-013, US-022.
 | FR-090 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | FR-091 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
 | FR-092 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-093 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-030) |
+| FR-093 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
+| FR-094 | [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
+| FR-095 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-open-registration.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
 | BR-002 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | BR-003 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-008](user-stories/US-008-token-registration.md) | cubierto |
 | BR-004 | [US-008](user-stories/US-008-token-registration.md), [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | BR-005 | [US-009](user-stories/US-009-open-registration-rate-limit.md) | cubierto |
 | BR-006 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
-| BR-007 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
+| BR-007 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md), [US-019](user-stories/US-019-admin-secret-rotation.md), [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
 | BR-008 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | BR-009 | [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | BR-010 | [US-001](user-stories/US-001-open-registration.md), [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
@@ -686,6 +693,7 @@ Historias `draft` (3): US-007, US-013, US-022.
 | BR-019 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
 | BR-020 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
 | BR-021 | [US-005](user-stories/US-005-scope-trimming.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
+| BR-022 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
 | NFR-001 | [US-022](user-stories/US-022-quality-and-conformance.md) | cubierto |
 | NFR-002 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
 | NFR-003 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
@@ -739,11 +747,11 @@ Historias `draft` (3): US-007, US-013, US-022.
 | FR-042 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
 | FR-043 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
 | FR-044 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| FR-045 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-003) |
+| FR-045 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-046 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-047 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-003) |
+| FR-047 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-048 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-049 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-004) |
+| FR-049 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-050 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-051 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-052 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
@@ -760,15 +768,15 @@ Historias `draft` (3): US-007, US-013, US-022.
 | FR-063 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | FR-064 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md) | cubierto (bloqueado por OQ-007) |
 | FR-065 | [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
-| FR-066 | [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
+| FR-066 | [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-067 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
-| FR-068 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
+| FR-068 | [US-011](user-stories/US-011-read-client-registration.md), [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-069 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
 | FR-070 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
 | FR-071 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | FR-072 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | FR-073 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
-| FR-074 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
+| FR-074 | [US-016](user-stories/US-016-admin-client-queries.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
 | FR-075 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-076 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-077 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
@@ -787,14 +795,16 @@ Historias `draft` (3): US-007, US-013, US-022.
 | FR-090 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | FR-091 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
 | FR-092 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-093 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto (bloqueado por OQ-030) |
+| FR-093 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
+| FR-094 | [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
+| FR-095 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-open-registration.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
 | BR-002 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | BR-003 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-008](user-stories/US-008-token-registration.md) | cubierto |
 | BR-004 | [US-008](user-stories/US-008-token-registration.md), [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | BR-005 | [US-009](user-stories/US-009-open-registration-rate-limit.md) | cubierto |
 | BR-006 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
-| BR-007 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
+| BR-007 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md), [US-019](user-stories/US-019-admin-secret-rotation.md), [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
 | BR-008 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | BR-009 | [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | BR-010 | [US-001](user-stories/US-001-open-registration.md), [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
@@ -837,3 +847,9 @@ Historias `draft` (3): US-007, US-013, US-022.
 | 0.2.1 | 2026-11-23 | Historias US-001 a US-022 y propuestas PROP-001 a PROP-005; trazabilidad completa; preguntas OQ-021 a OQ-028 | Claude (con el usuario) |
 | 0.3.0 | 2026-11-23 | Respuestas a preguntas abiertas (Usuario). Integración de las respuestas: FR-010, FR-011, FR-014, FR-039, FR-048 a FR-051, FR-053, FR-054, FR-070, FR-082, FR-085, FR-086, FR-088, BR-004, BR-005 y NFR-007 modificados; FR-090 a FR-093, BR-018 a BR-020 y NFR-009 añadidos; OQ-029 a OQ-034 añadidas; historias y propuestas actualizadas; trazabilidad regenerada (Claude) | Usuario y Claude |
 | 0.3.1 | 2026-11-23 | Respuesta a la OQ-001 y OQ-003 (Usuario). Integración: aclaración de OQ-001, BR-021 añadida, FR-039 y glosario ajustados; OQ-003 sigue abierta a cargo de `key-management`; US-005 y US-018 actualizadas (Claude) | Usuario y Claude |
+| 0.4.0 | 2026-11-24 | Respuestas a OQ-003 y OQ-004 desde `key-management`. EdDSA añadido a BR-014; modificados FR-027, FR-028, FR-042, FR-045, FR-047 y FR-049 (ya no bloqueados); glosario y dependencias actualizados; US-004, US-006 y US-007 actualizadas | Usuario y Claude |
+| 0.4.1 | 2026-11-24 | El usuario aprueba los requisitos modificados en la v0.4.0; US-004 y US-006 vuelven a `ready` | Usuario y Claude |
+| 0.5.0 | 2026-11-24 | Respuesta a OQ-030 (Usuario): FR-093 modificado (`http` admitido en `post_logout_redirect_uris` de clientes confidenciales); US-007 actualizada | Usuario y Claude |
+| 0.5.1 | 2026-11-24 | El usuario aprueba US-007; pasa a `ready` | Usuario y Claude |
+| 0.6.0 | 2026-11-24 | Respuesta a OQ-026 (Usuario): BR-022 añadida (contrato de errores común con `key-management`); FR-070, FR-078, FR-079 y FR-084 modificados; FR-094 y FR-095 añadidos; US-015 a US-020 actualizadas | Usuario y Claude |
+| 0.6.1 | 2026-11-24 | El usuario aprueba de nuevo US-015 a US-020 (pasan a `ready`). Trazabilidad corregida: US-014 cubre FR-068; US-017 cubre FR-066 y FR-068; US-019 cubre FR-074; US-020 cubre BR-007 | Usuario y Claude |

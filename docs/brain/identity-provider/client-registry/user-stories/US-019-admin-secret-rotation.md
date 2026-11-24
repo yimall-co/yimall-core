@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-083, FR-084, BR-007 |
+| Requisitos cubiertos | FR-070, FR-074, FR-083, FR-084, BR-007, BR-022 |
 | Depende de | US-001 |
 
 ## Historia
@@ -48,7 +48,7 @@ Característica: Rotación del client_secret por el administrador
 	Esquema del escenario: La rotación se rechaza en clientes sin secreto
 		Dado un cliente activo "d93b07e2a8c4f1b6d0e9a3c7f5b2d8e4a1" con método "<método>"
 		Cuando el administrador intenta rotar el client_secret del cliente "d93b07e2a8c4f1b6d0e9a3c7f5b2d8e4a1"
-		Entonces el registro rechaza la operación
+		Entonces el registro responde con código 409 y el error "client_has_no_secret"
 		Y no se genera ningún client_secret
 
 		Ejemplos:
@@ -56,18 +56,15 @@ Característica: Rotación del client_secret por el administrador
 			| none            |
 			| private_key_jwt |
 
-	# El código de respuesta del rechazo es la pregunta OQ-026.
 	@FR-070
 	Escenario: Una rotación sin credenciales de administrador se rechaza
 		Dado un cliente activo "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" con método "client_secret_basic" y client_secret vigente "sec-viejo"
 		Y una solicitud a la API de administración sin ninguna credencial que pide rotar su client_secret
 		Cuando el registro procesa la solicitud
-		Entonces el registro la rechaza sin ejecutar la operación
+		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y "sec-viejo" sigue siendo el client_secret vigente
 ```
 
-> **Nota (OQ-026):** el código y el error con que la API de administración rechaza una solicitud no autenticada como administrador, y el rechazo de FR-084, son la pregunta OQ-026. No bloquea la historia: los escenarios exigen el rechazo sin ejecutar la operación, no un código concreto.
->
 > **Nota (OQ-027):** qué ocurre al rotar el `client_secret` de un cliente suspendido o revocado es la pregunta OQ-027. No bloquea la historia; ningún escenario cubre ese caso.
 
 ## Reglas de negocio aplicadas
@@ -84,7 +81,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 |---|---|---|
 | API de administración: rotar `client_secret` | Solo clientes con `client_secret_basic` o `client_secret_post` | FR-083, FR-084 |
 | Respuesta | `client_secret` nuevo, entregado una sola vez | Se guarda solo como hash (NFR-002) |
-| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; código del rechazo: OQ-026 |
+| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; 401 `unauthenticated` o 403 `forbidden` (BR-022) |
 
 ## Fuera del alcance de esta historia
 
@@ -94,7 +91,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 
 ## Preguntas abiertas
 
-- ninguna (OQ-026, sobre el código de los rechazos, y OQ-027, sobre clientes suspendidos o revocados, no bloquean esta historia)
+- ninguna (OQ-027, sobre clientes suspendidos o revocados, no bloquean esta historia)
 
 ## Verificación INVEST
 
@@ -111,7 +108,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
 
 ## Definición de terminado
 

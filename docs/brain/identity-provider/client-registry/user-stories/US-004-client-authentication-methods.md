@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Métodos admitidos: `none`, `client_secret_basic`, `client_secret_post` y `private_key_jwt` (BR-015); por defecto, `client_secret_basic` (RFC 7591, sección 2). Con `private_key_jwt` el cliente debe registrar sus claves públicas por valor (`jwks`) o por referencia (`jwks_uri`), nunca ambas, y los algoritmos de firma admitidos son RS256 y ES256 (BR-014). Si registra `jwks_uri`, el registro comprueba al registrar que esa URL es accesible y contiene un conjunto de claves JWK válido (FR-092). Un cliente público (`none`) no puede usar `client_credentials` (BR-003), porque no tendría forma de autenticarse sin usuario (SPEC, sección 10.2).
+Métodos admitidos: `none`, `client_secret_basic`, `client_secret_post` y `private_key_jwt` (BR-015); por defecto, `client_secret_basic` (RFC 7591, sección 2). Con `private_key_jwt` el cliente debe registrar sus claves públicas por valor (`jwks`) o por referencia (`jwks_uri`), nunca ambas, y los algoritmos de firma admitidos son RS256, ES256 y EdDSA (BR-014, catálogo de `key-management`). Si registra `jwks_uri`, el registro comprueba al registrar que esa URL es accesible y contiene un conjunto de claves JWK válido (FR-092). Un cliente público (`none`) no puede usar `client_credentials` (BR-003), porque no tendría forma de autenticarse sin usuario (SPEC, sección 10.2).
 
 Como un registro abierto ya rechaza `client_credentials` (FR-021, [US-002](US-002-grant-and-response-types.md)), el caso de `client_credentials` con `none` se verifica en un registro con token ([US-008](US-008-token-registration.md)).
 
@@ -92,15 +92,15 @@ Característica: Método de autenticación y claves del cliente
 			| devuelve un objeto JSON sin el campo "keys"               |
 
 	@FR-027 @BR-014
-	Escenario: private_key_jwt sin algoritmo declarado acepta RS256 y ES256
+	Escenario: private_key_jwt sin algoritmo declarado acepta RS256, ES256 y EdDSA
 		Dado que la solicitud incluye "token_endpoint_auth_method" igual a "private_key_jwt" y "jwks_uri" igual a "https://panel.ejemplo.co/jwks.json"
 		Y que no incluye "token_endpoint_auth_signing_alg"
 		Cuando el integrador envía la solicitud al endpoint de registro
 		Entonces el registro responde con código 201
-		Y el cliente queda registrado aceptando los algoritmos RS256 y ES256 para "private_key_jwt"
+		Y el cliente queda registrado aceptando los algoritmos RS256, ES256 y EdDSA para "private_key_jwt"
 
 	@FR-028 @BR-014
-	Esquema del escenario: token_endpoint_auth_signing_alg admite solo RS256 y ES256
+	Esquema del escenario: token_endpoint_auth_signing_alg admite solo RS256, ES256 y EdDSA
 		Dado que la solicitud incluye "token_endpoint_auth_method" igual a "private_key_jwt" y "jwks_uri" igual a "https://panel.ejemplo.co/jwks.json"
 		Y que incluye "token_endpoint_auth_signing_alg" igual a "<alg>"
 		Cuando el integrador envía la solicitud al endpoint de registro
@@ -110,6 +110,7 @@ Característica: Método de autenticación y claves del cliente
 			| alg   | código                                   |
 			| RS256 | 201                                      |
 			| ES256 | 201                                      |
+			| EdDSA | 201                                      |
 			| HS256 | 400 y el error "invalid_client_metadata" |
 			| PS256 | 400 y el error "invalid_client_metadata" |
 			| none  | 400 y el error "invalid_client_metadata" |
@@ -126,7 +127,7 @@ Característica: Método de autenticación y claves del cliente
 ## Reglas de negocio aplicadas
 
 - BR-003: `client_credentials` solo se admite en clientes confidenciales registrados con initial access token.
-- BR-014: algoritmos de firma admitidos para `private_key_jwt`: RS256 y ES256.
+- BR-014: algoritmos de firma admitidos para `private_key_jwt`: RS256, ES256 y EdDSA.
 - BR-015: métodos de autenticación admitidos: `none`, `client_secret_basic`, `client_secret_post` y `private_key_jwt`.
 
 ## Notas de UX/UI
@@ -140,7 +141,7 @@ N/A — API sin interfaz gráfica.
 | `token_endpoint_auth_method` | Valores de BR-015; por defecto `client_secret_basic` | FR-023, FR-024 |
 | `jwks` / `jwks_uri` | Obligatorio uno de los dos con `private_key_jwt`; excluyentes | FR-025, FR-026 |
 | `jwks_uri` (contenido) | Accesible al registrar y con un conjunto de claves JWK válido | FR-092 |
-| `token_endpoint_auth_signing_alg` | RS256 o ES256; sin valor se aceptan ambos | FR-027, FR-028 |
+| `token_endpoint_auth_signing_alg` | RS256, ES256 o EdDSA; sin valor se aceptan los tres | FR-027, FR-028 |
 | Error | 400 `invalid_client_metadata` | Todos los rechazos de esta historia |
 
 ## Fuera del alcance de esta historia
@@ -169,7 +170,7 @@ N/A — API sin interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24, tras los cambios de EdDSA de la v0.4.0).
 
 ## Definición de terminado
 

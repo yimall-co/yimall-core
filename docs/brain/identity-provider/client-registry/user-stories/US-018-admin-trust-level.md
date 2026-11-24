@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-078, FR-080, FR-081, FR-082, BR-001, BR-021 |
+| Requisitos cubiertos | FR-070, FR-078, FR-080, FR-081, FR-082, BR-001, BR-021, BR-022 |
 | Depende de | US-001, US-005 (scopes registrados, para FR-082) |
 
 ## Historia
@@ -19,7 +19,7 @@ Todo cliente nace tercero y solo el administrador cambia su nivel de confianza (
 
 Al cambiar el nivel de confianza, el registro recorta los scopes registrados del cliente a la lista permitida del nuevo nivel (FR-082): un cambio de nivel nunca añade scopes, solo conserva los registrados que el nuevo nivel permite. Según BR-021, el nivel tercero solo permite los scopes base (`openid`, `profile` y `email`) y el nivel propio permite todos los scopes del catálogo. Por eso degradar un cliente recorta los scopes del catálogo que no son base, y promoverlo nunca recorta ninguno: todos sus scopes registrados están en el catálogo. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider (BR-021), así que los escenarios usan el marcador `X` para uno de ellos, igual que [US-005](US-005-scope-trimming.md). Si se recortan todos los scopes, cómo se representa el resultado es la pregunta OQ-021; ningún escenario usa ese caso.
 
-El administrador se autentica mediante el contexto `identity-and-accounts`; una solicitud que no esté autenticada como administrador se rechaza sin ejecutar la operación (FR-070). Qué ocurre al promover un cliente que ya es propio o degradar uno que ya es tercero es la pregunta OQ-027.
+El administrador se autentica mediante el contexto `identity-and-accounts`; una solicitud sin autenticar recibe 401 `unauthenticated` y una de alguien que no es administrador, 403 `forbidden`, sin ejecutar la operación (FR-070, BR-022). Qué ocurre al promover un cliente que ya es propio o degradar uno que ya es tercero es la pregunta OQ-027.
 
 ## Criterios de aceptación
 
@@ -63,7 +63,7 @@ Característica: Nivel de confianza de un cliente
 	Esquema del escenario: Un cliente revocado no admite cambios de nivel de confianza
 		Dado un cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" en estado revocado con nivel de confianza <nivel>
 		Cuando el administrador intenta <operación> el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d"
-		Entonces el registro rechaza la operación
+		Entonces el registro responde con código 409 y el error "invalid_state_transition"
 		Y el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" sigue con nivel de confianza <nivel>
 
 		Ejemplos:
@@ -71,18 +71,15 @@ Característica: Nivel de confianza de un cliente
 			| tercero | promover  |
 			| propio  | degradar  |
 
-	# El código de respuesta del rechazo es la pregunta OQ-026.
 	@FR-070
 	Escenario: Una promoción sin credenciales de administrador se rechaza
 		Dado un cliente activo "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" con nivel de confianza tercero
 		Y una solicitud a la API de administración sin ninguna credencial que pide promover "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d"
 		Cuando el registro procesa la solicitud
-		Entonces el registro la rechaza sin ejecutar la operación
+		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" sigue con nivel de confianza tercero
 ```
 
-> **Nota (OQ-026):** el código y el error con que la API de administración rechaza una solicitud no autenticada como administrador, y el rechazo de FR-078, son la pregunta OQ-026. No bloquea la historia: los escenarios exigen el rechazo sin ejecutar la operación, no un código concreto.
->
 > **Nota (OQ-027):** qué ocurre al promover un cliente que ya es propio o degradar uno que ya es tercero es la pregunta OQ-027. No bloquea la historia; ningún escenario cubre ese caso.
 >
 > **Nota (BR-021):** los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider; el marcador `X` representa cualquiera de ellos. No bloquea la regla de recorte de FR-082.
@@ -105,7 +102,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 | API de administración: promover | tercero → propio | FR-080 |
 | API de administración: degradar | propio → tercero | FR-081 |
 | Scopes registrados | Se recortan a la lista permitida del nuevo nivel | FR-082; tercero: solo scopes base; propio: todos los del catálogo (BR-021) |
-| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; código del rechazo: OQ-026 |
+| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; 401 `unauthenticated` o 403 `forbidden` (BR-022) |
 
 ## Fuera del alcance de esta historia
 
@@ -115,7 +112,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 
 ## Preguntas abiertas
 
-- ninguna (OQ-021, OQ-026 y OQ-027 afectan solo a códigos de respuesta o casos límite, y no bloquean esta historia)
+- ninguna (OQ-021 y OQ-027 afectan solo a códigos de respuesta o casos límite, y no bloquean esta historia)
 
 ## Verificación INVEST
 
@@ -132,7 +129,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
 
 ## Definición de terminado
 

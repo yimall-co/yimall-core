@@ -15,7 +15,7 @@
 
 ## Contexto
 
-El registro admite los metadatos de OpenID Connect Dynamic Client Registration 1.0 (sección 2). En el MVP el ID token se firma con RS256 (por defecto) o ES256 (BR-014) y el único `subject_type` admitido es `public` (BR-013): el mismo `sub` para todos los clientes. `pairwise` queda en [PROP-003](../proposals/PROP-003-pairwise-subject-type.md).
+El registro admite los metadatos de OpenID Connect Dynamic Client Registration 1.0 (sección 2). En el MVP el ID token se firma con RS256 (por defecto), ES256 o EdDSA (BR-014, catálogo de `key-management`) y el único `subject_type` admitido es `public` (BR-013): el mismo `sub` para todos los clientes. `pairwise` queda en [PROP-003](../proposals/PROP-003-pairwise-subject-type.md).
 
 Los metadatos `logo_uri`, `client_uri`, `policy_uri`, `tos_uri`, `jwks_uri` y `sector_identifier_uri` deben ser URLs absolutas (FR-052).
 
@@ -36,7 +36,7 @@ Característica: Metadatos de OpenID Connect de firma, subject_type y URLs
 		Y la respuesta incluye "id_token_signed_response_alg" igual a "RS256"
 
 	@FR-042 @BR-014
-	Esquema del escenario: id_token_signed_response_alg admite solo RS256 y ES256
+	Esquema del escenario: id_token_signed_response_alg admite solo RS256, ES256 y EdDSA
 		Dado que la solicitud incluye "id_token_signed_response_alg" igual a "<alg>"
 		Cuando el integrador envía la solicitud al endpoint de registro
 		Entonces el registro responde con código <resultado>
@@ -45,6 +45,7 @@ Característica: Metadatos de OpenID Connect de firma, subject_type y URLs
 			| alg   | resultado                                |
 			| RS256 | 201                                      |
 			| ES256 | 201                                      |
+			| EdDSA | 201                                      |
 			| HS256 | 400 y el error "invalid_client_metadata" |
 			| PS256 | 400 y el error "invalid_client_metadata" |
 			| none  | 400 y el error "invalid_client_metadata" |
@@ -95,7 +96,7 @@ Característica: Metadatos de OpenID Connect de firma, subject_type y URLs
 ## Reglas de negocio aplicadas
 
 - BR-013: el único `subject_type` admitido es `public`.
-- BR-014: algoritmos de firma admitidos para el ID token: RS256 y ES256.
+- BR-014: algoritmos de firma admitidos para el ID token: RS256, ES256 y EdDSA.
 
 ## Notas de UX/UI
 
@@ -105,7 +106,7 @@ N/A — API sin interfaz gráfica.
 
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
-| `id_token_signed_response_alg` | RS256 (por defecto) o ES256 | FR-041, FR-042 |
+| `id_token_signed_response_alg` | RS256 (por defecto), ES256 o EdDSA | FR-041, FR-042 |
 | `subject_type` | `public` (por defecto y único valor) | FR-043, FR-044 |
 | `logo_uri`, `client_uri`, `policy_uri`, `tos_uri`, `jwks_uri`, `sector_identifier_uri` | URL absoluta | FR-052 |
 | Error | 400 `invalid_client_metadata` | Todos los rechazos de esta historia |
@@ -136,7 +137,7 @@ N/A — API sin interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24, tras los cambios de EdDSA de la v0.4.0).
 
 ## Definición de terminado
 

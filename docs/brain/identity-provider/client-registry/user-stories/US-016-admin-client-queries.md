@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-073, FR-074, FR-091, BR-018 |
+| Requisitos cubiertos | FR-070, FR-073, FR-074, FR-091, FR-094, BR-018, BR-022 |
 | Depende de | US-001; US-021 para los eventos de auditoría que se consultan |
 
 ## Historia
@@ -19,7 +19,7 @@ La API de administración ofrece tres consultas (SPEC, secciones 10.8 y 10.11): 
 
 El administrador consulta, pero no modifica los metadatos de un cliente: solo el propio cliente los cambia por la RFC 7592 (BR-018).
 
-Todas las operaciones de la API de administración exigen que la solicitud esté autenticada como administrador por el contexto `identity-and-accounts`; si no lo está, el registro la rechaza sin ejecutar la operación (FR-070). El código de ese rechazo, y el de una consulta de un `client_id` inexistente, son la pregunta OQ-026, que no bloquea esta historia.
+Todas las operaciones de la API de administración exigen que la solicitud esté autenticada como administrador por el contexto `identity-and-accounts`; si no lo está, el registro responde 401 `unauthenticated` o 403 `forbidden` sin ejecutar la operación (FR-070). La consulta de un `client_id` inexistente responde 404 `not_found` (FR-094). Códigos de BR-022.
 
 ## Criterios de aceptación
 
@@ -69,12 +69,11 @@ Característica: Consultas de clientes del administrador
 		Entonces el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" conserva el client_name "Panel de flota"
 		Y conserva el resto de sus metadatos registrados
 
-	# El código de respuesta del rechazo es la pregunta OQ-026.
 	@FR-070
 	Esquema del escenario: Una consulta que no está autenticada como administrador se rechaza
 		Dado una solicitud a la API de administración sin ninguna credencial
 		Cuando la solicitud pide <consulta>
-		Entonces el registro la rechaza sin ejecutar la operación
+		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y no devuelve <datos>
 
 		Ejemplos:
@@ -82,9 +81,18 @@ Característica: Consultas de clientes del administrador
 			| la lista de clientes                            | ningún cliente             |
 			| el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" | los datos de ese cliente   |
 			| los eventos de auditoría                        | ningún evento de auditoría |
-```
 
-> **Nota (OQ-026):** el código y el error de un rechazo por falta de autenticación de administrador, y de la consulta de un `client_id` inexistente, son la pregunta OQ-026. No bloquea la historia: los escenarios exigen el rechazo sin ejecutar la operación, no un código concreto. El SPEC no define filtros ni paginación para la consulta de eventos de auditoría.
+	@FR-070 @BR-022
+	Escenario: Una consulta de alguien que no es administrador se rechaza
+		Dado una solicitud autenticada por el contexto "identity-and-accounts" como un usuario que no es administrador
+		Cuando la solicitud pide la lista de clientes
+		Entonces el registro responde con código 403 y el error "forbidden" sin ejecutar la operación
+
+	@FR-094 @BR-022
+	Escenario: La consulta de un client_id inexistente responde 404
+		Cuando el administrador consulta el cliente "zzzz0000000000000000000000000000zz"
+		Entonces el registro responde con código 404 y el error "not_found"
+```
 
 ## Reglas de negocio aplicadas
 
@@ -102,7 +110,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 | API de administración: lista de clientes | Por cliente: `client_id`, `client_name`, estado, nivel de confianza, origen del registro, fecha de registro | FR-073 |
 | API de administración: cliente por `client_id` | Metadatos, estado, nivel de confianza, origen del registro; sin `client_secret` | FR-074 |
 | API de administración: eventos de auditoría | Por evento: tipo, fecha y hora, actor y `client_id` o identificador del initial access token | FR-091, FR-089 |
-| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; código del rechazo: OQ-026 |
+| Autenticación | Administrador autenticado por `identity-and-accounts` | FR-070; 401 `unauthenticated` o 403 `forbidden`; `client_id` inexistente: 404 `not_found` (FR-094, BR-022) |
 
 ## Fuera del alcance de esta historia
 
@@ -113,7 +121,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 
 ## Preguntas abiertas
 
-- ninguna (OQ-026, sobre el código de los rechazos, no bloquea esta historia)
+- ninguna
 
 ## Verificación INVEST
 
@@ -130,7 +138,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
 
 ## Definición de terminado
 
