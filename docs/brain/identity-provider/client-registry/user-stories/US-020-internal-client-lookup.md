@@ -17,7 +17,7 @@
 
 El registro es la única fuente de los datos de los clientes y el único que conoce el hash de cada `client_secret`. Los contextos `authorization` y `consent-and-grants` necesitan consultar un cliente por `client_id` (metadatos, estado y nivel de confianza, nunca el secreto) y comprobar si un `client_secret` coincide con el vigente (SPEC, sección 10.9).
 
-El contrato es síncrono (respuesta a OQ-017): el registro responde en el momento de cada operación con los datos vigentes, sin copias diferidas. Por eso, si un cliente está revocado, no obtiene acceso desde ese momento (BR-019); quien niega el acceso es el contexto `authorization` con el estado que le devuelve el registro. La forma concreta del contrato (canal y formato) se define en el diseño con `authorization` (SPEC, sección 15). Ante un `client_id` inexistente, el registro responde con un resultado «no encontrado» (FR-095). Si la suspensión también quita el acceso de inmediato es la pregunta OQ-029, que no bloquea esta historia.
+El contrato es síncrono (respuesta a OQ-017): el registro responde en el momento de cada operación con los datos vigentes, sin copias diferidas. Por eso, si un cliente está revocado, no obtiene acceso desde ese momento (BR-019); quien niega el acceso es el contexto `authorization` con el estado que le devuelve el registro. La forma concreta del contrato (canal y formato) se define en el diseño con `authorization` (SPEC, sección 15). Ante un `client_id` inexistente, el registro responde con un resultado «no encontrado» (FR-095). La suspensión también quita el acceso de inmediato y `authorization` revoca para siempre los tokens del cliente (respuesta a OQ-029; BR-012 de `authorization`).
 
 ## Criterios de aceptación
 
@@ -79,7 +79,7 @@ Característica: Consulta de clientes desde otros contextos
 		Y ese resultado es distinto del de un cliente revocado
 ```
 
-> **Nota (OQ-029):** si la suspensión quita el acceso de inmediato igual que la revocación es la pregunta OQ-029 (contrato con `authorization`). No bloquea esta historia: el registro devuelve el estado vigente.
+> **Nota (OQ-029, respondida el 2026-11-24):** la suspensión quita el acceso de inmediato, igual que la revocación, y además revoca para siempre los tokens ya emitidos (BR-012 de `authorization`). Para esta historia no cambia nada: el registro devuelve el estado vigente.
 
 ## Reglas de negocio aplicadas
 
@@ -99,13 +99,13 @@ N/A — interfaz interna entre contextos, sin interfaz gráfica.
 
 ## Fuera del alcance de esta historia
 
-- Emisión y validación de tokens, y negación del acceso con el estado devuelto (contexto `authorization`); efecto de la suspensión sobre el acceso (OQ-029).
+- Emisión y validación de tokens, y negación del acceso con el estado devuelto (contexto `authorization`); revocación de los tokens de un cliente suspendido (BR-012 de `authorization`).
 - Decisiones de consentimiento según el nivel de confianza (contexto `consent-and-grants`).
 - Rotación del secreto → [US-013](US-013-client-secret-rotation-by-client.md), [US-019](US-019-admin-secret-rotation.md)
 
 ## Preguntas abiertas
 
-- ninguna (OQ-029 no bloquea esta historia)
+- ninguna (OQ-029 respondida el 2026-11-24)
 
 ## Verificación INVEST
 

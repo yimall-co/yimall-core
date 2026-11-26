@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | borrador |
-| Versión | 0.5.0 |
+| Versión | 0.6.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2026-11-24 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [README del resource-server](../../resource-server/README.md), [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515), [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516), [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517), [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519), [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037), [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html) |
@@ -126,7 +126,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Rotación normal | Rotación con pre-publicación de 24 horas y retirada de la clave anterior: la automática y la manual. | |
 | Revocación por compromiso | Revocación de una clave sospechosa de estar filtrada. | |
 | Clave maestra | Clave simétrica, recibida con la configuración del despliegue, que cifra el material privado guardado en Postgres. | |
-| Vida máxima de token | Mayor tiempo de validez de cualquier token que firma el Identity Provider. La define `authorization` (OQ-001). | |
+| Vida máxima de token | Mayor tiempo de validez de cualquier token que firma el Identity Provider: 15 minutos (access token e ID token; el refresh token es opaco y no se firma). La define `authorization` (BR-008 de ese contexto; respuesta a OQ-001). | 15 min |
 | Catálogo de algoritmos | Lista de algoritmos de firma y cifrado que admite el Identity Provider (BR-001, BR-002, BR-011). | |
 | Evento de auditoría | Registro inmutable de un cambio en el ciclo de vida de una clave. | |
 
@@ -140,7 +140,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 	- El JWKS y el documento de descubrimiento se sirven solo por TLS (OpenID Connect Discovery 1.0, secciones 3 y 4).
 	- La clave maestra es fija en el MVP y llega con la configuración del despliegue.
 - **Dependencias:**
-	- `authorization`: define la vida máxima de los tokens (OQ-001), pide firmas y descifrados, y aporta sus campos al documento de descubrimiento (OQ-009).
+	- `authorization`: define la vida máxima de los tokens (15 minutos, BR-008 de ese contexto; respuesta a OQ-001), pide firmas y descifrados, y aporta sus campos al documento de descubrimiento (OQ-009).
 	- `client-registry`: consulta el catálogo de algoritmos (resuelve sus OQ-003 y OQ-004) y aporta sus campos al documento de descubrimiento (OQ-009).
 	- `identity-and-accounts`: autentica y autoriza al administrador.
 	- `resource-server`: verifica los access tokens con el JWKS.
@@ -154,7 +154,7 @@ El gestor de claves ofrece cuatro interfaces:
 3. **Interna, para `client-registry`.** Consultar el catálogo de algoritmos admitidos.
 4. **Administración.** Consultar las claves y su auditoría, rotar a mano un algoritmo y revocar una clave.
 
-**Cómo funciona una rotación normal.** Cuando a la clave activa de un algoritmo le faltan 24 horas para cumplir 90 días, el gestor genera la clave siguiente y la publica en el JWKS. Como los verificadores cachean el JWKS como máximo 1 hora, al cabo de 24 horas todos la conocen. Entonces la clave siguiente pasa a ser la activa y la anterior queda retirada: sigue publicada hasta que expira el último token que pudo firmar (vida máxima de token + 24 horas). Después expira, sale del JWKS y su material privado se destruye.
+**Cómo funciona una rotación normal.** Cuando a la clave activa de un algoritmo le faltan 24 horas para cumplir 90 días, el gestor genera la clave siguiente y la publica en el JWKS. Como los verificadores cachean el JWKS como máximo 1 hora, al cabo de 24 horas todos la conocen. Entonces la clave siguiente pasa a ser la activa y la anterior queda retirada: sigue publicada hasta que expira el último token que pudo firmar (vida máxima de token + 24 horas, es decir, 24 horas y 15 minutos). Después expira, sale del JWKS y su material privado se destruye.
 
 **Cuando algo falla.** Si la rotación automática no se completa, la clave actual sigue firmando y el gestor reintenta. Si al cumplir 97 días como activa (90 + 7) todavía no se ha podido rotar, el gestor deja de firmar con ella.
 
@@ -185,8 +185,8 @@ N/A — el contexto no tiene interfaz gráfica. La administración es por API (u
 | FR-006 | Cuando a una clave activa le falten 24 horas para cumplir 90 días como activa, el gestor de claves deberá generar la clave siguiente del mismo algoritmo y publicarla en el JWKS. | Pre-publicación (BR-005): los verificadores la conocen antes de que firme. | prueba |
 | FR-007 | Cuando una clave activa cumpla 90 días como activa y exista una clave siguiente del mismo algoritmo publicada hace al menos 24 horas, el gestor de claves deberá activar la clave siguiente y pasar la anterior a retirada. | BR-005. | prueba |
 | FR-008 | Mientras una clave de firma esté retirada, el gestor de claves deberá mantenerla publicada en el JWKS y no deberá firmar con ella. | Los tokens ya emitidos se siguen verificando (BR-006). | prueba |
-| FR-009 | Cuando una clave de firma cumpla, como retirada, la vida máxima de token más 24 horas, el gestor de claves deberá pasarla a expirada, quitarla del JWKS y destruir su material privado. **(bloqueado por OQ-001)** | BR-006, BR-010. | prueba |
-| FR-010 | Mientras una clave de cifrado esté retirada, el gestor de claves deberá mantenerla publicada en el JWKS y seguir descifrando con ella; cuando cumpla, como retirada, la vida máxima de token más 24 horas, deberá pasarla a expirada, quitarla del JWKS y destruir su material privado. **(bloqueado por OQ-001)** | Un cliente pudo cifrar con ella antes de refrescar el JWKS. Mismo periodo que las de firma (BR-006, BR-013; respuesta a OQ-002). | prueba |
+| FR-009 | Cuando una clave de firma cumpla, como retirada, la vida máxima de token más 24 horas, el gestor de claves deberá pasarla a expirada, quitarla del JWKS y destruir su material privado. | BR-006, BR-010. | prueba |
+| FR-010 | Mientras una clave de cifrado esté retirada, el gestor de claves deberá mantenerla publicada en el JWKS y seguir descifrando con ella; cuando cumpla, como retirada, la vida máxima de token más 24 horas, deberá pasarla a expirada, quitarla del JWKS y destruir su material privado. | Un cliente pudo cifrar con ella antes de refrescar el JWKS. Mismo periodo que las de firma (BR-006, BR-013; respuesta a OQ-002). | prueba |
 
 ### Fallo de la rotación automática
 
@@ -262,7 +262,7 @@ N/A — el contexto no tiene interfaz gráfica. La administración es por API (u
 | BR-003 | Tamaños y curvas: RSA de 2048 bits (firma y cifrado), P-256 para ES256, Ed25519 para EdDSA. | FR-004 | Usuario, 2026-11-24 |
 | BR-004 | Hay exactamente una clave activa por algoritmo, de firma y de cifrado. Se firma con la clave activa del algoritmo que pida `authorization`. | FR-001, FR-002, FR-003, FR-021 | Usuario, 2026-11-24 |
 | BR-005 | Rotación normal: cada clave activa rota al cumplir 90 días como activa; la clave siguiente se publica 24 horas antes de activarse. Aplica a la rotación automática y a la manual. | FR-006, FR-007, FR-015 | Usuario, 2026-11-24 |
-| BR-006 | Una clave retirada, de firma o de cifrado, sigue publicada (y, si es de cifrado, descifrando) durante la vida máxima de token más 24 horas. | FR-008, FR-009, FR-010 | Usuario, 2026-11-24 |
+| BR-006 | Una clave retirada, de firma o de cifrado, sigue publicada (y, si es de cifrado, descifrando) durante la vida máxima de token (15 minutos, BR-008 de `authorization`) más 24 horas. | FR-008, FR-009, FR-010 | Usuario, 2026-11-24 (OQ-001) |
 | BR-007 | Si la rotación automática falla, se reintenta con espera exponencial (de 1 minuto a 1 hora como máximo) y la clave actual sigue firmando, como máximo hasta cumplir 97 días como activa (90 + 7). Si después se completa la rotación, la clave nueva se activa de inmediato. | FR-011, FR-012, FR-013, FR-014 | Usuario, 2026-11-24 |
 | BR-008 | Revocación por compromiso: la clave sale del JWKS de inmediato y su material privado se destruye. Si era la activa, se descarta también la clave siguiente de su algoritmo y se genera una clave nueva que se activa sin pre-publicación. | FR-017, FR-018, FR-019 | Usuario, 2026-11-24 |
 | BR-009 | El material privado se guarda en Postgres, cifrado con una clave maestra fija que llega con la configuración del despliegue. La custodia en KMS o HSM externo es la propuesta PROP-001 y la rotación de la clave maestra es la PROP-002. | FR-031 | Usuario, 2026-11-24 |
@@ -425,7 +425,7 @@ flowchart TD
 
 | ID | Pregunta | Responsable | Bloquea | Estado | Respuesta |
 |---|---|---|---|---|---|
-| OQ-001 | ¿Cuál es la vida máxima de los tokens que firma el Identity Provider? | Usuario / `authorization` | FR-009, FR-010, US-006 | abierta (delegada a `authorization`, 2026-11-24) | Se define al especificar `authorization`. |
+| OQ-001 | ¿Cuál es la vida máxima de los tokens que firma el Identity Provider? | Usuario / `authorization` | FR-009, FR-010, US-006 | respondida (2026-11-24) | 15 minutos: el access token y el ID token viven 15 minutos y el refresh token es opaco (BR-004, BR-005, BR-006 y BR-008 de `authorization`). Aplicado en BR-006, FR-009, FR-010 y el glosario; US-006 pasa a `ready`. |
 | OQ-002 | ¿Durante cuánto tiempo sigue descifrando una clave de cifrado retirada, y sigue publicada en el JWKS mientras tanto? | Usuario | FR-010, FR-026 (claves de cifrado retiradas), US-006 | respondida (2026-11-24) | Igual que las de firma: publicada y descifrando durante la vida máxima de token + 24 h. Aplicado en FR-010, FR-026 y BR-006. |
 | OQ-003 | ¿Con qué frecuencia se reintenta una rotación automática fallida? | Usuario | FR-011, US-007 | respondida (2026-11-24) | Espera exponencial, de 1 minuto a 1 hora como máximo entre intentos. Aplicado en FR-011 y BR-007. |
 | OQ-004 | Si un algoritmo quedó sin clave activa (FR-012), al completarse por fin la rotación, ¿la clave nueva firma de inmediato o espera la pre-publicación de 24 horas? | Usuario | FR-014, US-007 | respondida (2026-11-24) | De inmediato, sin pre-publicación. Aplicado en FR-014 y BR-007. |
@@ -452,7 +452,7 @@ flowchart TD
 | FR-028, FR-029, FR-038 | [US-003](user-stories/US-003-publish-discovery-document.md) | cubierto |
 | FR-021, FR-022 | [US-004](user-stories/US-004-sign-for-authorization.md) | cubierto |
 | FR-023, FR-024, FR-025 | [US-005](user-stories/US-005-decrypt-request-objects.md) | cubierto |
-| FR-006, FR-007, FR-008, FR-009, FR-010 | [US-006](user-stories/US-006-automatic-rotation.md) | cubierto (FR-009 y FR-010 bloqueados por OQ-001) |
+| FR-006, FR-007, FR-008, FR-009, FR-010 | [US-006](user-stories/US-006-automatic-rotation.md) | cubierto |
 | FR-011, FR-012, FR-013, FR-014 | [US-007](user-stories/US-007-rotation-failure-handling.md); FR-013 también en [US-004](user-stories/US-004-sign-for-authorization.md) | cubierto |
 | FR-015, FR-016, FR-020 | [US-008](user-stories/US-008-admin-manual-rotation.md) | cubierto |
 | FR-017, FR-018, FR-019, FR-020 | [US-009](user-stories/US-009-admin-compromise-revocation.md) | cubierto |
@@ -482,3 +482,4 @@ flowchart TD
 | 0.3.1 | 2026-11-24 | El usuario aprueba las 14 historias. US-001, US-002, US-004, US-005, US-007, US-011, US-012, US-013 y US-014 pasan a `ready`; US-003, US-006, US-008, US-009 y US-010 quedan aprobadas pero en `draft` hasta resolver OQ-014, OQ-001 y OQ-015 | Usuario y Claude |
 | 0.4.0 | 2026-11-24 | Respuesta a OQ-014: añadido FR-038 y actualizada US-003, que pasa a `ready`. OQ-015 queda pendiente de la OQ-026 de `client-registry`; OQ-001 sigue delegada a `authorization` | Usuario y Claude |
 | 0.5.0 | 2026-11-24 | Respuesta a OQ-015 (alineada con la OQ-026 de `client-registry`): valores de `error` en BR-014, FR-016, FR-020 y FR-036; US-008, US-009 y US-010 pasan a `ready` | Usuario y Claude |
+| 0.6.0 | 2026-11-24 | Respuesta a OQ-001 desde `authorization` (BR-008 de ese contexto): vida máxima de token de 15 minutos. Modificados BR-006, el glosario y las dependencias; FR-009 y FR-010 desbloqueados; US-006 pasa a `ready` | Usuario y Claude |

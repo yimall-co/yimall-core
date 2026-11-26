@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.6.1 |
+| Versión | 0.7.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2026-11-24 |
 | Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) |
@@ -118,7 +118,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Esquema privado | Esquema de URI propio de una aplicación nativa, basado en un dominio invertido (RFC 8252). | `co.trucker.app:/callback` |
 | Scope | Permiso con nombre que un cliente puede pedir. | `openid`, `profile` |
 | Catálogo de scopes | Lista de scopes que existen y lista de los permitidos para cada nivel de confianza. Se define en la configuración del Identity Provider (BR-017, BR-021). | |
-| Scopes base | Scopes que permite el nivel tercero: `openid`, `profile` y `email` (BR-021). | |
+| Scopes base | Scopes que permite el nivel tercero: `openid`, `profile`, `email` y `offline_access` (BR-021). | |
 | Recorte de scopes | Registrar solo los scopes pedidos que el nivel de confianza permite y devolver el resultado al cliente. | |
 | Grant type | Forma en que un cliente obtiene tokens (RFC 6749). | `authorization_code` |
 | Response type | Valor que el cliente usa en la solicitud de autorización. En el MVP solo existe `code`. | `code` |
@@ -149,7 +149,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 	- El catálogo de scopes se define en la configuración del Identity Provider; cambiarlo requiere un despliegue.
 - **Dependencias:**
 	- `identity-and-accounts`: autentica y autoriza al administrador (respuesta a OQ-006).
-	- `authorization`: consulta de forma síncrona los datos y el estado del cliente, exige PKCE y niega el acceso a un cliente revocado (BR-019). El efecto de la suspensión es la pregunta OQ-029.
+	- `authorization`: consulta de forma síncrona los datos y el estado del cliente, exige PKCE y niega el acceso a un cliente revocado (BR-019). Suspender un cliente bloquea la emisión de tokens y revoca para siempre los ya emitidos (BR-012 de `authorization`; respuesta a OQ-029).
 	- `consent-and-grants`: usará el nivel de confianza para decidir sobre el consentimiento.
 	- `key-management`: catálogo de algoritmos de firma y cifrado que admite el Identity Provider ([SPEC de key-management](../key-management/SPEC.md), FR-030; resuelve OQ-003 y OQ-004).
 
@@ -350,7 +350,7 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | BR-018 | El administrador no modifica los metadatos de un cliente; solo el propio cliente los cambia (RFC 7592). | FR-057, FR-074 | Usuario, 2026-11-23 (OQ-016) |
 | BR-019 | La consulta de los contextos internos es síncrona: si un cliente está revocado, no obtiene acceso desde ese momento. | FR-085, FR-086 | Usuario, 2026-11-23 (OQ-017) |
 | BR-020 | No se admiten metadatos con etiqueta de idioma (por ejemplo, `client_name#es`); se tratan como metadatos no reconocidos (FR-013). | FR-013 | Usuario, 2026-11-23 (OQ-018) |
-| BR-021 | Los scopes base son `openid`, `profile` y `email`. El nivel tercero solo permite los scopes base. El nivel propio permite todos los scopes del catálogo. Un scope que no está en el catálogo no está permitido para ningún nivel. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider. | FR-037, FR-039, FR-082 | Usuario, 2026-11-23 (OQ-001) |
+| BR-021 | Los scopes base son `openid`, `profile`, `email` y `offline_access` (este último, por BR-010 de `authorization`, 2026-11-24). El nivel tercero solo permite los scopes base. El nivel propio permite todos los scopes del catálogo. Un scope que no está en el catálogo no está permitido para ningún nivel. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider. | FR-037, FR-039, FR-082 | Usuario, 2026-11-23 (OQ-001) |
 | BR-022 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `key-management` (BR-014 de ese contexto): 401 `unauthenticated`; 403 `forbidden`; 400 `invalid_request` (solicitud mal formada); 404 `not_found`; 409 `invalid_state_transition` (cliente revocado o transición inexistente) o `client_has_no_secret`. | FR-070, FR-078, FR-079, FR-084, FR-094 | Usuario, 2026-11-24 (OQ-026) |
 
 ### Flujos
@@ -560,7 +560,7 @@ sequenceDiagram
 | OQ-026 | ¿Qué código y error devuelve la API de administración al rechazar una operación (FR-070, FR-078, FR-079, FR-084) y al consultar un `client_id` inexistente (FR-074, FR-085)? | Usuario | Código exacto de esas respuestas | respondida (2026-11-24) | Mismos códigos que `key-management`: 401 `unauthenticated`, 403 `forbidden`, 400 `invalid_request`, 404 `not_found`, 409 `invalid_state_transition` / `client_has_no_secret`; interfaz interna: resultado «no encontrado». Aplicado en BR-022, FR-070, FR-078, FR-079, FR-084, FR-094 y FR-095. |
 | OQ-027 | ¿Qué ocurre al promover un cliente que ya es propio, degradar uno que ya es tercero, rotar el secreto de un cliente suspendido o revocado, o pedir rotación desde un cliente `none` o `private_key_jwt`? | Usuario | Casos límite de FR-064, FR-080, FR-081 y FR-083 | abierta | — |
 | OQ-028 | ¿Las operaciones rechazadas (validación, límite, token inválido) generan evento de auditoría? | Usuario | FR-087 (alcance) | abierta | — |
-| OQ-029 | ¿La suspensión de un cliente también le quita el acceso de inmediato, igual que la revocación (BR-019)? | Usuario / `authorization` | Contrato con `authorization` | abierta | — |
+| OQ-029 | ¿La suspensión de un cliente también le quita el acceso de inmediato, igual que la revocación (BR-019)? | Usuario / `authorization` | Contrato con `authorization` | respondida (2026-11-24) | Sí, y además revoca para siempre los tokens ya emitidos; al reactivarse, el cliente empieza de cero (BR-012 de `authorization`). Aplicado en la sección 8, US-017 y US-020. |
 | OQ-030 | ¿El Identity Provider admite `http` en `post_logout_redirect_uris` de clientes confidenciales? (El estándar lo deja a decisión del servidor.) | Usuario | FR-093 | respondida (2026-11-24) | Sí en clientes confidenciales; en los demás, solo por TLS (`https`). Aplicado en FR-093. |
 | OQ-031 | Si se cambia o se revierte el catálogo de scopes en la configuración, ¿qué pasa con los scopes ya registrados de los clientes existentes? | Usuario | Consideraciones de reversión (sección 16) | abierta | — |
 | OQ-032 | ¿Qué responde el registro si el administrador intenta revocar un initial access token ya usado o expirado? | Usuario | Caso límite de FR-090 | abierta | — |
@@ -853,3 +853,4 @@ Historias `draft` (3): US-007, US-013, US-022.
 | 0.5.1 | 2026-11-24 | El usuario aprueba US-007; pasa a `ready` | Usuario y Claude |
 | 0.6.0 | 2026-11-24 | Respuesta a OQ-026 (Usuario): BR-022 añadida (contrato de errores común con `key-management`); FR-070, FR-078, FR-079 y FR-084 modificados; FR-094 y FR-095 añadidos; US-015 a US-020 actualizadas | Usuario y Claude |
 | 0.6.1 | 2026-11-24 | El usuario aprueba de nuevo US-015 a US-020 (pasan a `ready`). Trazabilidad corregida: US-014 cubre FR-068; US-017 cubre FR-066 y FR-068; US-019 cubre FR-074; US-020 cubre BR-007 | Usuario y Claude |
+| 0.7.0 | 2026-11-24 | Ajustes desde `authorization`: `offline_access` pasa a scope base (BR-021 y glosario; BR-010 de `authorization`); respuesta a OQ-029 (la suspensión bloquea y revoca para siempre los tokens; BR-012 de `authorization`). US-005, US-017, US-018 y US-020 actualizadas | Usuario y Claude |

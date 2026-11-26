@@ -17,7 +17,7 @@
 
 Todo cliente nace tercero y solo el administrador cambia su nivel de confianza (BR-001); el propio cliente no puede hacerlo. El nivel de confianza lo usarán otros contextos (por ejemplo, `consent-and-grants`) para decidir sobre el consentimiento. Un cliente revocado no admite cambios de nivel de confianza (FR-078).
 
-Al cambiar el nivel de confianza, el registro recorta los scopes registrados del cliente a la lista permitida del nuevo nivel (FR-082): un cambio de nivel nunca añade scopes, solo conserva los registrados que el nuevo nivel permite. Según BR-021, el nivel tercero solo permite los scopes base (`openid`, `profile` y `email`) y el nivel propio permite todos los scopes del catálogo. Por eso degradar un cliente recorta los scopes del catálogo que no son base, y promoverlo nunca recorta ninguno: todos sus scopes registrados están en el catálogo. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider (BR-021), así que los escenarios usan el marcador `X` para uno de ellos, igual que [US-005](US-005-scope-trimming.md). Si se recortan todos los scopes, cómo se representa el resultado es la pregunta OQ-021; ningún escenario usa ese caso.
+Al cambiar el nivel de confianza, el registro recorta los scopes registrados del cliente a la lista permitida del nuevo nivel (FR-082): un cambio de nivel nunca añade scopes, solo conserva los registrados que el nuevo nivel permite. Según BR-021, el nivel tercero solo permite los scopes base (`openid`, `profile`, `email` y `offline_access`) y el nivel propio permite todos los scopes del catálogo. Por eso degradar un cliente recorta los scopes del catálogo que no son base, y promoverlo nunca recorta ninguno: todos sus scopes registrados están en el catálogo. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider (BR-021), así que los escenarios usan el marcador `X` para uno de ellos, igual que [US-005](US-005-scope-trimming.md). Si se recortan todos los scopes, cómo se representa el resultado es la pregunta OQ-021; ningún escenario usa ese caso.
 
 El administrador se autentica mediante el contexto `identity-and-accounts`; una solicitud sin autenticar recibe 401 `unauthenticated` y una de alguien que no es administrador, 403 `forbidden`, sin ejecutar la operación (FR-070, BR-022). Qué ocurre al promover un cliente que ya es propio o degradar uno que ya es tercero es la pregunta OQ-027.
 
@@ -89,7 +89,7 @@ Característica: Nivel de confianza de un cliente
 ## Reglas de negocio aplicadas
 
 - BR-001: todo cliente nace tercero; solo el administrador lo promueve a propio o lo degrada a tercero.
-- BR-021: el nivel tercero solo permite los scopes base (`openid`, `profile` y `email`); el nivel propio permite todos los scopes del catálogo.
+- BR-021: el nivel tercero solo permite los scopes base (`openid`, `profile`, `email` y `offline_access`); el nivel propio permite todos los scopes del catálogo.
 
 ## Notas de UX/UI
 

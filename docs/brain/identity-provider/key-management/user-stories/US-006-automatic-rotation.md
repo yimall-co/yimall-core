@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-001) |
+| Estado | `ready` (aprobada el 2026-11-24; OQ-001 respondida el 2026-11-24) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-006, FR-007, FR-008, FR-009, FR-010, BR-005, BR-006, BR-013, NFR-006, NFR-007, NFR-008 |
 | Depende de | US-001, US-002 |
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Rotación normal (BR-005): faltando 24 horas para que la clave activa cumpla 90 días, se genera y publica la siguiente (FR-006); a los 90 días la siguiente pasa a activa y la anterior a retirada (FR-007). La retirada sigue publicada sin firmar (FR-008) y, si es de cifrado, sigue descifrando (FR-010), durante la vida máxima de token + 24 horas; luego expira (FR-009, FR-010). La vida máxima de token la define `authorization` (OQ-001), por eso esta historia sigue en borrador.
+Rotación normal (BR-005): faltando 24 horas para que la clave activa cumpla 90 días, se genera y publica la siguiente (FR-006); a los 90 días la siguiente pasa a activa y la anterior a retirada (FR-007). La retirada sigue publicada sin firmar (FR-008) y, si es de cifrado, sigue descifrando (FR-010), durante la vida máxima de token + 24 horas; luego expira (FR-009, FR-010). La vida máxima de token es 15 minutos (BR-008 de `authorization`; respuesta a OQ-001), así que una clave retirada expira 24 horas y 15 minutos después de retirarse.
 
 ## Criterios de aceptación
 
@@ -49,7 +49,7 @@ Característica: Rotación automática
 	@FR-009 @BR-006
 	Escenario: La clave retirada expira
 		Dado que "rs-1" se retiró en el día 90
-		Cuando pasan la vida máxima de token más 24 horas desde su retirada
+		Cuando pasan 24 horas y 15 minutos (vida máxima de token de 15 minutos más 24 horas) desde su retirada
 		Entonces "rs-1" está expirada, no aparece en el JWKS y su material privado no existe
 
 	@FR-010 @BR-013
@@ -74,7 +74,7 @@ Característica: Rotación automática
 ## Reglas de negocio aplicadas
 
 - BR-005: rotación cada 90 días con pre-publicación de 24 horas.
-- BR-006: retirada durante la vida máxima de token + 24 horas.
+- BR-006: retirada durante la vida máxima de token (15 minutos) + 24 horas.
 - BR-013: las claves de cifrado tienen el mismo ciclo de vida.
 
 ## Notas de UX/UI
@@ -94,22 +94,22 @@ N/A — el contexto no tiene interfaz gráfica.
 
 ## Preguntas abiertas
 
-- OQ-001: vida máxima de los tokens (delegada a `authorization`); bloquea FR-009 y FR-010.
+- Ninguna. OQ-001 se respondió el 2026-11-24: la vida máxima de token es 15 minutos.
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — aporta valor por sí sola al actor.
-- [ ] **Estimable** — falta la vida máxima de token (OQ-001).
+- [x] **Estimable** — la vida máxima de token es conocida (15 minutos).
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — la expiración (FR-009, FR-010) no se puede verificar sin OQ-001.
+- [x] **Comprobable** — la expiración (FR-009, FR-010) se verifica a las 24 horas y 15 minutos de la retirada.
 
 ## Definición de listo
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [ ] Ninguna pregunta abierta bloquea esta historia.
+- [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
 - [x] Aprobada por el usuario o responsable de producto (2026-11-24).
 

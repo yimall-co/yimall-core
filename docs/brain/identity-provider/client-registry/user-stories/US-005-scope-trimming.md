@@ -17,7 +17,7 @@
 
 El catálogo de scopes define, para cada nivel de confianza, la lista de scopes permitidos. Se define en la configuración del Identity Provider y cambiarlo requiere un despliegue (BR-017). Al registrarse, todo cliente es tercero (BR-001), así que el registro conserva solo los scopes pedidos que la lista del nivel tercero permite; el resto se **recorta**, no se rechaza (BR-006). La respuesta devuelve en `scope` los scopes efectivamente registrados (RFC 7591, sección 3.2.1).
 
-Los scopes base son `openid`, `profile` y `email`, y el nivel tercero solo permite los scopes base (BR-021). Por eso el registro recorta tanto un scope que no está en el catálogo (no está permitido para ningún nivel) como un scope del catálogo que no es base (solo lo permite el nivel propio).
+Los scopes base son `openid`, `profile`, `email` y `offline_access`, y el nivel tercero solo permite los scopes base (BR-021). Por eso el registro recorta tanto un scope que no está en el catálogo (no está permitido para ningún nivel) como un scope del catálogo que no es base (solo lo permite el nivel propio).
 
 Si la solicitud no pide scopes, el registro asigna `openid`, `email` y `profile` (scopes básicos, correo y nombre público, como los IdP comunes), recortados igual que los pedidos según la lista del nivel tercero (FR-039). Como los tres son scopes base, el recorte no elimina ninguno.
 
@@ -30,7 +30,7 @@ Los scopes del catálogo distintos de los base se definirán cuando existan los 
 Característica: Recorte de scopes en el registro
 
 	Antecedentes:
-		Dado que el catálogo de scopes desplegado permite al nivel tercero solo los scopes base "openid", "profile" y "email"
+		Dado que el catálogo de scopes desplegado permite al nivel tercero solo los scopes base "openid", "profile", "email" y "offline_access"
 		Y un integrador con metadatos válidos
 
 	@FR-037 @FR-038 @BR-021
@@ -91,7 +91,7 @@ Característica: Recorte de scopes en el registro
 
 - BR-006: los scopes pedidos fuera de la lista del nivel de confianza se recortan, no se rechazan.
 - BR-017: el catálogo de scopes vive en la configuración; cambiarlo requiere un despliegue.
-- BR-021: los scopes base son `openid`, `profile` y `email`; el nivel tercero solo permite los scopes base y un scope que no está en el catálogo no está permitido para ningún nivel.
+- BR-021: los scopes base son `openid`, `profile`, `email` y `offline_access`; el nivel tercero solo permite los scopes base y un scope que no está en el catálogo no está permitido para ningún nivel.
 
 ## Notas de UX/UI
 
@@ -104,7 +104,7 @@ N/A — API sin interfaz gráfica.
 | `scope` (solicitud) | Scopes pedidos por el cliente | Se recortan según la lista del nivel tercero |
 | `scope` (respuesta) | Scopes efectivamente registrados | FR-038 |
 | `scope` por defecto | `openid`, `email` y `profile`, recortados según la lista del nivel tercero | FR-039; los tres son scopes base, así que ninguno se recorta |
-| Catálogo de scopes | Configuración del Identity Provider | Nivel tercero: solo los scopes base `openid`, `profile` y `email` (BR-021) |
+| Catálogo de scopes | Configuración del Identity Provider | Nivel tercero: solo los scopes base `openid`, `profile`, `email` y `offline_access` (BR-021) |
 
 ## Fuera del alcance de esta historia
 

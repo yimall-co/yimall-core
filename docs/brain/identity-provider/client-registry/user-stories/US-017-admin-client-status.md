@@ -20,7 +20,7 @@ Estados del cliente (BR-009, SPEC, sección 11):
 - activo ↔ suspendido: reversible; el administrador suspende y reactiva.
 - activo o suspendido → revocado: definitivo; lo hace el administrador o el propio cliente al eliminarse ([US-014](US-014-delete-client-registration.md)).
 
-Cualquier transición que no exista (por ejemplo, reactivar un cliente activo) se rechaza sin cambiar el estado, y un cliente revocado ya no admite cambios de estado. Cuando un cliente pasa a revocado, su registration access token se invalida (FR-066). Desde la revocación, el cliente no obtiene acceso, porque los contextos internos consultan su estado de forma síncrona (BR-019, [US-020](US-020-internal-client-lookup.md)); si la suspensión también le quita el acceso de inmediato es la pregunta OQ-029. El administrador se autentica mediante el contexto `identity-and-accounts`; una solicitud que no esté autenticada como administrador se rechaza sin ejecutar la operación (FR-070).
+Cualquier transición que no exista (por ejemplo, reactivar un cliente activo) se rechaza sin cambiar el estado, y un cliente revocado ya no admite cambios de estado. Cuando un cliente pasa a revocado, su registration access token se invalida (FR-066). Desde la revocación, el cliente no obtiene acceso, porque los contextos internos consultan su estado de forma síncrona (BR-019, [US-020](US-020-internal-client-lookup.md)); la suspensión también le quita el acceso de inmediato y revoca para siempre sus tokens ya emitidos (respuesta a OQ-029; BR-012 de `authorization`). El administrador se autentica mediante el contexto `identity-and-accounts`; una solicitud que no esté autenticada como administrador se rechaza sin ejecutar la operación (FR-070).
 
 ## Criterios de aceptación
 
@@ -124,12 +124,12 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - Bloqueo del endpoint de configuración para clientes suspendidos (403) → [US-011](US-011-read-client-registration.md)
 - Revocación por eliminación del propio cliente → [US-014](US-014-delete-client-registration.md)
 - Cambios de nivel de confianza, incluido su rechazo en clientes revocados → [US-018](US-018-admin-trust-level.md)
-- Negación del acceso a un cliente revocado desde ese momento (BR-019) → [US-020](US-020-internal-client-lookup.md); efecto de la suspensión sobre el acceso (OQ-029, contexto `authorization`).
+- Negación del acceso a un cliente revocado desde ese momento (BR-019) → [US-020](US-020-internal-client-lookup.md); revocación de los tokens de un cliente suspendido (BR-012 de `authorization`).
 - Eventos de auditoría de los cambios de estado → [US-021](US-021-audit-trail.md)
 
 ## Preguntas abiertas
 
-- ninguna (OQ-029, sobre el efecto de la suspensión en el contexto `authorization`, no bloquean esta historia)
+- ninguna (OQ-029 respondida el 2026-11-24)
 
 ## Verificación INVEST
 
