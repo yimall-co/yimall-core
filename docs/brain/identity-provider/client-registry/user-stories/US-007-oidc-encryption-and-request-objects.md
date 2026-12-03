@@ -197,7 +197,7 @@ Característica: Metadatos de OpenID Connect de cifrado y de request objects
 
 	@FR-051
 	Escenario: Un cliente público no puede registrar http en post_logout_redirect_uris
-		Dado un integrador de una app móvil con "application_type" igual a "native", la redirect URI "co.trucker.app:/callback" y "token_endpoint_auth_method" igual a "none"
+		Dado un integrador de una app móvil con "application_type" igual a "native", la redirect URI "co.yimall.app:/callback" y "token_endpoint_auth_method" igual a "none"
 		Y que la solicitud incluye "post_logout_redirect_uris" igual a ["http://app.ejemplo.co/sesion-cerrada"]
 		Cuando el integrador envía la solicitud al endpoint de registro
 		Entonces el registro responde con código 400 y el error "invalid_client_metadata"
@@ -205,7 +205,7 @@ Característica: Metadatos de OpenID Connect de cifrado y de request objects
 
 	@FR-051
 	Esquema del escenario: Un cliente público puede registrar https o un esquema alternativo en post_logout_redirect_uris
-		Dado un integrador de una app móvil con "application_type" igual a "native", la redirect URI "co.trucker.app:/callback" y "token_endpoint_auth_method" igual a "none"
+		Dado un integrador de una app móvil con "application_type" igual a "native", la redirect URI "co.yimall.app:/callback" y "token_endpoint_auth_method" igual a "none"
 		Y que la solicitud incluye "post_logout_redirect_uris" igual a [<valor>]
 		Cuando el integrador envía la solicitud al endpoint de registro
 		Entonces el registro responde con código 201
@@ -214,7 +214,7 @@ Característica: Metadatos de OpenID Connect de cifrado y de request objects
 		Ejemplos:
 			| valor                                   |
 			| "https://app.ejemplo.co/sesion-cerrada" |
-			| "co.trucker.app:/sesion-cerrada"        |
+			| "co.yimall.app:/sesion-cerrada"         |
 
 	@FR-093
 	Esquema del escenario: Un cliente confidencial puede registrar http en post_logout_redirect_uris

@@ -208,7 +208,7 @@ fn fr033_a_web_client_cannot_register_other_redirect_uris() {
 	for uri in [
 		"http://panel.ejemplo.co/callback",
 		"http://127.0.0.1:3000/callback",
-		"co.trucker.app:/callback",
+		"co.yimall.app:/callback",
 	] {
 		assert_invalid_redirect_uri(fx.register_open(&redirect_body(&[uri])));
 	}
@@ -222,7 +222,7 @@ fn fr034_a_native_client_may_register_https_loopback_or_private_scheme() {
 		"https://app.ejemplo.co/cb",
 		"http://127.0.0.1:51004/cb",
 		"http://[::1]:51004/cb",
-		"co.trucker.app:/callback",
+		"co.yimall.app:/callback",
 	] {
 		let body = merge(native_body(), json!({ "redirect_uris": [uri] }));
 		ok_json(fx.register_as(IP_B, None, &body));
@@ -667,7 +667,7 @@ fn fr051_post_logout_redirect_uris_rules() {
 
 	for value in [
 		"https://app.ejemplo.co/sesion-cerrada",
-		"co.trucker.app:/sesion-cerrada",
+		"co.yimall.app:/sesion-cerrada",
 	] {
 		let body = merge(
 			native_body(),

@@ -35,14 +35,14 @@ Característica: Fallos de dependencias internas
 
 		Ejemplos:
 			| acción                                                           |
-			| el usuario envía "ana@trucker.co" y su contraseña                 |
+			| el usuario envía "ana@yimall.co" y su contraseña                 |
 			| el usuario envía un código de respaldo en el segundo factor       |
 			| el usuario confirma la inscripción de un factor TOTP              |
 
 	@FR-089 @BR-029
 	Escenario: identity-and-accounts responde dentro de los 2 segundos
-		Dado "identity-and-accounts" responde en 1,5 segundos que la contraseña de "ana@trucker.co" es correcta
-		Cuando el usuario envía "ana@trucker.co" y su contraseña
+		Dado "identity-and-accounts" responde en 1,5 segundos que la contraseña de "ana@yimall.co" es correcta
+		Cuando el usuario envía "ana@yimall.co" y su contraseña
 		Entonces no se muestra la página de error
 		Y el inicio de sesión continúa
 

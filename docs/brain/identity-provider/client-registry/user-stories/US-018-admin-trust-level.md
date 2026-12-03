@@ -11,7 +11,7 @@
 
 **Como** administrador
 **quiero** promover un cliente tercero a propio y degradar un cliente propio a tercero
-**para** que las aplicaciones de Trucker se distingan de las de integradores externos después de revisarlas, y retirar esa confianza cuando deje de estar justificada.
+**para** que las aplicaciones de Yimall se distingan de las de integradores externos después de revisarlas, y retirar esa confianza cuando deje de estar justificada.
 
 ## Contexto
 
@@ -32,7 +32,7 @@ Característica: Nivel de confianza de un cliente
 
 	@FR-080 @BR-001
 	Escenario: Promover un cliente tercero lo deja como propio
-		Dado un cliente activo "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" con nivel de confianza tercero, que es la app móvil de Trucker
+		Dado un cliente activo "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" con nivel de confianza tercero, que es la app móvil de Yimall
 		Cuando el administrador promueve el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d"
 		Entonces el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" queda con nivel de confianza propio
 

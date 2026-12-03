@@ -26,7 +26,7 @@ Al guardar la contraseña (en `identity-and-accounts`, BR-001) se cierran todas 
 Característica: Recuperación de contraseña
 
 	Antecedentes:
-		Dado la cuenta activa "u-42" con correo "ana@trucker.co"
+		Dado la cuenta activa "u-42" con correo "ana@yimall.co"
 		Y una solicitud pendiente "req-1" del cliente "app-web" creada a las 10:00 UTC
 
 	@FR-059 @BR-012 @BR-013
@@ -36,22 +36,22 @@ Característica: Recuperación de contraseña
 		Y <envío>
 
 		Ejemplos:
-			| identificador     | envío                                                    |
-			| ana@trucker.co    | se envía un código de 6 dígitos a "ana@trucker.co"       |
-			| nadie@trucker.co  | no se envía ningún correo                                |
+			| identificador   | envío                                             |
+			| ana@yimall.co   | se envía un código de 6 dígitos a "ana@yimall.co" |
+			| nadie@yimall.co | no se envía ningún correo                         |
 
 	@FR-032 @FR-059 @BR-008 @BR-012
 	Escenario: El límite de envíos no se revela en la recuperación
 		Dado "u-42" recibió 3 códigos por correo entre las 10:00 y las 10:05 UTC
-		Cuando a las 10:06 UTC el usuario envía "ana@trucker.co" en la recuperación
+		Cuando a las 10:06 UTC el usuario envía "ana@yimall.co" en la recuperación
 		Entonces se muestra el mismo mensaje de confirmación
 		Y no se envía ningún correo
 		Y no se indica ningún tiempo de espera
 
 	@FR-059 @BR-013
 	Escenario: Cuenta desactivada no recibe código
-		Dado la cuenta "u-7" con correo "luis@trucker.co" está desactivada
-		Cuando el usuario envía "luis@trucker.co" en la recuperación
+		Dado la cuenta "u-7" con correo "luis@yimall.co" está desactivada
+		Cuando el usuario envía "luis@yimall.co" en la recuperación
 		Entonces se muestra el mismo mensaje de confirmación
 		Y no se envía ningún correo
 
@@ -66,7 +66,7 @@ Característica: Recuperación de contraseña
 		Dado "u-42" solo tiene inscrito el código por correo
 		Y el usuario envió el código de recuperación correcto "118204"
 		Cuando elige el código por correo como segundo factor
-		Entonces se envía a "ana@trucker.co" un código nuevo distinto de "118204"
+		Entonces se envía a "ana@yimall.co" un código nuevo distinto de "118204"
 		Y el usuario queda verificado solo tras enviar también ese código nuevo
 
 	@FR-061 @BR-010

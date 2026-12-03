@@ -12,7 +12,7 @@ fn minimal() -> HashMap<&'static str, &'static str> {
 		("IDP_TLS_KEY_PATH", "/etc/idp/key.pem"),
 		(
 			"IDP_REGISTRATION_ENDPOINT",
-			"https://idp.trucker.co/register",
+			"https://idp.yimall.co/register",
 		),
 	])
 }
@@ -30,7 +30,7 @@ fn d22_the_minimal_configuration_uses_the_defaults() {
 	assert_eq!(config.tls_key_path, PathBuf::from("/etc/idp/key.pem"));
 	assert_eq!(
 		config.registration_endpoint,
-		"https://idp.trucker.co/register"
+		"https://idp.yimall.co/register"
 	);
 	assert_eq!(config.max_body_bytes, 64 * 1024);
 	assert!(config.admin_token.is_none());
@@ -84,17 +84,14 @@ fn invalid_values_are_rejected_naming_the_variable() {
 		("IDP_MAX_BODY_BYTES", "0"),
 		("IDP_MAX_BODY_BYTES", "-5"),
 		("IDP_REGISTRATION_ENDPOINT", "no es una url"),
+		("IDP_REGISTRATION_ENDPOINT", "http://idp.yimall.co/register"),
 		(
 			"IDP_REGISTRATION_ENDPOINT",
-			"http://idp.trucker.co/register",
+			"https://idp.yimall.co/register?x=1",
 		),
 		(
 			"IDP_REGISTRATION_ENDPOINT",
-			"https://idp.trucker.co/register?x=1",
-		),
-		(
-			"IDP_REGISTRATION_ENDPOINT",
-			"https://idp.trucker.co/register#f",
+			"https://idp.yimall.co/register#f",
 		),
 	];
 	for (name, value) in cases {

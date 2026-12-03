@@ -123,9 +123,9 @@ Característica: Actualización del propio registro
 		Y el "client_secret" que tenía el cliente deja de ser válido
 
 		Ejemplos:
-			| método nuevo    | claves                                                                            |
-			| none            | y "application_type" igual a "native" con redirect URI "co.trucker.app:/callback" |
-			| private_key_jwt | y "jwks_uri" igual a "https://panel.ejemplo.co/jwks.json"                         |
+			| método nuevo    | claves                                                                           |
+			| none            | y "application_type" igual a "native" con redirect URI "co.yimall.app:/callback" |
+			| private_key_jwt | y "jwks_uri" igual a "https://panel.ejemplo.co/jwks.json"                        |
 
 	@FR-061
 	Escenario: Dos actualizaciones simultáneas con el mismo token aplican solo una

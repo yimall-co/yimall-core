@@ -24,7 +24,7 @@ Una vez validados el cliente y la `redirect_uri` (US-001), los errores se inform
 Característica: Validación de parámetros y PKCE
 
 	Antecedentes:
-		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.trucker.co/callback"
+		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.yimall.co/callback"
 		Y "app-web" tiene "authorization_code" en sus "grant_types"
 		Y una solicitud base con "response_type=code", "state=xyz", "code_challenge" de 43 caracteres base64url y "code_challenge_method=S256"
 
@@ -36,12 +36,12 @@ Característica: Validación de parámetros y PKCE
 	@FR-007
 	Escenario: Sin response_type se redirige con invalid_request
 		Cuando llega la solicitud base sin "response_type"
-		Entonces el navegador se redirige a "https://app.trucker.co/callback" con "error=invalid_request" y "state=xyz"
+		Entonces el navegador se redirige a "https://app.yimall.co/callback" con "error=invalid_request" y "state=xyz"
 
 	@FR-007
 	Escenario: Un parámetro repetido se redirige con invalid_request
 		Cuando llega la solicitud base con "scope" dos veces
-		Entonces el navegador se redirige a "https://app.trucker.co/callback" con "error=invalid_request" y "state=xyz"
+		Entonces el navegador se redirige a "https://app.yimall.co/callback" con "error=invalid_request" y "state=xyz"
 
 	@FR-008 @BR-001
 	Esquema del escenario: Solo se admite response_type=code
@@ -56,9 +56,9 @@ Característica: Validación de parámetros y PKCE
 
 	@FR-009
 	Escenario: Cliente sin el grant authorization_code
-		Dado que "svc-batch" tiene "redirect_uri" registrada "https://batch.trucker.co/cb" y solo "client_credentials" en sus "grant_types"
-		Cuando llega la solicitud base de "svc-batch" con "redirect_uri" igual a "https://batch.trucker.co/cb"
-		Entonces el navegador se redirige a "https://batch.trucker.co/cb" con "error=unauthorized_client"
+		Dado que "svc-batch" tiene "redirect_uri" registrada "https://batch.yimall.co/cb" y solo "client_credentials" en sus "grant_types"
+		Cuando llega la solicitud base de "svc-batch" con "redirect_uri" igual a "https://batch.yimall.co/cb"
+		Entonces el navegador se redirige a "https://batch.yimall.co/cb" con "error=unauthorized_client"
 
 	@FR-010 @BR-001
 	Esquema del escenario: response_mode distinto de query

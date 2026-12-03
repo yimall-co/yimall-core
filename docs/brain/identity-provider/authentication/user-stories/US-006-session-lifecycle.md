@@ -24,7 +24,7 @@ Al quedar autenticado, el servicio de autenticación crea una sesión con un `si
 Característica: Ciclo de vida de la sesión
 
 	Antecedentes:
-		Dado la cuenta activa "u-42" con correo "ana@trucker.co"
+		Dado la cuenta activa "u-42" con correo "ana@yimall.co"
 
 	@FR-046
 	Escenario: Primera autenticación en el navegador crea una sesión

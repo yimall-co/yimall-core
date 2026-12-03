@@ -4,7 +4,7 @@ use crate::shared_kernel::DomainError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TrustLevel {
-	/// Aplicación de Trucker.
+	/// Aplicación de Yimall.
 	FirstParty,
 	/// Aplicación de un integrador externo; todo cliente nace así (BR-001).
 	#[default]

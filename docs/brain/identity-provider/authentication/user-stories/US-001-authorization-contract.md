@@ -27,13 +27,13 @@ Característica: Contrato con authorization
 
 	Antecedentes:
 		Dado el cliente "app-web"
-		Y la cuenta "u-42" con correo "ana@trucker.co"
+		Y la cuenta "u-42" con correo "ana@yimall.co"
 
 	@FR-001 @BR-019
 	Escenario: Se leen los parámetros de la solicitud pendiente
-		Dado una solicitud pendiente "req-1" creada hace 1 minuto con "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@trucker.co" y un "id_token_hint" con "sub" igual a "u-42"
+		Dado una solicitud pendiente "req-1" creada hace 1 minuto con "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@yimall.co" y un "id_token_hint" con "sub" igual a "u-42"
 		Cuando "authorization" redirige el navegador a la pantalla de inicio de sesión con el identificador "req-1"
-		Entonces el servicio de autenticación usa "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@trucker.co" y el "sub" esperado "u-42"
+		Entonces el servicio de autenticación usa "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@yimall.co" y el "sub" esperado "u-42"
 
 	@FR-002
 	Esquema del escenario: Solicitud pendiente inexistente o expirada

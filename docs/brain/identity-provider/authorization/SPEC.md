@@ -19,18 +19,18 @@
 
 ## 1. Resumen
 
-El servidor de autorización implementa el flujo de OAuth 2.0 y OpenID Connect del Identity Provider de Trucker. Recibe las solicitudes de autorización de los clientes registrados en `client-registry`, valida la solicitud (cliente, `redirect_uri`, PKCE, scopes, recursos, request objects y parámetros de OpenID Connect), lleva al usuario por el inicio de sesión de `authentication` y el consentimiento de `consent-and-grants`, y emite el código de autorización. En el endpoint de token canjea ese código, refresca tokens y atiende `client_credentials`, emitiendo access tokens JWT (RFC 9068), ID tokens y refresh tokens opacos firmados por `key-management`. Además expone userinfo, revocación (RFC 7009), introspección (RFC 7662) y cierre de sesión iniciado por el cliente, una API de administración para revocar y consultar tokens, y un registro de auditoría.
+El servidor de autorización implementa el flujo de OAuth 2.0 y OpenID Connect del Identity Provider de Yimall. Recibe las solicitudes de autorización de los clientes registrados en `client-registry`, valida la solicitud (cliente, `redirect_uri`, PKCE, scopes, recursos, request objects y parámetros de OpenID Connect), lleva al usuario por el inicio de sesión de `authentication` y el consentimiento de `consent-and-grants`, y emite el código de autorización. En el endpoint de token canjea ese código, refresca tokens y atiende `client_credentials`, emitiendo access tokens JWT (RFC 9068), ID tokens y refresh tokens opacos firmados por `key-management`. Además expone userinfo, revocación (RFC 7009), introspección (RFC 7662) y cierre de sesión iniciado por el cliente, una API de administración para revocar y consultar tokens, y un registro de auditoría.
 
 ## 2. Planteamiento del problema
 
-El Identity Provider de Trucker ya registra clientes (`client-registry`) y gestiona sus claves (`key-management`), pero nadie emite tokens. Sin este contexto:
+El Identity Provider de Yimall ya registra clientes (`client-registry`) y gestiona sus claves (`key-management`), pero nadie emite tokens. Sin este contexto:
 
-- las aplicaciones propias de Trucker no pueden iniciar sesión ni obtener tokens para llamar al `resource-server`;
+- las aplicaciones propias de Yimall no pueden iniciar sesión ni obtener tokens para llamar al `resource-server`;
 - los integradores externos se registran, pero no pueden usar el protocolo después del registro;
 - el `resource-server` no recibe access tokens que pueda verificar para proteger sus recursos;
 - los servicios máquina a máquina no obtienen tokens con `client_credentials`.
 
-La RFC 6749 define el marco, pero deja decisiones al servidor (vida de los tokens, formato, PKCE, rotación de refresh tokens, revocación). Este documento fija esas decisiones para el Identity Provider de Trucker.
+La RFC 6749 define el marco, pero deja decisiones al servidor (vida de los tokens, formato, PKCE, rotación de refresh tokens, revocación). Este documento fija esas decisiones para el Identity Provider de Yimall.
 
 Objetivos:
 
@@ -114,11 +114,11 @@ Objetivos:
 | Scope | Permiso que pide el cliente. Los scopes base son `openid`, `profile`, `email` y `offline_access` (BR-010). | `openid profile` |
 | Recorte de scopes | Conceder solo los scopes pedidos que el cliente tiene registrados, sin rechazar los demás. | |
 | `offline_access` | Scope de OpenID Connect que pide un refresh token para acceder sin que el usuario esté presente. | |
-| Resource-server | Servicio que protege recursos con access tokens. Se identifica con una URI absoluta. | `https://api.trucker.co` |
+| Resource-server | Servicio que protege recursos con access tokens. Se identifica con una URI absoluta. | `https://api.yimall.co` |
 | Catálogo de resource-servers | Lista de resource-servers válidos, con su URI, su `client_id` y cuál es el predeterminado. Se define en la configuración (BR-011). | |
 | Resource Indicator | Parámetro `resource` (RFC 8707) con el que el cliente indica a qué resource-server va dirigido el access token. | |
 | Audiencia (`aud`) | Claim que indica para quién es un token. | |
-| Issuer | Identificador del Identity Provider; es el valor de `iss` en los tokens. | `https://idp.trucker.co` |
+| Issuer | Identificador del Identity Provider; es el valor de `iss` en los tokens. | `https://idp.yimall.co` |
 | Request object | JWT que lleva los parámetros de la solicitud de autorización, firmado y/o cifrado (OpenID Connect Core, sección 6). | |
 | `prompt` | Parámetro que pide forzar (`login`, `consent`, `select_account`) o evitar (`none`) la interacción con el usuario. | `prompt=none` |
 | `max_age` | Segundos máximos desde la última autenticación del usuario. | `max_age=300` |
@@ -129,7 +129,7 @@ Objetivos:
 | Revocación | Invalidar un token antes de que expire (RFC 7009 o por las reglas de este documento). | |
 | `jti` | Identificador único de un JWT. | |
 | Página de error | Página HTML mínima que se muestra cuando no se puede redirigir al cliente (BR-020). | |
-| Nivel de confianza | `propio` (cliente de Trucker) o `tercero`; lo define `client-registry`. | |
+| Nivel de confianza | `propio` (cliente de Yimall) o `tercero`; lo define `client-registry`. | |
 
 ## 8. Supuestos, restricciones y dependencias
 

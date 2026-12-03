@@ -99,7 +99,7 @@ async fn the_default_wiring_registers_a_client() {
 		Some(json!({
 			"application_type": "native",
 			"token_endpoint_auth_method": "none",
-			"redirect_uris": ["co.trucker.app:/callback"],
+			"redirect_uris": ["co.yimall.app:/callback"],
 		})),
 	)
 	.await;
@@ -109,6 +109,6 @@ async fn the_default_wiring_registers_a_client() {
 	assert!(
 		body["registration_client_uri"]
 			.as_str()
-			.is_some_and(|uri| uri.starts_with("https://idp.trucker.co/register/"))
+			.is_some_and(|uri| uri.starts_with("https://idp.yimall.co/register/"))
 	);
 }

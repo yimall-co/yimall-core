@@ -80,7 +80,7 @@ mod tests {
 	fn accepts_https_private_schemes_and_http() {
 		for ok in [
 			"https://app.ejemplo.co/sesion-cerrada",
-			"co.trucker.app:/sesion-cerrada",
+			"co.yimall.app:/sesion-cerrada",
 			"http://app.ejemplo.co/sesion-cerrada",
 		] {
 			assert_eq!(PostLogoutRedirectUri::parse(ok).expect(ok).as_str(), ok);
@@ -127,7 +127,7 @@ mod tests {
 				.is_http()
 		);
 		assert!(
-			!PostLogoutRedirectUri::parse("co.trucker.app:/x")
+			!PostLogoutRedirectUri::parse("co.yimall.app:/x")
 				.unwrap()
 				.is_http()
 		);

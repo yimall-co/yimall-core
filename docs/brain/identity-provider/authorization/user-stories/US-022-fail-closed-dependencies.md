@@ -49,10 +49,10 @@ Característica: Fallo cerrado ante dependencias
 
 	@FR-121 @BR-027
 	Escenario: Dependencia caída después de validar el cliente y la redirect_uri
-		Dado que "client-registry" ya confirmó "app-web" y su "redirect_uri" "https://app.trucker.co/callback"
+		Dado que "client-registry" ya confirmó "app-web" y su "redirect_uri" "https://app.yimall.co/callback"
 		Y "key-management" no responde al descifrar el request object de la solicitud
 		Cuando el servidor procesa la solicitud de autorización con "state=xyz"
-		Entonces el navegador se redirige a "https://app.trucker.co/callback" con "error=temporarily_unavailable" y "state=xyz"
+		Entonces el navegador se redirige a "https://app.yimall.co/callback" con "error=temporarily_unavailable" y "state=xyz"
 
 	@FR-121 @BR-027
 	Escenario: Dependencia caída antes de validar el cliente

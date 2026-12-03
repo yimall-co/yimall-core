@@ -45,7 +45,7 @@ use serde_json::{Value, json};
 
 /// 2026-11-23 10:00:00 UTC, el instante de los escenarios Gherkin.
 pub const T0: i64 = 1_795_428_000;
-pub const REGISTRATION_ENDPOINT: &str = "https://idp.trucker.co/register";
+pub const REGISTRATION_ENDPOINT: &str = "https://idp.yimall.co/register";
 pub const IP_A: &str = "203.0.113.10";
 pub const IP_B: &str = "198.51.100.7";
 pub const FIXED_CLIENT_ID: &str = "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d";
@@ -822,7 +822,7 @@ pub fn native_body() -> Value {
 	json!({
 		"application_type": "native",
 		"token_endpoint_auth_method": "none",
-		"redirect_uris": ["co.trucker.app:/callback"],
+		"redirect_uris": ["co.yimall.app:/callback"],
 	})
 }
 

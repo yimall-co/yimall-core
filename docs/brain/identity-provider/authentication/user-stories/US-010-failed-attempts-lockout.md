@@ -24,13 +24,13 @@
 Característica: Bloqueo por intentos fallidos
 
 	Antecedentes:
-		Dado la cuenta activa "u-42" con correo "ana@trucker.co"
+		Dado la cuenta activa "u-42" con correo "ana@yimall.co"
 
 	@FR-070 @BR-011
 	Esquema del escenario: El décimo fallo en 5 minutos bloquea el par
-		Dado el par ("ana@trucker.co", "203.0.113.5") acumuló 9 fallos de <tipo> entre las 10:00:00 y las 10:03:00 UTC
+		Dado el par ("ana@yimall.co", "203.0.113.5") acumuló 9 fallos de <tipo> entre las 10:00:00 y las 10:03:00 UTC
 		Cuando a las 10:04:00 UTC se produce otro fallo de <tipo> desde "203.0.113.5"
-		Entonces el par ("ana@trucker.co", "203.0.113.5") queda bloqueado hasta las 10:09:00 UTC
+		Entonces el par ("ana@yimall.co", "203.0.113.5") queda bloqueado hasta las 10:09:00 UTC
 
 		Ejemplos:
 			| tipo               |
@@ -41,28 +41,28 @@ Característica: Bloqueo por intentos fallidos
 
 	@FR-070 @BR-011
 	Escenario: Fallos fuera de la ventana de 5 minutos no bloquean
-		Dado el par ("ana@trucker.co", "203.0.113.5") tuvo 9 fallos de contraseña a las 10:00:00 UTC
+		Dado el par ("ana@yimall.co", "203.0.113.5") tuvo 9 fallos de contraseña a las 10:00:00 UTC
 		Cuando a las 10:05:01 UTC se produce otro fallo de contraseña
 		Entonces el par no queda bloqueado
 
 	@FR-070 @BR-011 @BR-029
 	Escenario: La ventana de 5 minutos es deslizante
-		Dado el par ("ana@trucker.co", "203.0.113.5") tuvo 5 fallos de contraseña a las 10:03:00 UTC y 4 a las 10:06:00 UTC
+		Dado el par ("ana@yimall.co", "203.0.113.5") tuvo 5 fallos de contraseña a las 10:03:00 UTC y 4 a las 10:06:00 UTC
 		Cuando a las 10:07:00 UTC se produce otro fallo de contraseña
-		Entonces el par ("ana@trucker.co", "203.0.113.5") queda bloqueado hasta las 10:12:00 UTC
+		Entonces el par ("ana@yimall.co", "203.0.113.5") queda bloqueado hasta las 10:12:00 UTC
 
 	@FR-071 @BR-011
 	Escenario: Intento durante el bloqueo
-		Dado el par ("ana@trucker.co", "203.0.113.5") está bloqueado
-		Cuando desde "203.0.113.5" se envía "ana@trucker.co" con la contraseña correcta
+		Dado el par ("ana@yimall.co", "203.0.113.5") está bloqueado
+		Cuando desde "203.0.113.5" se envía "ana@yimall.co" con la contraseña correcta
 		Entonces se responde con código 429 y "Retry-After: 300"
 		Y se muestra la pantalla de bloqueo con el tiempo restante
 		Y no se pide a "identity-and-accounts" que verifique la contraseña
 
 	@FR-071 @BR-011
 	Escenario: Otra IP no está bloqueada
-		Dado el par ("ana@trucker.co", "203.0.113.5") está bloqueado
-		Cuando desde "198.51.100.7" se envía "ana@trucker.co" con la contraseña correcta
+		Dado el par ("ana@yimall.co", "203.0.113.5") está bloqueado
+		Cuando desde "198.51.100.7" se envía "ana@yimall.co" con la contraseña correcta
 		Entonces la contraseña se verifica con normalidad
 
 	@FR-072 @BR-016
@@ -72,8 +72,8 @@ Característica: Bloqueo por intentos fallidos
 
 		Ejemplos:
 			| identificador     | aviso                                                       |
-			| ana@trucker.co    | se envía un aviso de seguridad de bloqueo a "ana@trucker.co" |
-			| nadie@trucker.co  | no se envía ningún aviso                                    |
+			| ana@yimall.co    | se envía un aviso de seguridad de bloqueo a "ana@yimall.co" |
+			| nadie@yimall.co  | no se envía ningún aviso                                    |
 ```
 
 ## Reglas de negocio aplicadas

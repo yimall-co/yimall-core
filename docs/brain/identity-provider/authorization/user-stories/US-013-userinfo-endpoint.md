@@ -24,8 +24,8 @@ userinfo acepta el access token en la cabecera `Authorization: Bearer` (GET o PO
 Característica: Endpoint userinfo
 
 	Antecedentes:
-		Dado el issuer "https://idp.trucker.co"
-		Y un access token "at-1" vigente de "app-web" para "u-1" con "scope" igual a "openid profile email" y "aud" que incluye "https://idp.trucker.co"
+		Dado el issuer "https://idp.yimall.co"
+		Y un access token "at-1" vigente de "app-web" para "u-1" con "scope" igual a "openid profile email" y "aud" que incluye "https://idp.yimall.co"
 
 	@FR-081
 	Esquema del escenario: Formas admitidas de enviar el access token
@@ -50,11 +50,11 @@ Característica: Endpoint userinfo
 		Entonces la respuesta tiene código 401 y "WWW-Authenticate" con "error=invalid_token"
 
 		Ejemplos:
-			| defecto                                          |
-			| tiene la firma alterada                          |
-			| expiró hace 1 segundo                            |
-			| fue revocado                                     |
-			| tiene "aud" igual a ["https://api.trucker.co"]   |
+			| defecto                                       |
+			| tiene la firma alterada                       |
+			| expiró hace 1 segundo                         |
+			| fue revocado                                  |
+			| tiene "aud" igual a ["https://api.yimall.co"] |
 
 	@FR-084
 	Escenario: Access token sin openid
@@ -64,7 +64,7 @@ Característica: Endpoint userinfo
 
 	@FR-085
 	Escenario: Claims de los scopes concedidos (pendiente de OQ-005)
-		Dado que la cuenta "u-1" tiene "name" igual a "Ana Pérez" y "email" igual a "ana@trucker.co" y no tiene "picture"
+		Dado que la cuenta "u-1" tiene "name" igual a "Ana Pérez" y "email" igual a "ana@yimall.co" y no tiene "picture"
 		Cuando "app-web" llama a userinfo con "at-1"
 		Entonces la respuesta incluye "sub" igual a "u-1", "name" y "email"
 		Y no incluye "picture"
@@ -91,7 +91,7 @@ Característica: Endpoint userinfo
 	Escenario: userinfo firmado incluye iss y aud
 		Dado que "app-web" registró "userinfo_signed_response_alg" igual a "RS256"
 		Cuando "app-web" llama a userinfo con "at-1"
-		Entonces la respuesta es un JWT firmado con "RS256" con "iss" igual a "https://idp.trucker.co" y "aud" igual a "app-web"
+		Entonces la respuesta es un JWT firmado con "RS256" con "iss" igual a "https://idp.yimall.co" y "aud" igual a "app-web"
 
 	@FR-087
 	Escenario: userinfo cifrado

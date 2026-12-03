@@ -256,7 +256,7 @@ mod tests {
 		let detail = ClientDetail::from_client(&public_client());
 		assert_eq!(detail.metadata.token_endpoint_auth_method, "none");
 		assert_eq!(detail.metadata.application_type, "native");
-		assert_eq!(detail.metadata.redirect_uris, ["co.trucker.app:/callback"]);
+		assert_eq!(detail.metadata.redirect_uris, ["co.yimall.app:/callback"]);
 	}
 
 	// FR-074 / NFR-002: el detalle no incluye el secreto ni ningún hash

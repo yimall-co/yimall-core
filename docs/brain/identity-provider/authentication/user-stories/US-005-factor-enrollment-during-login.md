@@ -24,14 +24,14 @@ Si la solicitud pide `mfa` y el usuario no tiene factor, se le inscribe durante 
 Característica: Inscripción de factor durante el inicio de sesión
 
 	Antecedentes:
-		Dado la cuenta activa "u-42" con correo "ana@trucker.co" sin factores inscritos
+		Dado la cuenta activa "u-42" con correo "ana@yimall.co" sin factores inscritos
 		Y una solicitud pendiente "req-1" vigente del cliente "app-web" con "acr_values=mfa"
 
 	@FR-017 @BR-024
 	Escenario: Sesión pwd sin factor y mfa pedido exige de nuevo la contraseña
 		Dado la sesión válida "s-1" de "u-42" con "acr=pwd"
 		Cuando se procesa "req-1"
-		Entonces se muestra la pantalla de inicio de sesión con "ana@trucker.co" prellenado
+		Entonces se muestra la pantalla de inicio de sesión con "ana@yimall.co" prellenado
 		Y tras la contraseña correcta se muestra la pantalla de inscripción de factor
 
 	@FR-040
@@ -60,7 +60,7 @@ Característica: Inscripción de factor durante el inicio de sesión
 	@FR-043 @BR-001
 	Escenario: Inscripción del código por correo
 		Cuando el usuario elige código por correo
-		Entonces se envía a "ana@trucker.co" un código de 6 dígitos válido 10 minutos
+		Entonces se envía a "ana@yimall.co" un código de 6 dígitos válido 10 minutos
 		Y al enviar ese código se pide a "identity-and-accounts" que guarde el factor de correo
 
 	@FR-044 @BR-009

@@ -18,11 +18,11 @@
 
 ## 1. Resumen
 
-El gestor de claves genera, custodia, publica y rota las claves criptográficas propias del Identity Provider de Trucker. Firma los tokens que emite el contexto `authorization` (ID tokens y access tokens JWT) y descifra los request objects que los clientes cifran con las claves públicas del Identity Provider. Publica las claves públicas en un JWKS y el documento de descubrimiento de OpenID Connect, para que el `resource-server` y los clientes verifiquen los tokens. Además, le indica a `client-registry` qué algoritmos admite el Identity Provider. Las claves rotan de forma automática cada 90 días, el administrador puede rotarlas a mano o revocarlas si se ven comprometidas, y cada cambio queda en un historial auditable.
+El gestor de claves genera, custodia, publica y rota las claves criptográficas propias del Identity Provider de Yimall. Firma los tokens que emite el contexto `authorization` (ID tokens y access tokens JWT) y descifra los request objects que los clientes cifran con las claves públicas del Identity Provider. Publica las claves públicas en un JWKS y el documento de descubrimiento de OpenID Connect, para que el `resource-server` y los clientes verifiquen los tokens. Además, le indica a `client-registry` qué algoritmos admite el Identity Provider. Las claves rotan de forma automática cada 90 días, el administrador puede rotarlas a mano o revocarlas si se ven comprometidas, y cada cambio queda en un historial auditable.
 
 ## 2. Planteamiento del problema
 
-Un Identity Provider de OpenID Connect firma sus ID tokens (OpenID Connect Core 1.0, sección 2) y publica sus claves públicas en un `jwks_uri` para que cualquiera las verifique (OpenID Connect Discovery 1.0, sección 3). El Identity Provider de Trucker es propio y no depende de un proveedor externo, así que también debe gestionar sus propias claves. Sin este contexto:
+Un Identity Provider de OpenID Connect firma sus ID tokens (OpenID Connect Core 1.0, sección 2) y publica sus claves públicas en un `jwks_uri` para que cualquiera las verifique (OpenID Connect Discovery 1.0, sección 3). El Identity Provider de Yimall es propio y no depende de un proveedor externo, así que también debe gestionar sus propias claves. Sin este contexto:
 
 - `authorization` no tendría con qué firmar los tokens, y el `resource-server` no podría verificarlos;
 - una clave que nunca rota amplía, sin límite de tiempo, el daño que causa una filtración;

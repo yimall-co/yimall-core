@@ -6,7 +6,7 @@
 | Versión | 0.1, borrador para revisión |
 | Fecha | 19 de noviembre de 2026 |
 | Alcance geográfico | Colombia (nacional) |
-| Documento base | `docs/RAW.md` |
+| Documento base | `docs/brain/trucker/RAW.md` |
 | No incluye | Decisiones técnicas (arquitectura, tecnologías, integraciones) |
 
 > **Aviso.** La información regulatoria y de mercado de este documento se investigó en noviembre de 2026 en fuentes públicas: normas, entidades oficiales, gremios y prensa. No es asesoría legal, tributaria ni financiera. Antes de decidir el modelo de operación, los precios o el manejo de pagos, un abogado especialista en transporte y un contador deben validarla.

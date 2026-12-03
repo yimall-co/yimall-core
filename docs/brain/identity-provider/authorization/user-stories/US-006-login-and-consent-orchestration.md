@@ -24,13 +24,13 @@ El servidor de autorización solo orquesta (BR-022): guarda la solicitud pendien
 Característica: Inicio de sesión y consentimiento
 
 	Antecedentes:
-		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.trucker.co/callback"
+		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.yimall.co/callback"
 		Y "app-web" tiene los scopes registrados "openid profile email"
 
 	@FR-032 @BR-022
 	Escenario: Una solicitud válida queda pendiente y se redirige a authentication
-		Cuando llega una solicitud válida con "prompt=login", "max_age=300", "acr_values=mfa gold", "login_hint=ana@trucker.co" y un "id_token_hint" con "sub" igual a "u-1"
-		Entonces se guarda una solicitud pendiente "req-1" con "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@trucker.co" y "sub" de "id_token_hint" "u-1"
+		Cuando llega una solicitud válida con "prompt=login", "max_age=300", "acr_values=mfa gold", "login_hint=ana@yimall.co" y un "id_token_hint" con "sub" igual a "u-1"
+		Entonces se guarda una solicitud pendiente "req-1" con "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@yimall.co" y "sub" de "id_token_hint" "u-1"
 		Y el navegador se redirige a "authentication" con el identificador opaco "req-1"
 
 	@FR-033

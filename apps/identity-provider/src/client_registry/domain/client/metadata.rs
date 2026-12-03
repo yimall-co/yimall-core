@@ -1234,7 +1234,7 @@ mod tests {
 		for bad in [
 			"http://panel.ejemplo.co/callback",
 			"http://127.0.0.1:3000/callback",
-			"co.trucker.app:/callback",
+			"co.yimall.app:/callback",
 		] {
 			assert_invalid_redirect(ClientMetadataDraft {
 				redirect_uris: Some(strings(&[bad])),
@@ -1260,7 +1260,7 @@ mod tests {
 			"https://app.ejemplo.co/cb",
 			"http://127.0.0.1:51004/cb",
 			"http://[::1]:51004/cb",
-			"co.trucker.app:/callback",
+			"co.yimall.app:/callback",
 		] {
 			ok(ClientMetadataDraft {
 				redirect_uris: Some(strings(&[good])),
@@ -1780,7 +1780,7 @@ mod tests {
 	fn fr051_a_public_client_accepts_https_and_alternative_schemes() {
 		for good in [
 			"https://app.ejemplo.co/sesion-cerrada",
-			"co.trucker.app:/sesion-cerrada",
+			"co.yimall.app:/sesion-cerrada",
 		] {
 			let metadata = ok(ClientMetadataDraft {
 				post_logout_redirect_uris: Some(strings(&[good])),

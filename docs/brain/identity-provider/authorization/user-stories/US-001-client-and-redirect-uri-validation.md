@@ -25,7 +25,7 @@ Característica: Validación del cliente y de la redirect_uri
 
 	Antecedentes:
 		Dado el cliente "app-web" activo en "client-registry"
-		Y su única "redirect_uri" registrada es "https://app.trucker.co/callback"
+		Y su única "redirect_uri" registrada es "https://app.yimall.co/callback"
 
 	@FR-001
 	Esquema del escenario: GET y POST se procesan igual
@@ -69,22 +69,22 @@ Característica: Validación del cliente y de la redirect_uri
 		Y el navegador no se redirige
 
 		Ejemplos:
-			| redirect_uri                              |
-			| https://app.trucker.co/callback/          |
-			| https://APP.trucker.co/callback           |
-			| https://app.trucker.co/callback?x=1       |
-			| http://app.trucker.co/callback            |
-			| https://evil.example.com/callback         |
+			| redirect_uri                       |
+			| https://app.yimall.co/callback/    |
+			| https://APP.yimall.co/callback     |
+			| https://app.yimall.co/callback?x=1 |
+			| http://app.yimall.co/callback      |
+			| https://evil.example.com/callback  |
 
 	@FR-004
 	Escenario: La redirect_uri registrada se acepta
-		Cuando llega una solicitud de autorización de "app-web" con "redirect_uri" igual a "https://app.trucker.co/callback"
+		Cuando llega una solicitud de autorización de "app-web" con "redirect_uri" igual a "https://app.yimall.co/callback"
 		Entonces la solicitud pasa la validación del cliente y de la "redirect_uri"
 
 	@FR-005 @BR-012 @BR-013
 	Esquema del escenario: Cliente suspendido o revocado no recibe redirecciones
 		Dado que "client-registry" informa que "app-web" está "<estado>"
-		Cuando llega una solicitud de autorización de "app-web" con "redirect_uri" igual a "https://app.trucker.co/callback"
+		Cuando llega una solicitud de autorización de "app-web" con "redirect_uri" igual a "https://app.yimall.co/callback"
 		Entonces se muestra la página de error con código 400
 		Y el navegador no se redirige
 

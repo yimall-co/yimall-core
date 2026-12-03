@@ -51,17 +51,17 @@ Característica: Documento de descubrimiento
 
 	@FR-029
 	Escenario: Se incluyen los campos de los demás contextos
-		Dado que "client-registry" expone "registration_endpoint" igual a "https://idp.trucker.co/register"
+		Dado que "client-registry" expone "registration_endpoint" igual a "https://idp.yimall.co/register"
 		Cuando un verificador pide "/.well-known/openid-configuration"
-		Entonces la respuesta incluye "registration_endpoint" igual a "https://idp.trucker.co/register"
+		Entonces la respuesta incluye "registration_endpoint" igual a "https://idp.yimall.co/register"
 
 	@FR-038
 	Escenario: Un contexto no entrega sus campos pero los entregó antes
-		Dado que "client-registry" entregó antes "registration_endpoint" igual a "https://idp.trucker.co/register"
+		Dado que "client-registry" entregó antes "registration_endpoint" igual a "https://idp.yimall.co/register"
 		Y que ahora no entrega sus campos
 		Cuando un verificador pide "/.well-known/openid-configuration"
 		Entonces la respuesta tiene código 200
-		Y incluye "registration_endpoint" igual a "https://idp.trucker.co/register"
+		Y incluye "registration_endpoint" igual a "https://idp.yimall.co/register"
 
 	@FR-038
 	Escenario: Un contexto nunca entregó sus campos

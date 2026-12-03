@@ -24,27 +24,27 @@ Cuando el usuario queda autenticado y consiente (US-006), el servidor emite el c
 Característica: Emisión del código de autorización
 
 	Antecedentes:
-		Dado una solicitud pendiente de "app-web" con "redirect_uri" igual a "https://app.trucker.co/callback"
+		Dado una solicitud pendiente de "app-web" con "redirect_uri" igual a "https://app.yimall.co/callback"
 		Y el usuario "u-1" quedó autenticado y consintió "openid profile"
 
 	@FR-043
 	Escenario: Redirección con code y state
 		Dado que la solicitud traía "state=xyz"
 		Cuando el servidor de autorización emite el código
-		Entonces el navegador se redirige a "https://app.trucker.co/callback" con "code" y "state=xyz"
+		Entonces el navegador se redirige a "https://app.yimall.co/callback" con "code" y "state=xyz"
 
 	@FR-043
 	Escenario: Redirección sin state cuando la solicitud no lo traía
 		Dado que la solicitud no traía "state"
 		Cuando el servidor de autorización emite el código
-		Entonces el navegador se redirige a "https://app.trucker.co/callback" solo con "code"
+		Entonces el navegador se redirige a "https://app.yimall.co/callback" solo con "code"
 
 	@FR-044 @BR-029
 	Escenario: El código queda asociado a los datos del canje
-		Dado que la solicitud traía "nonce=n-1", "resource=https://api.trucker.co" y "claims" con "email" para el ID token
+		Dado que la solicitud traía "nonce=n-1", "resource=https://api.yimall.co" y "claims" con "email" para el ID token
 		Y "authentication" devolvió "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y "sid" igual a "s-1"
 		Cuando el servidor de autorización emite el código
-		Entonces el código queda asociado a "app-web", "https://app.trucker.co/callback", el "code_challenge" de la solicitud, los scopes "openid profile", "https://api.trucker.co", "nonce=n-1", los claims pedidos, "sub" igual a "u-1", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y la sesión "s-1"
+		Entonces el código queda asociado a "app-web", "https://app.yimall.co/callback", el "code_challenge" de la solicitud, los scopes "openid profile", "https://api.yimall.co", "nonce=n-1", los claims pedidos, "sub" igual a "u-1", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y la sesión "s-1"
 
 	@FR-045 @BR-003
 	Esquema del escenario: El código expira a los 60 segundos

@@ -11,7 +11,7 @@
 
 **Como** usuario final
 **quiero** que el inicio de sesión sea rápido, esté disponible, sea accesible en español, funcione sin JavaScript y proteja mis secretos
-**para** poder entrar en las aplicaciones de Trucker en cualquier momento y con cualquier navegador sin exponer mi cuenta.
+**para** poder entrar en las aplicaciones de Yimall en cualquier momento y con cualquier navegador sin exponer mi cuenta.
 
 ## Contexto
 
@@ -53,7 +53,7 @@ Característica: Calidad del servicio de autenticación
 
 	@NFR-006 @BR-012 @BR-028
 	Escenario: Tiempo equivalente para cuenta inexistente y contraseña incorrecta
-		Dado 1.000 intentos con "nadie@trucker.co" y 1.000 intentos con "ana@trucker.co" y una contraseña incorrecta
+		Dado 1.000 intentos con "nadie@yimall.co" y 1.000 intentos con "ana@yimall.co" y una contraseña incorrecta
 		Cuando se comparan los p95 de ambos casos
 		Entonces la diferencia es menor o igual a 50 ms
 

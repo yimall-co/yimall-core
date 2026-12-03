@@ -10,7 +10,7 @@
 
 ## Resumen
 
-Permitir que el usuario final inicie sesión con una cuenta de un proveedor externo de OpenID Connect (por ejemplo, un proveedor social o el de una empresa cliente) en lugar de su contraseña de Trucker.
+Permitir que el usuario final inicie sesión con una cuenta de un proveedor externo de OpenID Connect (por ejemplo, un proveedor social o el de una empresa cliente) en lugar de su contraseña de Yimall.
 
 ## Problema u oportunidad
 
@@ -43,7 +43,7 @@ Decisión del usuario durante la entrevista del SPEC (2026-11-26): fuera del MVP
 
 - ¿Qué proveedores concretos se admiten?
 - ¿Se crea la cuenta automáticamente o solo se vinculan cuentas existentes?
-- ¿El segundo factor de Trucker se pide también tras un inicio federado?
+- ¿El segundo factor de Yimall se pide también tras un inicio federado?
 - ¿Qué `acr` y `amr` se entregan a `authorization`?
 
 ## Criterios de promoción

@@ -25,7 +25,7 @@ Característica: Segundo factor
 
 	Antecedentes:
 		Dado una solicitud pendiente "req-1" vigente del cliente "app-web"
-		Y la cuenta activa "u-42" con correo "ana@trucker.co"
+		Y la cuenta activa "u-42" con correo "ana@yimall.co"
 		Y el usuario introdujo la contraseña correcta de "u-42"
 
 	@FR-029 @BR-009
@@ -44,12 +44,12 @@ Característica: Segundo factor
 	Escenario: Envío de un código por correo
 		Dado "u-42" tiene inscrito el código por correo
 		Cuando el usuario pide un código por correo a las 10:00 UTC
-		Entonces se envía a "ana@trucker.co" un código de 6 dígitos
+		Entonces se envía a "ana@yimall.co" un código de 6 dígitos
 		Y el código es válido hasta las 10:10 UTC
 
 	@FR-031 @BR-008
 	Escenario: Un código nuevo invalida el anterior
-		Dado se envió a "ana@trucker.co" el código "118204" sin usar
+		Dado se envió a "ana@yimall.co" el código "118204" sin usar
 		Cuando el usuario pide otro código por correo y recibe "530771"
 		Entonces el código "118204" se rechaza
 		Y el código "530771" se acepta

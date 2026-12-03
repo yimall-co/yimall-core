@@ -1,4 +1,4 @@
-//! Identity Provider de Trucker.
+//! Identity Provider de Yimall.
 //!
 //! Crate único con un módulo por bounded context más un `shared_kernel`
 //! mínimo. La dirección de dependencias apunta hacia el dominio. El módulo

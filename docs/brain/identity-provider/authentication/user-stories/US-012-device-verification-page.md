@@ -26,8 +26,8 @@ Toda la sección 10.12 del SPEC está **bloqueada por OQ-005**: `authorization` 
 Característica: Verificación de dispositivo
 
 	Antecedentes:
-		Dado la cuenta activa "u-42" con correo "ana@trucker.co"
-		Y "authorization" tiene una solicitud de dispositivo vigente con "user_code" "WDJB-MJHT" del cliente "TV Trucker" con scopes "openid profile"
+		Dado la cuenta activa "u-42" con correo "ana@yimall.co"
+		Y "authorization" tiene una solicitud de dispositivo vigente con "user_code" "WDJB-MJHT" del cliente "TV Yimall" con scopes "openid profile"
 
 	@FR-077
 	Esquema del escenario: Campo para el user_code
@@ -70,7 +70,7 @@ Característica: Verificación de dispositivo
 	@FR-082 @BR-018
 	Escenario: Confirmación con el cliente y los scopes
 		Cuando "u-42" queda autenticado para el dispositivo de "WDJB-MJHT"
-		Entonces se muestran el nombre "TV Trucker" y los scopes "openid profile"
+		Entonces se muestran el nombre "TV Yimall" y los scopes "openid profile"
 		Y la opción «rechazar» aparece destacada
 
 	@FR-083

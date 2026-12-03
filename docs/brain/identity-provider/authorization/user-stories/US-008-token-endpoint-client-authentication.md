@@ -27,7 +27,7 @@ Característica: Autenticación del cliente en el endpoint de token
 		Dado el cliente confidencial "app-web" con "token_endpoint_auth_method" igual a "client_secret_basic"
 		Y el cliente confidencial "svc-jwt" con "private_key_jwt" y "token_endpoint_auth_signing_alg" igual a "RS256"
 		Y el cliente público "app-movil" con "none"
-		Y el endpoint de token es "https://idp.trucker.co/token" y el issuer "https://idp.trucker.co"
+		Y el endpoint de token es "https://idp.yimall.co/token" y el issuer "https://idp.yimall.co"
 
 	@FR-046
 	Esquema del escenario: Formato de solicitud incorrecto
@@ -70,7 +70,7 @@ Característica: Autenticación del cliente en el endpoint de token
 
 	@FR-050
 	Escenario: client_assertion válido
-		Dado un "client_assertion" firmado con RS256 por una clave registrada de "svc-jwt" con "iss" y "sub" igual a "svc-jwt", "aud" igual a "https://idp.trucker.co/token", "exp" dentro de 60 segundos y un "jti" nuevo
+		Dado un "client_assertion" firmado con RS256 por una clave registrada de "svc-jwt" con "iss" y "sub" igual a "svc-jwt", "aud" igual a "https://idp.yimall.co/token", "exp" dentro de 60 segundos y un "jti" nuevo
 		Cuando "svc-jwt" lo presenta en el endpoint de token
 		Entonces la solicitud continúa con el grant pedido
 
@@ -92,7 +92,7 @@ Característica: Autenticación del cliente en el endpoint de token
 
 	@FR-050
 	Escenario: El issuer como aud también se acepta
-		Dado un "client_assertion" válido de "svc-jwt" con "aud" igual a "https://idp.trucker.co"
+		Dado un "client_assertion" válido de "svc-jwt" con "aud" igual a "https://idp.yimall.co"
 		Cuando "svc-jwt" lo presenta en el endpoint de token
 		Entonces la solicitud continúa con el grant pedido
 

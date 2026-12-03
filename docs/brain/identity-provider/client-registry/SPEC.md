@@ -17,7 +17,7 @@
 
 ## 1. Resumen
 
-El registro de clientes permite que una aplicación (un **cliente**) se dé de alta en el Identity Provider de Trucker, obtenga sus credenciales y gestione después su propio registro. Cumple la RFC 7591 (registro dinámico), la RFC 7592 (gestión del cliente registrado) y los metadatos de OpenID Connect Dynamic Client Registration 1.0. Lo usan las aplicaciones propias de Trucker y los integradores externos. Un administrador supervisa el ciclo de vida de los clientes mediante una API de administración. El resultado es que ningún cliente se configura a mano y que cada cliente queda registrado con un nivel de confianza, un estado y un historial auditable.
+El registro de clientes permite que una aplicación (un **cliente**) se dé de alta en el Identity Provider de Yimall, obtenga sus credenciales y gestione después su propio registro. Cumple la RFC 7591 (registro dinámico), la RFC 7592 (gestión del cliente registrado) y los metadatos de OpenID Connect Dynamic Client Registration 1.0. Lo usan las aplicaciones propias de Yimall y los integradores externos. Un administrador supervisa el ciclo de vida de los clientes mediante una API de administración. El resultado es que ningún cliente se configura a mano y que cada cliente queda registrado con un nivel de confianza, un estado y un historial auditable.
 
 ## 2. Planteamiento del problema
 
@@ -29,9 +29,9 @@ La RFC 6749 exige que el cliente se registre ante el servidor de autorización a
 >
 > — RFC 6749, sección 2
 
-El Identity Provider de Trucker es propio y no depende de un proveedor externo, así que necesita su propio mecanismo de registro. Sin él:
+El Identity Provider de Yimall es propio y no depende de un proveedor externo, así que necesita su propio mecanismo de registro. Sin él:
 
-- cada aplicación propia de Trucker (app móvil, panel web, backends) tendría que configurarse a mano, con errores y sin trazabilidad;
+- cada aplicación propia de Yimall (app móvil, panel web, backends) tendría que configurarse a mano, con errores y sin trazabilidad;
 - los integradores externos no tendrían una forma estándar de conectar sus aplicaciones;
 - no habría control sobre quién puede obtener capacidades sensibles, como el acceso máquina a máquina, ni forma de suspender o revocar un cliente.
 
@@ -46,7 +46,7 @@ El Identity Provider de Trucker es propio y no depende de un proveedor externo, 
 
 | Objetivo | Métrica | Meta | Cómo se mide |
 |---|---|---|---|
-| Ningún cliente propio se configura a mano | Porcentaje de clientes propios de Trucker registrados por el protocolo de registro | 100 % | Inventario de clientes propios contra los eventos de registro en la auditoría |
+| Ningún cliente propio se configura a mano | Porcentaje de clientes propios de Yimall registrados por el protocolo de registro | 100 % | Inventario de clientes propios contra los eventos de registro en la auditoría |
 | Conformidad con los estándares | Porcentaje de pruebas de conformidad de las RFC 7591 y 7592 que pasan | 100 % | Ejecución de la suite de conformidad (la suite exacta es la pregunta OQ-019) |
 
 ## 4. No objetivos
@@ -88,7 +88,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 
 | Actor | Descripción | Permisos y capacidades |
 |---|---|---|
-| Integrador | Persona o software que registra un cliente. Puede ser un equipo de Trucker o un tercero. | Registrar clientes en registro abierto. No puede pedir `client_credentials`. |
+| Integrador | Persona o software que registra un cliente. Puede ser un equipo de Yimall o un tercero. | Registrar clientes en registro abierto. No puede pedir `client_credentials`. |
 | Integrador con token | Integrador que presenta un initial access token válido. | Lo mismo que el integrador, y además registrar clientes con `client_credentials`. |
 | Cliente registrado | La aplicación ya registrada, que se identifica con su registration access token. | Leer, actualizar y eliminar su propio registro mientras esté activo. No puede cambiar su nivel de confianza ni su estado salvo eliminándose. |
 | Administrador | Persona que opera el Identity Provider. Se autentica mediante el contexto `identity-and-accounts`, fuera del alcance de este documento. | Emitir y revocar initial access tokens, consultar clientes y eventos de auditoría, suspender, reactivar, revocar, promover a propio, degradar a tercero y rotar el `client_secret`. No puede modificar los metadatos de un cliente (BR-018). |
@@ -98,14 +98,14 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 
 | Término | Definición | Ejemplo |
 |---|---|---|
-| Cliente | Aplicación que pide acceso a recursos en nombre de un usuario o en nombre propio (RFC 6749). | La app móvil de Trucker. |
+| Cliente | Aplicación que pide acceso a recursos en nombre de un usuario o en nombre propio (RFC 6749). | La app móvil de Yimall. |
 | `client_id` | Identificador único del cliente que emite el registro. Nunca se reutiliza. | `c8f1a2…` |
 | `client_secret` | Secreto que emite el registro para que un cliente confidencial se autentique con `client_secret_basic` o `client_secret_post`. | Se entrega una sola vez. |
 | Cliente público | Cliente que no puede guardar un secreto de forma segura; se registra con el método `none`. | App móvil, SPA. |
 | Cliente confidencial | Cliente que puede guardar una credencial: usa `client_secret_basic`, `client_secret_post` o `private_key_jwt`. | Backend del panel web. |
 | Cliente máquina a máquina | Cliente confidencial que usa el grant type `client_credentials`, sin usuario final. | Backend del bot de WhatsApp. |
 | `application_type` | Metadato de OpenID Connect que indica si el cliente es `web` (por defecto) o `native`. Determina las reglas de redirect URIs. | `native` para la app móvil. |
-| Nivel de confianza | Clasificación del cliente: **propio** (aplicación de Trucker) o **tercero** (de un integrador externo). Todo cliente nace como tercero. | Tras revisión, el administrador promueve la app móvil a propio. |
+| Nivel de confianza | Clasificación del cliente: **propio** (aplicación de Yimall) o **tercero** (de un integrador externo). Todo cliente nace como tercero. | Tras revisión, el administrador promueve la app móvil a propio. |
 | Registro abierto | Registro sin initial access token. | Un integrador externo prueba su aplicación. |
 | Registro con token | Registro que presenta un initial access token válido. | Alta del backend del bot. |
 | Initial access token | Token que emite el administrador para autorizar un registro con token. Es de un solo uso y expira a las 24 horas. | |
@@ -115,7 +115,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Metadatos del cliente | Datos que describe el cliente al registrarse: redirect URIs, grant types, método de autenticación, nombre, etc. | |
 | Redirect URI | Dirección a la que el servidor de autorización devuelve al usuario con el resultado de la autorización. | `https://panel.ejemplo.co/callback` |
 | Loopback | Dirección local de la propia máquina (`127.0.0.1` o `[::1]`) usada por aplicaciones nativas (RFC 8252). | `http://127.0.0.1:51004/cb` |
-| Esquema privado | Esquema de URI propio de una aplicación nativa, basado en un dominio invertido (RFC 8252). | `co.trucker.app:/callback` |
+| Esquema privado | Esquema de URI propio de una aplicación nativa, basado en un dominio invertido (RFC 8252). | `co.yimall.app:/callback` |
 | Scope | Permiso con nombre que un cliente puede pedir. | `openid`, `profile` |
 | Catálogo de scopes | Lista de scopes que existen y lista de los permitidos para cada nivel de confianza. Se define en la configuración del Identity Provider (BR-017, BR-021). | |
 | Scopes base | Scopes que permite el nivel tercero: `openid`, `profile`, `email` y `offline_access` (BR-021). | |
@@ -164,7 +164,7 @@ El registro ofrece tres interfaces:
 Beneficios por actor:
 
 - **Integrador:** se da de alta solo, con un estándar conocido y sin esperar a nadie.
-- **Equipos de Trucker:** sus aplicaciones se registran por el mismo protocolo y el administrador las promueve a propias.
+- **Equipos de Yimall:** sus aplicaciones se registran por el mismo protocolo y el administrador las promueve a propias.
 - **Administrador:** controla quién obtiene acceso máquina a máquina, puede cortar un cliente en cualquier momento y tiene trazabilidad completa.
 
 ### UX/UI
@@ -525,7 +525,7 @@ sequenceDiagram
 ## 16. Consideraciones de entrega
 
 - **Migración:** N/A — no hay clientes existentes; es el primer bounded context del Identity Provider.
-- **Despliegue:** los clientes propios de Trucker se registran por el protocolo (registro con token cuando necesiten `client_credentials`) y el administrador los promueve a propios. El catálogo de scopes se publica con la configuración del despliegue.
+- **Despliegue:** los clientes propios de Yimall se registran por el protocolo (registro con token cuando necesiten `client_credentials`) y el administrador los promueve a propios. El catálogo de scopes se publica con la configuración del despliegue.
 - **Reversión:** como los clientes revocados se conservan y los `client_id` no se reutilizan, revertir una versión no pierde datos. El efecto de revertir el catálogo de scopes sobre los scopes ya registrados es la pregunta OQ-031.
 
 ## 17. Preguntas abiertas
@@ -554,7 +554,7 @@ sequenceDiagram
 | OQ-020 | ¿Se valida que `jwks_uri` sea accesible y contenga claves válidas al registrar, o solo al usarlas? | Usuario | Caso límite de la sección 13 | respondida (2026-11-23) | Al registrar |
 | OQ-021 | Si se recortan todos los scopes pedidos, ¿la respuesta omite `scope` o lo devuelve vacío? | Usuario | FR-038 (caso límite) | abierta | — |
 | OQ-022 | FR-048 exigía `jwks` o `jwks_uri` también para `request_object_encryption_alg`, pero en OpenID Connect el cliente cifra los request objects con las claves del servidor. ¿Se corrige FR-048? | Usuario | FR-048 | respondida (2026-11-23) | Actuar según OpenID Connect: FR-048 aplica solo al cifrado de ID token y de userinfo |
-| OQ-023 | ¿Se rechaza un esquema privado que no se basa en un dominio invertido (por ejemplo, `trucker:/cb`)? | Usuario | FR-034 (caso límite) | abierta | — |
+| OQ-023 | ¿Se rechaza un esquema privado que no se basa en un dominio invertido (por ejemplo, `yimall:/cb`)? | Usuario | FR-034 (caso límite) | abierta | — |
 | OQ-024 | ¿Qué valor lleva la cabecera `Retry-After` cuando se supera el límite de registros? | Usuario | FR-053 (valor de la cabecera) | abierta | — |
 | OQ-025 | ¿Un initial access token sigue siendo válido exactamente a las 24 h de emitido, o expira en ese instante? | Usuario | FR-072 (caso límite) | abierta | — |
 | OQ-026 | ¿Qué código y error devuelve la API de administración al rechazar una operación (FR-070, FR-078, FR-079, FR-084) y al consultar un `client_id` inexistente (FR-074, FR-085)? | Usuario | Código exacto de esas respuestas | respondida (2026-11-24) | Mismos códigos que `key-management`: 401 `unauthenticated`, 403 `forbidden`, 400 `invalid_request`, 404 `not_found`, 409 `invalid_state_transition` / `client_has_no_secret`; interfaz interna: resultado «no encontrado». Aplicado en BR-022, FR-070, FR-078, FR-079, FR-084, FR-094 y FR-095. |

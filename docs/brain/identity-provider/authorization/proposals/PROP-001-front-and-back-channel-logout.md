@@ -14,7 +14,7 @@ Avisar a los demás clientes en los que el usuario tiene la sesión abierta cuan
 
 ## Problema u oportunidad
 
-En el MVP, cerrar sesión cierra la sesión del Identity Provider y revoca los tokens emitidos en ella (FR-101, FR-102, BR-015), pero los demás clientes no se enteran: siguen mostrando al usuario como conectado en sus propias sesiones de aplicación hasta que intentan usar un token o refrescarlo. Con el aviso, el usuario final cierra sesión una vez y todas las aplicaciones de Trucker y de terceros cierran la suya, lo que reduce el riesgo en equipos compartidos.
+En el MVP, cerrar sesión cierra la sesión del Identity Provider y revoca los tokens emitidos en ella (FR-101, FR-102, BR-015), pero los demás clientes no se enteran: siguen mostrando al usuario como conectado en sus propias sesiones de aplicación hasta que intentan usar un token o refrescarlo. Con el aviso, el usuario final cierra sesión una vez y todas las aplicaciones de Yimall y de terceros cierran la suya, lo que reduce el riesgo en equipos compartidos.
 
 ## Por qué queda fuera del MVP
 

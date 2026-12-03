@@ -96,7 +96,7 @@ Característica: Validación de redirect URIs
 			| uri                              |
 			| http://panel.ejemplo.co/callback |
 			| http://127.0.0.1:3000/callback   |
-			| co.trucker.app:/callback         |
+			| co.yimall.app:/callback          |
 
 	@FR-034 @BR-016
 	Esquema del escenario: Un cliente nativo registra https, loopback o esquema privado
@@ -110,7 +110,7 @@ Característica: Validación de redirect URIs
 			| https://app.ejemplo.co/cb |
 			| http://127.0.0.1:51004/cb |
 			| http://[::1]:51004/cb     |
-			| co.trucker.app:/callback  |
+			| co.yimall.app:/callback   |
 
 	@FR-034 @BR-016
 	Esquema del escenario: Un cliente nativo no puede registrar otras redirect URIs

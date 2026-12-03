@@ -26,7 +26,7 @@ El evento de «decisión de dispositivo» depende de la página de verificación
 Característica: Auditoría
 
 	Antecedentes:
-		Dado la cuenta activa "u-42" con correo "ana@trucker.co"
+		Dado la cuenta activa "u-42" con correo "ana@yimall.co"
 		Y el cliente "app-web"
 
 	@FR-085
@@ -35,16 +35,16 @@ Característica: Auditoría
 		Entonces se registra un evento de auditoría de ese tipo
 
 		Ejemplos:
-			| hecho                                                   |
-			| un inicio de sesión exitoso de "u-42"                   |
-			| un fallo de contraseña para "ana@trucker.co"            |
-			| un fallo de código TOTP de "u-42"                       |
-			| el bloqueo del par ("ana@trucker.co", "203.0.113.5")    |
-			| la inscripción de un factor TOTP de "u-42"              |
-			| la generación de los códigos de respaldo de "u-42"      |
-			| el cambio de contraseña de "u-42"                       |
-			| el cierre de la sesión "s-1" con la causa "expiración"  |
-			| un fallo de envío de un aviso de seguridad a "u-42"     |
+			| hecho                                                  |
+			| un inicio de sesión exitoso de "u-42"                  |
+			| un fallo de contraseña para "ana@yimall.co"            |
+			| un fallo de código TOTP de "u-42"                      |
+			| el bloqueo del par ("ana@yimall.co", "203.0.113.5")    |
+			| la inscripción de un factor TOTP de "u-42"             |
+			| la generación de los códigos de respaldo de "u-42"     |
+			| el cambio de contraseña de "u-42"                      |
+			| el cierre de la sesión "s-1" con la causa "expiración" |
+			| un fallo de envío de un aviso de seguridad a "u-42"    |
 
 	@FR-086
 	Escenario: Contenido del evento sin secretos

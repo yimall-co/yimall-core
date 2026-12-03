@@ -24,7 +24,7 @@ Un request object es un JWT con los parámetros de la solicitud (OpenID Connect 
 Característica: Request objects por valor
 
 	Antecedentes:
-		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.trucker.co/callback"
+		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.yimall.co/callback"
 		Y "app-web" tiene registradas sus claves en "jwks" y "request_object_signing_alg" igual a "RS256"
 		Y la query trae "client_id=app-web", "response_type=code" y "scope=openid profile"
 
@@ -73,7 +73,7 @@ Característica: Request objects por valor
 
 	@FR-029 @BR-024
 	Escenario: request_uri no se admite
-		Cuando llega la solicitud con "request_uri=https://app.trucker.co/ro/123"
+		Cuando llega la solicitud con "request_uri=https://app.yimall.co/ro/123"
 		Entonces el navegador se redirige con "error=request_uri_not_supported"
 
 	@FR-122 @BR-028

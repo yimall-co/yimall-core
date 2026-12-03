@@ -210,7 +210,7 @@ mod tests {
 			"http://[::1]/cb",
 			"http://localhost.evil.co/cb",
 			"http://localhost@evil.co/cb",
-			"co.trucker.app:/callback",
+			"co.yimall.app:/callback",
 			"ftp://ejemplo.co/cb",
 		] {
 			assert_invalid(bad, ApplicationType::Web);
@@ -225,8 +225,8 @@ mod tests {
 			"http://127.0.0.1:51004/cb",
 			"http://127.0.0.1/cb",
 			"http://[::1]:8080/cb",
-			"co.trucker.app:/callback",
-			"co.trucker.app://callback",
+			"co.yimall.app:/callback",
+			"co.yimall.app://callback",
 		] {
 			assert_valid(ok, ApplicationType::Native);
 		}
@@ -263,7 +263,7 @@ mod tests {
 
 	#[test]
 	fn native_still_accepts_other_private_schemes() {
-		assert_valid("co.trucker.app:/callback", ApplicationType::Native);
+		assert_valid("co.yimall.app:/callback", ApplicationType::Native);
 		assert_valid("com.ejemplo.dataviewer:/cb", ApplicationType::Native);
 	}
 
@@ -291,7 +291,7 @@ mod tests {
 			assert_invalid("https://ejemplo.co/cb#frag", kind);
 			assert_invalid("https://ejemplo.co/cb#", kind);
 		}
-		assert_invalid("co.trucker.app:/callback#x", ApplicationType::Native);
+		assert_invalid("co.yimall.app:/callback#x", ApplicationType::Native);
 	}
 
 	// FR-032
@@ -302,8 +302,8 @@ mod tests {
 			assert_invalid("https://ejemplo.co/*", kind);
 			assert_invalid("https://ejemplo.co/a/*/cb", kind);
 		}
-		assert_invalid("co.trucker.*:/callback", ApplicationType::Native);
-		assert_invalid("co.trucker.app:/call*", ApplicationType::Native);
+		assert_invalid("co.yimall.*:/callback", ApplicationType::Native);
+		assert_invalid("co.yimall.app:/call*", ApplicationType::Native);
 	}
 
 	#[test]

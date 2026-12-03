@@ -25,7 +25,7 @@ Característica: Canje del código de autorización
 
 	Antecedentes:
 		Dado el cliente "app-web" con los grants "authorization_code" y "refresh_token", autenticado correctamente
-		Y un código "c-1" emitido hace 10 segundos para "app-web" con "redirect_uri" igual a "https://app.trucker.co/callback"
+		Y un código "c-1" emitido hace 10 segundos para "app-web" con "redirect_uri" igual a "https://app.yimall.co/callback"
 		Y el "code_challenge" de "c-1" es "8hFoZPrjPio9SeMZdLs5uaD-HGjxR_1WL7rzdj6FILs" (S256 de "nE4ZrOtL3Tqk7Wb9xP2mVhJ8sYcA6uD1fG5iK0wQzRe")
 		Y "c-1" tiene concedidos "openid profile offline_access"
 
@@ -51,7 +51,7 @@ Característica: Canje del código de autorización
 
 	@FR-056
 	Escenario: redirect_uri distinta de la autorización
-		Cuando "app-web" canjea "c-1" con "redirect_uri" igual a "https://app.trucker.co/otra"
+		Cuando "app-web" canjea "c-1" con "redirect_uri" igual a "https://app.yimall.co/otra"
 		Entonces la respuesta tiene código 400 y el error "invalid_grant"
 
 	@FR-057 @BR-002

@@ -24,7 +24,7 @@ Avisos de seguridad (BR-016): navegador nuevo, bloqueo por intentos (FR-072, en 
 Característica: Avisos de seguridad
 
 	Antecedentes:
-		Dado la cuenta activa "u-42" con correo "ana@trucker.co"
+		Dado la cuenta activa "u-42" con correo "ana@yimall.co"
 
 	@FR-073 @BR-016
 	Esquema del escenario: Aviso de navegador nuevo
@@ -33,10 +33,10 @@ Característica: Avisos de seguridad
 		Entonces <aviso>
 
 		Ejemplos:
-			| historial                                                   | aviso                                                              |
-			| nunca se usó con "u-42"                                     | se envía a "ana@trucker.co" un aviso de navegador nuevo            |
-			| se usó con "u-42" por última vez el 2026-10-01              | no se envía ningún aviso                                           |
-			| se usó con "u-42" por última vez el 2026-08-27              | se envía a "ana@trucker.co" un aviso de navegador nuevo            |
+			| historial                                                   | aviso                                                  |
+			| nunca se usó con "u-42"                                     | se envía a "ana@yimall.co" un aviso de navegador nuevo |
+			| se usó con "u-42" por última vez el 2026-10-01              | no se envía ningún aviso                               |
+			| se usó con "u-42" por última vez el 2026-08-27              | se envía a "ana@yimall.co" un aviso de navegador nuevo |
 
 	@FR-074 @BR-016
 	Escenario: Autenticarse marca el navegador como conocido 90 días
@@ -48,13 +48,13 @@ Característica: Avisos de seguridad
 		Dado "u-42" se autenticó con credenciales desde "nav-1" por última vez el 2026-09-01
 		Y "u-42" usó "nav-1" por SSO, sin credenciales, el 2026-11-25
 		Cuando "u-42" se autentica con credenciales desde "nav-1" el 2026-12-01
-		Entonces se envía a "ana@trucker.co" un aviso de navegador nuevo
+		Entonces se envía a "ana@yimall.co" un aviso de navegador nuevo
 		Y "nav-1" queda como conocido para "u-42" hasta el 2027-03-01
 
 	@FR-075 @BR-016
 	Esquema del escenario: Aviso por cambio de contraseña o inscripción de factor
 		Cuando <evento>
-		Entonces se envía a "ana@trucker.co" un aviso de seguridad de <tipo>
+		Entonces se envía a "ana@yimall.co" un aviso de seguridad de <tipo>
 
 		Ejemplos:
 			| evento                                                     | tipo                   |

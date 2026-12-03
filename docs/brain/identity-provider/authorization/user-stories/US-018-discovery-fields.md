@@ -24,7 +24,7 @@
 Característica: Campos de descubrimiento
 
 	Antecedentes:
-		Dado el issuer "https://idp.trucker.co"
+		Dado el issuer "https://idp.yimall.co"
 
 	@FR-108
 	Escenario: Se entregan todos los campos de este contexto
@@ -38,7 +38,7 @@ Característica: Campos de descubrimiento
 
 		Ejemplos:
 			| campo                            | valor            |
-			| issuer                           | "https://idp.trucker.co" |
+			| issuer                           | "https://idp.yimall.co" |
 			| response_types_supported         | ["code"]         |
 			| response_modes_supported         | ["query"]        |
 			| code_challenge_methods_supported | ["S256"]         |

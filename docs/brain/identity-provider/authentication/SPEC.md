@@ -26,7 +26,7 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 
 `authorization` ya valida solicitudes y emite tokens, pero delega el inicio de sesión y la sesión a este contexto (BR-022 de `authorization`) y tiene bloqueados FR-032 a FR-042, FR-100 y FR-101 por su OQ-001 (contrato con `authentication`). Sin este contexto:
 
-- ningún usuario puede iniciar sesión ni obtener un código de autorización, así que las aplicaciones de Trucker no funcionan;
+- ningún usuario puede iniciar sesión ni obtener un código de autorización, así que las aplicaciones de Yimall no funcionan;
 - cada aplicación pediría credenciales por separado: no hay SSO;
 - no se puede cumplir `acr_values=mfa`, de modo que las cuentas sensibles solo tienen contraseña;
 - no hay defensa ante fuerza bruta, credential stuffing ni contraseñas filtradas;
@@ -107,13 +107,13 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 | SSO | Single sign-on: devolver el resultado de una sesión válida sin mostrar pantallas. | — |
 | Solicitud pendiente | Solicitud de autorización ya validada por `authorization`, que espera el resultado del inicio de sesión y del consentimiento. Vive 10 minutos (BR-026 de `authorization`). | — |
 | Resultado de autenticación | Lo que este contexto devuelve a `authorization`: `sub`, `auth_time`, `acr`, `amr` y `sid`; o un resultado sin usuario (`cancelado`, `login_required`, `account_selection_required`, `interaction_required`). | — |
-| Identificador | Lo que el usuario escribe para encontrar su cuenta: correo o teléfono (BR-003). | `ana@trucker.co` |
+| Identificador | Lo que el usuario escribe para encontrar su cuenta: correo o teléfono (BR-003). | `ana@yimall.co` |
 | `prompt` | Parámetro que pide forzar (`login`, `consent`, `select_account`) o evitar (`none`) la interacción con el usuario. `consent` lo trata `consent-and-grants`. | `prompt=none` |
 | `max_age` | Segundos máximos desde la última autenticación del usuario. | `max_age=300` |
 | `auth_time` | Instante en que el usuario se autenticó por última vez con credenciales. | — |
 | ACR | Authentication Context Class Reference: nivel de autenticación. Valores: `pwd` (contraseña) y `mfa` (doble factor) (BR-016 de `authorization`). | `acr=mfa` |
 | `amr` | Authentication Methods References (RFC 8176): lista de métodos usados. Valores: `pwd`, `otp`, `mfa` (BR-005). | `["pwd","otp","mfa"]` |
-| `login_hint` | Parámetro con el identificador de la cuenta con la que se espera iniciar sesión. | `login_hint=ana@trucker.co` |
+| `login_hint` | Parámetro con el identificador de la cuenta con la que se espera iniciar sesión. | `login_hint=ana@yimall.co` |
 | `id_token_hint` | ID token emitido antes, que `authorization` ya validó; se usa su `sub`. | — |
 | Factor | Segundo factor de autenticación inscrito por el usuario: TOTP o código por correo. | — |
 | TOTP | Código temporal de una app autenticadora (RFC 6238). | `492039` |

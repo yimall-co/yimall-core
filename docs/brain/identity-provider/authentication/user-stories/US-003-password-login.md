@@ -11,7 +11,7 @@
 
 **Como** usuario final
 **quiero** iniciar sesión con mi correo o teléfono y mi contraseña
-**para** acceder a las aplicaciones de Trucker sin que nadie pueda averiguar qué cuentas existen.
+**para** acceder a las aplicaciones de Yimall sin que nadie pueda averiguar qué cuentas existen.
 
 ## Contexto
 
@@ -25,7 +25,7 @@ Característica: Inicio de sesión con contraseña
 
 	Antecedentes:
 		Dado una solicitud pendiente "req-1" vigente del cliente "app-web"
-		Y la cuenta activa "u-42" con correo "ana@trucker.co" y contraseña "Camion#2026"
+		Y la cuenta activa "u-42" con correo "ana@yimall.co" y contraseña "Camion#2026"
 
 	@FR-022
 	Escenario: Contenido de la pantalla de inicio de sesión
@@ -35,8 +35,8 @@ Característica: Inicio de sesión con contraseña
 
 	@FR-023 @BR-001
 	Escenario: Se delega la verificación en identity-and-accounts
-		Cuando el usuario envía "ana@trucker.co" y "Camion#2026"
-		Entonces se pide a "identity-and-accounts" que busque la cuenta por "ana@trucker.co" y verifique la contraseña
+		Cuando el usuario envía "ana@yimall.co" y "Camion#2026"
+		Entonces se pide a "identity-and-accounts" que busque la cuenta por "ana@yimall.co" y verifique la contraseña
 
 	@FR-024 @BR-012
 	Esquema del escenario: Mismo mensaje para cuenta inexistente y contraseña incorrecta
@@ -45,21 +45,21 @@ Característica: Inicio de sesión con contraseña
 		Y el usuario no queda autenticado
 
 		Ejemplos:
-			| identificador     | contraseña  |
-			| nadie@trucker.co  | Camion#2026 |
-			| ana@trucker.co    | Otra#2026   |
-			|                   |             |
+			| identificador   | contraseña  |
+			| nadie@yimall.co | Camion#2026 |
+			| ana@yimall.co   | Otra#2026   |
+			|                 |             |
 
 	@FR-024 @BR-012
 	Escenario: Cuenta desactivada con contraseña incorrecta no revela el estado
-		Dado la cuenta "u-7" con correo "luis@trucker.co" está desactivada
-		Cuando el usuario envía "luis@trucker.co" y una contraseña incorrecta
+		Dado la cuenta "u-7" con correo "luis@yimall.co" está desactivada
+		Cuando el usuario envía "luis@yimall.co" y una contraseña incorrecta
 		Entonces se muestra el mensaje «credenciales incorrectas»
 
 	@FR-025 @BR-012
 	Escenario: Cuenta desactivada con contraseña correcta
-		Dado la cuenta "u-7" con correo "luis@trucker.co" y contraseña "Ruta#2026" está desactivada
-		Cuando el usuario envía "luis@trucker.co" y "Ruta#2026"
+		Dado la cuenta "u-7" con correo "luis@yimall.co" y contraseña "Ruta#2026" está desactivada
+		Cuando el usuario envía "luis@yimall.co" y "Ruta#2026"
 		Entonces se muestra un mensaje de cuenta desactivada
 		Y el usuario no queda autenticado
 
@@ -67,21 +67,21 @@ Característica: Inicio de sesión con contraseña
 	Escenario: Sin factor y sin mfa pedido se autentica con pwd
 		Dado "u-42" no tiene factores inscritos
 		Y "req-1" no pide "mfa"
-		Cuando el usuario envía "ana@trucker.co" y "Camion#2026"
+		Cuando el usuario envía "ana@yimall.co" y "Camion#2026"
 		Entonces el usuario queda autenticado con "acr=pwd" y "amr=[\"pwd\"]"
 
 	@FR-027 @BR-004
 	Escenario: Con un factor inscrito se pide el segundo factor
 		Dado "u-42" tiene inscrito un factor TOTP
 		Y "req-1" no pide "mfa"
-		Cuando el usuario envía "ana@trucker.co" y "Camion#2026"
+		Cuando el usuario envía "ana@yimall.co" y "Camion#2026"
 		Entonces se muestra la pantalla de segundo factor
 
 	@FR-028 @BR-004
 	Escenario: Sin factor y con mfa pedido se lleva a la inscripción
 		Dado "u-42" no tiene factores inscritos
 		Y "req-1" trae "acr_values=mfa"
-		Cuando el usuario envía "ana@trucker.co" y "Camion#2026"
+		Cuando el usuario envía "ana@yimall.co" y "Camion#2026"
 		Entonces se muestra la pantalla de inscripción de factor
 ```
 

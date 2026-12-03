@@ -24,9 +24,9 @@ El servidor decide el contenido de los tokens y pide la firma a `key-management`
 Característica: Contenido y firma de los tokens
 
 	Antecedentes:
-		Dado el issuer "https://idp.trucker.co"
+		Dado el issuer "https://idp.yimall.co"
 		Y el cliente "app-web" con "id_token_signed_response_alg" igual a "ES256"
-		Y un canje válido de "app-web" para el usuario "u-1" con los scopes "openid profile", "resource=https://api.trucker.co", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce=n-1"
+		Y un canje válido de "app-web" para el usuario "u-1" con los scopes "openid profile", "resource=https://api.yimall.co", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce=n-1"
 		Y el token se emite con "iat" igual a 1795000060
 
 	@FR-073 @BR-025
@@ -38,7 +38,7 @@ Característica: Contenido y firma de los tokens
 	@FR-074 @BR-004 @BR-008
 	Escenario: Claims del access token con usuario
 		Cuando el servidor emite el access token
-		Entonces incluye "iss" igual a "https://idp.trucker.co", "sub" igual a "u-1", "client_id" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, un "jti" y "scope" igual a "openid profile"
+		Entonces incluye "iss" igual a "https://idp.yimall.co", "sub" igual a "u-1", "client_id" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, un "jti" y "scope" igual a "openid profile"
 		Y incluye "auth_time" igual a 1795000000 y "acr" igual a "mfa"
 
 	@FR-074
@@ -54,14 +54,14 @@ Característica: Contenido y firma de los tokens
 		Entonces "aud" es <aud>
 
 		Ejemplos:
-			| scopes          | aud                                                     |
-			| openid profile  | ["https://api.trucker.co", "https://idp.trucker.co"]    |
-			| profile         | ["https://api.trucker.co"]                              |
+			| scopes          | aud                                                |
+			| openid profile  | ["https://api.yimall.co", "https://idp.yimall.co"] |
+			| profile         | ["https://api.yimall.co"]                          |
 
 	@FR-076 @BR-005 @BR-008 @BR-029
 	Escenario: Claims del ID token
 		Cuando el servidor emite el ID token
-		Entonces incluye "iss" igual a "https://idp.trucker.co", "sub" igual a "u-1", "aud" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, "auth_time" igual a 1795000000, "acr" igual a "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce" igual a "n-1"
+		Entonces incluye "iss" igual a "https://idp.yimall.co", "sub" igual a "u-1", "aud" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, "auth_time" igual a 1795000000, "acr" igual a "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce" igual a "n-1"
 
 	@FR-076
 	Escenario: ID token sin nonce cuando la solicitud no lo traía
@@ -89,9 +89,9 @@ Característica: Contenido y firma de los tokens
 	@FR-079
 	Escenario: Claims pedidos para el ID token (pendiente de OQ-005)
 		Dado que "claims" pide "email" y "name" para el ID token
-		Y el usuario consintió ambos y su cuenta solo tiene "email" igual a "ana@trucker.co"
+		Y el usuario consintió ambos y su cuenta solo tiene "email" igual a "ana@yimall.co"
 		Cuando el servidor emite el ID token
-		Entonces incluye "email" igual a "ana@trucker.co"
+		Entonces incluye "email" igual a "ana@yimall.co"
 		Y no incluye "name"
 
 	@FR-080

@@ -11,7 +11,7 @@
 
 **Como** usuario final
 **quiero** que, si ya inicié sesión en este navegador, las aplicaciones me reconozcan sin pedirme otra vez las credenciales, salvo cuando la aplicación lo exige
-**para** iniciar sesión una sola vez en todas las aplicaciones de Trucker y elegir con qué cuenta entro cuando tengo varias.
+**para** iniciar sesión una sola vez en todas las aplicaciones de Yimall y elegir con qué cuenta entro cuando tengo varias.
 
 ## Contexto
 
@@ -26,8 +26,8 @@ El formato válido de un teléfono como identificador es la OQ-004: mientras sig
 Característica: Cuenta de la solicitud, SSO y prompt
 
 	Antecedentes:
-		Dado la cuenta "u-42" con correo "ana@trucker.co"
-		Y la cuenta "u-7" con correo "luis@trucker.co"
+		Dado la cuenta "u-42" con correo "ana@yimall.co"
+		Y la cuenta "u-7" con correo "luis@yimall.co"
 		Y una solicitud pendiente "req-1" vigente del cliente "app-web"
 
 	@FR-006 @BR-023
@@ -38,9 +38,9 @@ Característica: Cuenta de la solicitud, SSO y prompt
 		Entonces la cuenta de la solicitud es "<cuenta>"
 
 		Ejemplos:
-			| hints                                                                     | cuenta |
-			| un "id_token_hint" con "sub=u-7" y "login_hint=ana@trucker.co"            | u-7    |
-			| "login_hint=ana@trucker.co" y ningún "id_token_hint"                      | u-42   |
+			| hints                                                         | cuenta |
+			| un "id_token_hint" con "sub=u-7" y "login_hint=ana@yimall.co" | u-7    |
+			| "login_hint=ana@yimall.co" y ningún "id_token_hint"           | u-42   |
 
 	@FR-006 @BR-023
 	Escenario: La única sesión del navegador determina la cuenta
@@ -98,20 +98,20 @@ Característica: Cuenta de la solicitud, SSO y prompt
 		Dado el navegador solo tiene la sesión válida "s-1" de "u-42"
 		Y "req-1" trae "prompt=select_account"
 		Cuando se procesa "req-1"
-		Entonces se muestra la selección de cuenta con "ana@trucker.co" y la opción "usar otra cuenta"
+		Entonces se muestra la selección de cuenta con "ana@yimall.co" y la opción "usar otra cuenta"
 
 	@FR-011
 	Escenario: Varias sesiones sin hint muestran la selección de cuenta
 		Dado el navegador tiene sesiones válidas de "u-42" y de "u-7"
 		Y "req-1" no trae hints ni "prompt"
 		Cuando se procesa "req-1"
-		Entonces se muestra la selección de cuenta con "ana@trucker.co", "luis@trucker.co" y "usar otra cuenta"
+		Entonces se muestra la selección de cuenta con "ana@yimall.co", "luis@yimall.co" y "usar otra cuenta"
 
 	@FR-012
 	Esquema del escenario: Elegir una cuenta con sesión aplica las reglas de SSO
 		Dado se muestra la selección de cuenta para "req-1" con "max_age=300"
 		Y la sesión válida "s-1" de "u-42" se autenticó hace <transcurrido> segundos
-		Cuando el usuario elige "ana@trucker.co"
+		Cuando el usuario elige "ana@yimall.co"
 		Entonces <resultado>
 
 		Ejemplos:
@@ -128,9 +128,9 @@ Característica: Cuenta de la solicitud, SSO y prompt
 	@FR-014 @BR-018
 	Escenario: login_hint de una cuenta sin sesión prellena el identificador
 		Dado el navegador no tiene sesión de "u-42"
-		Y "req-1" trae "login_hint=ana@trucker.co"
+		Y "req-1" trae "login_hint=ana@yimall.co"
 		Cuando se procesa "req-1"
-		Entonces se muestra la pantalla de inicio de sesión con el identificador "ana@trucker.co" prellenado
+		Entonces se muestra la pantalla de inicio de sesión con el identificador "ana@yimall.co" prellenado
 
 	@FR-015 @BR-018
 	Escenario: login_hint mal formado se ignora
@@ -144,12 +144,12 @@ Característica: Cuenta de la solicitud, SSO y prompt
 		Dado el navegador no tiene sesión de "u-42"
 		Y "req-1" trae un "id_token_hint" con "sub=u-42" y ningún "prompt"
 		Cuando se procesa "req-1"
-		Entonces se muestra la pantalla de inicio de sesión con el identificador "ana@trucker.co" prellenado
+		Entonces se muestra la pantalla de inicio de sesión con el identificador "ana@yimall.co" prellenado
 
 	@FR-018
 	Esquema del escenario: prompt=none sin sesión utilizable devuelve login_required
 		Dado <situación>
-		Y "req-1" trae "prompt=none", "login_hint=ana@trucker.co" y "max_age=300"
+		Y "req-1" trae "prompt=none", "login_hint=ana@yimall.co" y "max_age=300"
 		Cuando se procesa "req-1"
 		Entonces se devuelve a "authorization" el error "login_required" sin mostrar pantallas
 

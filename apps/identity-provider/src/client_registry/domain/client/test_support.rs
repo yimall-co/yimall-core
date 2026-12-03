@@ -33,7 +33,7 @@ pub(crate) fn valid_draft() -> ClientMetadataDraft {
 /// Metadatos válidos de una app móvil pública (`native`, método `none`).
 pub(crate) fn native_public_draft() -> ClientMetadataDraft {
 	ClientMetadataDraft {
-		redirect_uris: Some(strings(&["co.trucker.app:/callback"])),
+		redirect_uris: Some(strings(&["co.yimall.app:/callback"])),
 		application_type: Some("native".to_owned()),
 		token_endpoint_auth_method: Some("none".to_owned()),
 		..ClientMetadataDraft::default()

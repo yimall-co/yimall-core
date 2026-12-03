@@ -63,13 +63,13 @@ mod tests {
 	fn fr002_the_client_uri_is_the_endpoint_plus_the_client_id() {
 		let id = ClientId::parse(&"a".repeat(32)).unwrap();
 		for endpoint in [
-			"https://idp.trucker.co/register",
-			"https://idp.trucker.co/register/",
+			"https://idp.yimall.co/register",
+			"https://idp.yimall.co/register/",
 		] {
 			let config = RegistryConfig::new(endpoint);
 			assert_eq!(
 				config.registration_client_uri(&id),
-				format!("https://idp.trucker.co/register/{id}")
+				format!("https://idp.yimall.co/register/{id}")
 			);
 		}
 	}
@@ -77,7 +77,7 @@ mod tests {
 	// BR-005: el límite por defecto es 5 por hora
 	#[test]
 	fn br005_the_default_limit_is_five_per_hour() {
-		let config = RegistryConfig::new("https://idp.trucker.co/register");
+		let config = RegistryConfig::new("https://idp.yimall.co/register");
 		assert_eq!(config.rate_limit.max(), 5);
 		assert_eq!(config.rate_limit.window_secs(), 3600);
 	}

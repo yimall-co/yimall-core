@@ -26,9 +26,9 @@ Característica: Scopes y Resource Indicators
 	Antecedentes:
 		Dado el cliente "app-web" con los scopes registrados "openid profile"
 		Y el catálogo de resource-servers:
-			| URI                         | client_id  | predeterminado |
-			| https://api.trucker.co      | rs-api     | sí             |
-			| https://billing.trucker.co  | rs-billing | no             |
+			| URI                       | client_id  | predeterminado |
+			| https://api.yimall.co     | rs-api     | sí             |
+			| https://billing.yimall.co | rs-billing | no             |
 
 	@FR-017 @BR-009
 	Escenario: Los scopes no registrados se recortan sin error
@@ -52,10 +52,10 @@ Característica: Scopes y Resource Indicators
 		Entonces el navegador se redirige con "error=invalid_target"
 
 		Ejemplos:
-			| resource                          |
-			| /api                              |
-			| https://api.trucker.co#seccion    |
-			| https://otro.example.com          |
+			| resource                      |
+			| /api                          |
+			| https://api.yimall.co#seccion |
+			| https://otro.example.com      |
 
 	@FR-020 @BR-011
 	Escenario: resource fuera del catálogo en el endpoint de token
@@ -66,18 +66,18 @@ Característica: Scopes y Resource Indicators
 	@FR-021 @BR-011
 	Escenario: Sin resource se usa el resource-server predeterminado en la autorización
 		Cuando "app-web" pide la autorización sin "resource"
-		Entonces la solicitud pendiente queda dirigida a "https://api.trucker.co"
+		Entonces la solicitud pendiente queda dirigida a "https://api.yimall.co"
 
 	@FR-021 @BR-011
 	Escenario: Sin resource se usa el predeterminado en client_credentials
 		Dado el cliente confidencial "svc-sync" con el grant "client_credentials"
 		Cuando "svc-sync" pide un token sin "resource"
-		Entonces el "aud" del access token contiene "https://api.trucker.co"
+		Entonces el "aud" del access token contiene "https://api.yimall.co"
 
 	@FR-022
 	Esquema del escenario: El endpoint de token no amplía los recursos
-		Dado una autorización de "app-web" con "resource=https://api.trucker.co"
-		Cuando "app-web" pide un token por "<grant_type>" con "resource=https://billing.trucker.co"
+		Dado una autorización de "app-web" con "resource=https://api.yimall.co"
+		Cuando "app-web" pide un token por "<grant_type>" con "resource=https://billing.yimall.co"
 		Entonces la respuesta tiene código 400 y el error "invalid_target"
 
 		Ejemplos:
@@ -87,10 +87,10 @@ Característica: Scopes y Resource Indicators
 
 	@FR-023
 	Esquema del escenario: El endpoint de token reduce los recursos
-		Dado una autorización de "app-web" con "resource=https://api.trucker.co" y "resource=https://billing.trucker.co"
-		Cuando "app-web" pide un token por "<grant_type>" con "resource=https://billing.trucker.co"
-		Entonces el "aud" del access token contiene "https://billing.trucker.co"
-		Y el "aud" del access token no contiene "https://api.trucker.co"
+		Dado una autorización de "app-web" con "resource=https://api.yimall.co" y "resource=https://billing.yimall.co"
+		Cuando "app-web" pide un token por "<grant_type>" con "resource=https://billing.yimall.co"
+		Entonces el "aud" del access token contiene "https://billing.yimall.co"
+		Y el "aud" del access token no contiene "https://api.yimall.co"
 
 		Ejemplos:
 			| grant_type         |

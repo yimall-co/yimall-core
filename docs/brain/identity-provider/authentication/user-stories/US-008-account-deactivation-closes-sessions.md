@@ -11,7 +11,7 @@
 
 **Como** `identity-and-accounts`
 **quiero** que, al avisar la desactivación o el borrado de una cuenta, se cierren todas sus sesiones
-**para** que una cuenta dada de baja no pueda seguir usando ninguna aplicación de Trucker desde ningún navegador.
+**para** que una cuenta dada de baja no pueda seguir usando ninguna aplicación de Yimall desde ningún navegador.
 
 ## Contexto
 

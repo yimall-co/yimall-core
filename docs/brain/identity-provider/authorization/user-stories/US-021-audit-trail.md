@@ -25,7 +25,7 @@ Característica: Auditoría
 
 	@FR-115 @NFR-004
 	Esquema del escenario: Evento de emisión de cada token
-		Cuando el servidor emite un "<tipo>" para "app-web" y "u-1" con los scopes "openid profile" y "aud" "https://api.trucker.co"
+		Cuando el servidor emite un "<tipo>" para "app-web" y "u-1" con los scopes "openid profile" y "aud" "https://api.yimall.co"
 		Entonces se guarda un evento con el tipo "<tipo>", "client_id" "app-web", "sub" "u-1", "<identificador>", los scopes, el "aud" y el instante
 		Y el evento no contiene el valor del token
 

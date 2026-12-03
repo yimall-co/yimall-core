@@ -24,14 +24,14 @@ El endpoint de cierre de sesión sigue OpenID Connect RP-Initiated Logout 1.0. S
 Característica: Cierre de sesión iniciado por el cliente
 
 	Antecedentes:
-		Dado el cliente "app-web" con "post_logout_redirect_uri" registrada "https://app.trucker.co/adios"
+		Dado el cliente "app-web" con "post_logout_redirect_uri" registrada "https://app.yimall.co/adios"
 		Y el usuario "u-1" con la sesión "s-1"
 		Y en "s-1" se emitieron a "app-web" el access token "at-1" y la familia "f-1" con "offline_access", y a "app-otra" la familia "f-2"
 		Y un ID token "idt-1" del Identity Provider para "u-1" con "aud" igual a "app-web"
 
 	@FR-098
 	Esquema del escenario: Parámetros aceptados por GET y POST
-		Cuando el navegador envía por "<método>" una solicitud de cierre de sesión con "id_token_hint=idt-1", "client_id=app-web", "post_logout_redirect_uri=https://app.trucker.co/adios", "state=st-1" y "logout_hint=ana@trucker.co"
+		Cuando el navegador envía por "<método>" una solicitud de cierre de sesión con "id_token_hint=idt-1", "client_id=app-web", "post_logout_redirect_uri=https://app.yimall.co/adios", "state=st-1" y "logout_hint=ana@yimall.co"
 		Entonces la solicitud se acepta y el cierre de sesión procede
 
 		Ejemplos:
@@ -63,7 +63,7 @@ Característica: Cierre de sesión iniciado por el cliente
 
 		Ejemplos:
 			| parámetros                                             | datos                                                  |
-			| "id_token_hint=idt-1" y "logout_hint=ana@trucker.co"   | el "sub" "u-1" de "id_token_hint" y "logout_hint=ana@trucker.co" |
+			| "id_token_hint=idt-1" y "logout_hint=ana@yimall.co"   | el "sub" "u-1" de "id_token_hint" y "logout_hint=ana@yimall.co" |
 			| "id_token_hint=idt-1"                                  | el "sub" "u-1" de "id_token_hint"                      |
 			| "client_id=app-web", confirmado por el usuario         | ningún "sub" ni "logout_hint"                          |
 
@@ -86,8 +86,8 @@ Característica: Cierre de sesión iniciado por el cliente
 
 	@FR-103
 	Esquema del escenario: Redirección a la post_logout_redirect_uri registrada
-		Cuando el cierre de sesión procede con "<identificación>", "post_logout_redirect_uri=https://app.trucker.co/adios" y "state=st-1"
-		Entonces el navegador se redirige a "https://app.trucker.co/adios" con "state=st-1"
+		Cuando el cierre de sesión procede con "<identificación>", "post_logout_redirect_uri=https://app.yimall.co/adios" y "state=st-1"
+		Entonces el navegador se redirige a "https://app.yimall.co/adios" con "state=st-1"
 
 		Ejemplos:
 			| identificación      |
@@ -96,8 +96,8 @@ Característica: Cierre de sesión iniciado por el cliente
 
 	@FR-103
 	Escenario: Redirección sin state cuando no venía
-		Cuando el cierre de sesión procede con "id_token_hint=idt-1" y "post_logout_redirect_uri=https://app.trucker.co/adios"
-		Entonces el navegador se redirige a "https://app.trucker.co/adios" sin "state"
+		Cuando el cierre de sesión procede con "id_token_hint=idt-1" y "post_logout_redirect_uri=https://app.yimall.co/adios"
+		Entonces el navegador se redirige a "https://app.yimall.co/adios" sin "state"
 
 	@FR-104
 	Esquema del escenario: Sin redirección se muestra la página de sesión cerrada
@@ -108,7 +108,7 @@ Característica: Cierre de sesión iniciado por el cliente
 		Ejemplos:
 			| parámetros                                                                 |
 			| "id_token_hint=idt-1" y "post_logout_redirect_uri=https://evil.example.com" |
-			| solo "post_logout_redirect_uri=https://app.trucker.co/adios", confirmado por el usuario |
+			| solo "post_logout_redirect_uri=https://app.yimall.co/adios", confirmado por el usuario |
 ```
 
 ## Reglas de negocio aplicadas

@@ -1,6 +1,6 @@
 # identity-provider
 
-Servidor de autorización / OpenID Provider de Trucker (Rust + Cargo). Este crate implementa por ahora el bounded context **`client-registry`** (registro dinámico de clientes OAuth 2.0 / OIDC: RFC 7591, RFC 7592 y OIDC Dynamic Client Registration 1.0).
+Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate implementa por ahora el bounded context **`client-registry`** (registro dinámico de clientes OAuth 2.0 / OIDC: RFC 7591, RFC 7592 y OIDC Dynamic Client Registration 1.0).
 
 Fuente de verdad: `docs/brain/identity-provider/client-registry/SPEC.md` (v0.3.1) y sus historias `US-001…US-022`. El plan, las decisiones técnicas (D-1…D-59) y la evidencia de cada tarea están en `odd/tasks/identity-provider-client-registry.md`.
 

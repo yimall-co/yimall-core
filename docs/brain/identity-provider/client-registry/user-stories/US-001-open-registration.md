@@ -69,12 +69,12 @@ Característica: Registro abierto de un cliente
 
 		Ejemplos:
 			| tipo de cliente                                                                                                 | método          |
-			| una app móvil con application_type "native" y redirect URI "co.trucker.app:/callback"                           | none            |
+			| una app móvil con application_type "native" y redirect URI "co.yimall.app:/callback"                            | none            |
 			| un backend con redirect URI "https://panel.ejemplo.co/callback" y jwks_uri "https://panel.ejemplo.co/jwks.json" | private_key_jwt |
 
 	@FR-005 @BR-001
-	Escenario: Todo cliente nace con nivel de confianza tercero, aunque sea una aplicación de Trucker
-		Dado el equipo de la app móvil de Trucker como integrador con metadatos válidos
+	Escenario: Todo cliente nace con nivel de confianza tercero, aunque sea una aplicación de Yimall
+		Dado el equipo de la app móvil de Yimall como integrador con metadatos válidos
 		Cuando el integrador envía la solicitud al endpoint de registro
 		Entonces el cliente se crea con nivel de confianza tercero
 

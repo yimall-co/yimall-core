@@ -24,9 +24,9 @@ Solo los resource-servers del catálogo pueden consultar la introspección, aute
 Característica: Introspección de tokens
 
 	Antecedentes:
-		Dado el catálogo de resource-servers con "https://api.trucker.co" (client_id "rs-api") y "https://billing.trucker.co" (client_id "rs-billing")
+		Dado el catálogo de resource-servers con "https://api.yimall.co" (client_id "rs-api") y "https://billing.yimall.co" (client_id "rs-billing")
 		Y "rs-api" es un cliente confidencial con "client_secret_basic"
-		Y el access token "at-1" vigente de "app-web" para "u-1" con "aud" igual a ["https://api.trucker.co", "https://idp.trucker.co"] y "scope" igual a "openid profile"
+		Y el access token "at-1" vigente de "app-web" para "u-1" con "aud" igual a ["https://api.yimall.co", "https://idp.yimall.co"] y "scope" igual a "openid profile"
 
 	@FR-094
 	Escenario: La introspección exige autenticar al llamante

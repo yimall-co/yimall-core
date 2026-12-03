@@ -24,7 +24,7 @@
 Característica: id_token_hint y acr_values
 
 	Antecedentes:
-		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.trucker.co/callback"
+		Dado el cliente "app-web" activo con "redirect_uri" registrada "https://app.yimall.co/callback"
 
 	@FR-030
 	Esquema del escenario: id_token_hint firmado por el Identity Provider se acepta

@@ -38,7 +38,7 @@ pub fn web_draft() -> ClientMetadataDraft {
 
 pub fn public_native_draft() -> ClientMetadataDraft {
 	ClientMetadataDraft {
-		redirect_uris: Some(vec!["co.trucker.app:/callback".to_owned()]),
+		redirect_uris: Some(vec!["co.yimall.app:/callback".to_owned()]),
 		application_type: Some("native".to_owned()),
 		token_endpoint_auth_method: Some("none".to_owned()),
 		..ClientMetadataDraft::default()

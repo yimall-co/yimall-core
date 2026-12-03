@@ -226,7 +226,7 @@ mod tests {
 		let client = register_with(native_public_draft(), RegistrationOrigin::Open);
 		ClientInformation::new(
 			&client,
-			format!("https://idp.trucker.co/register/{}", client.id()),
+			format!("https://idp.yimall.co/register/{}", client.id()),
 			token.map(|t| RegistrationAccessToken::new(t.to_owned())),
 			secret.map(|s| ClientSecret::new(s.to_owned())),
 		)
@@ -242,7 +242,7 @@ mod tests {
 		assert_eq!(json["client_id_issued_at"], 1000);
 		assert_eq!(
 			json["registration_client_uri"],
-			format!("https://idp.trucker.co/register/{}", info.client_id())
+			format!("https://idp.yimall.co/register/{}", info.client_id())
 		);
 	}
 

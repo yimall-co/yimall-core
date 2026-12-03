@@ -111,7 +111,7 @@ mod tests {
 			"profile",
 			"email",
 			"orders:read",
-			"https://api.trucker.co/read",
+			"https://api.yimall.co/read",
 			"a.b-c_d",
 		] {
 			assert_eq!(Scope::parse(ok).unwrap().as_str(), ok);

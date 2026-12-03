@@ -24,7 +24,7 @@
 Característica: Cierre de sesión
 
 	Antecedentes:
-		Dado la sesión válida "s-1" de "u-42" ("ana@trucker.co") en el navegador
+		Dado la sesión válida "s-1" de "u-42" ("ana@yimall.co") en el navegador
 
 	@FR-054
 	Escenario: authorization pide confirmar el cierre
@@ -33,9 +33,9 @@ Característica: Cierre de sesión
 
 	@FR-055 @BR-015
 	Escenario: Varias sesiones sin indicación: el usuario elige
-		Dado el navegador también tiene la sesión válida "s-2" de "u-7" ("luis@trucker.co")
+		Dado el navegador también tiene la sesión válida "s-2" de "u-7" ("luis@yimall.co")
 		Cuando "authorization" pide confirmar un cierre sin "sid", sin "id_token_hint" y sin "logout_hint"
-		Entonces la confirmación pide elegir entre "ana@trucker.co" y "luis@trucker.co"
+		Entonces la confirmación pide elegir entre "ana@yimall.co" y "luis@yimall.co"
 
 	@FR-056 @BR-015
 	Escenario: Se cierra solo la sesión indicada
