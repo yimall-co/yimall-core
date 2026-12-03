@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-005) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-073, FR-074, FR-075, FR-076, FR-077, FR-078, FR-079, FR-080, BR-004, BR-005, BR-008, BR-011, BR-025 |
+| Requisitos cubiertos | FR-073, FR-074, FR-075, FR-076, FR-077, FR-078, FR-079, FR-080, BR-004, BR-005, BR-008, BR-011, BR-025, BR-029 |
 | Depende de | US-009 |
 
 ## Historia
@@ -26,7 +26,7 @@ Característica: Contenido y firma de los tokens
 	Antecedentes:
 		Dado el issuer "https://idp.trucker.co"
 		Y el cliente "app-web" con "id_token_signed_response_alg" igual a "ES256"
-		Y un canje válido de "app-web" para el usuario "u-1" con los scopes "openid profile", "resource=https://api.trucker.co", "auth_time" igual a 1795000000, ACR "mfa" y "nonce=n-1"
+		Y un canje válido de "app-web" para el usuario "u-1" con los scopes "openid profile", "resource=https://api.trucker.co", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce=n-1"
 		Y el token se emite con "iat" igual a 1795000060
 
 	@FR-073 @BR-025
@@ -58,10 +58,10 @@ Característica: Contenido y firma de los tokens
 			| openid profile  | ["https://api.trucker.co", "https://idp.trucker.co"]    |
 			| profile         | ["https://api.trucker.co"]                              |
 
-	@FR-076 @BR-005 @BR-008
+	@FR-076 @BR-005 @BR-008 @BR-029
 	Escenario: Claims del ID token
 		Cuando el servidor emite el ID token
-		Entonces incluye "iss" igual a "https://idp.trucker.co", "sub" igual a "u-1", "aud" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, "auth_time" igual a 1795000000, "acr" igual a "mfa" y "nonce" igual a "n-1"
+		Entonces incluye "iss" igual a "https://idp.trucker.co", "sub" igual a "u-1", "aud" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, "auth_time" igual a 1795000000, "acr" igual a "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce" igual a "n-1"
 
 	@FR-076
 	Escenario: ID token sin nonce cuando la solicitud no lo traía
@@ -108,6 +108,7 @@ Característica: Contenido y firma de los tokens
 - BR-008: vida máxima de un token firmado: 15 minutos.
 - BR-011: `aud` con los resource-servers resueltos y, con `openid`, el issuer.
 - BR-025: access tokens firmados con RS256.
+- BR-029: el `amr` del ID token lo da `authentication`: `["pwd"]` o `["pwd","otp","mfa"]`.
 
 ## Notas de UX/UI
 

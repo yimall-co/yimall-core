@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-001) |
+| Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-098, FR-099, FR-100, FR-101, FR-102, FR-103, FR-104, BR-015, BR-022 |
+| Requisitos cubiertos | FR-098, FR-099, FR-100, FR-101, FR-102, FR-103, FR-104, FR-126, BR-015, BR-022 |
 | Depende de | US-009, US-010 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-El endpoint de cierre de sesión sigue OpenID Connect RP-Initiated Logout 1.0. Si llega `id_token_hint`, debe ser un ID token del Identity Provider cuyo `aud` coincida con el `client_id` recibido (FR-099). Sin `id_token_hint`, el usuario debe confirmar el cierre (FR-100). El servidor pide a `authentication` que cierre la sesión (FR-101, BR-022) y revoca todos los tokens de esa sesión, incluidos los de `offline_access` (BR-015). Solo redirige a una `post_logout_redirect_uri` registrada del cliente identificado; si no, muestra una página de sesión cerrada. El contrato con `authentication` para confirmar y cerrar la sesión es la pregunta OQ-001, que bloquea FR-100 y FR-101. El aviso a los demás clientes queda fuera del MVP ([PROP-001](../proposals/PROP-001-front-and-back-channel-logout.md)).
+El endpoint de cierre de sesión sigue OpenID Connect RP-Initiated Logout 1.0. Si llega `id_token_hint`, debe ser un ID token del Identity Provider cuyo `aud` coincida con el `client_id` recibido (FR-099). Sin `id_token_hint`, el usuario debe confirmar el cierre (FR-100). El servidor pide a `authentication` que cierre la sesión indicada, pasándole el `sub` de `id_token_hint` y `logout_hint` si vienen (FR-101, BR-022; FR-054 a FR-056 de `authentication`), y revoca todos los tokens de esa sesión, incluidos los de `offline_access` (BR-015). Además, cuando `authentication` avisa el cierre de una sesión con su `sid` y causa (cierre de sesión, baja de cuenta, recuperación de contraseña o expiración), el servidor revoca todos los tokens emitidos en esa sesión (FR-126; FR-052, FR-053 y BR-026 de `authentication`). Solo redirige a una `post_logout_redirect_uri` registrada del cliente identificado; si no, muestra una página de sesión cerrada. El contrato con `authentication` para confirmar y cerrar la sesión está acordado ([SPEC de authentication](../../authentication/SPEC.md) v0.4.0, FR-054 a FR-057). Qué muestra el servidor si el usuario rechaza la confirmación (`cierre_rechazado`) es la pregunta OQ-015, que no bloquea ningún requisito de esta historia. El aviso a los demás clientes queda fuera del MVP ([PROP-001](../proposals/PROP-001-front-and-back-channel-logout.md)).
 
 ## Criterios de aceptación
 
@@ -51,20 +51,38 @@ Característica: Cierre de sesión iniciado por el cliente
 			| "id_token_hint=idt-1" y "client_id=app-otra"                     |
 
 	@FR-100
-	Escenario: Sin id_token_hint se pide confirmación (pendiente de OQ-001)
+	Escenario: Sin id_token_hint se pide confirmación
 		Cuando llega una solicitud de cierre de sesión con "client_id=app-web" y sin "id_token_hint"
 		Entonces se pide al usuario que confirme el cierre
 		Y la sesión "s-1" no se cierra hasta que lo confirme
 
 	@FR-101 @BR-022
-	Escenario: Se delega el cierre de la sesión (pendiente de OQ-001)
-		Cuando el cierre de sesión de "s-1" procede
-		Entonces se pide a "authentication" que cierre la sesión "s-1"
+	Esquema del escenario: Se delega el cierre de la sesión indicada
+		Cuando el cierre de sesión procede con <parámetros>
+		Entonces se pide a "authentication" que cierre la sesión indicada, pasándole <datos>
+
+		Ejemplos:
+			| parámetros                                             | datos                                                  |
+			| "id_token_hint=idt-1" y "logout_hint=ana@trucker.co"   | el "sub" "u-1" de "id_token_hint" y "logout_hint=ana@trucker.co" |
+			| "id_token_hint=idt-1"                                  | el "sub" "u-1" de "id_token_hint"                      |
+			| "client_id=app-web", confirmado por el usuario         | ningún "sub" ni "logout_hint"                          |
 
 	@FR-102 @BR-015
 	Escenario: Se revocan todos los tokens de la sesión
 		Cuando el cierre de sesión de "s-1" procede
 		Entonces "at-1", la familia "f-1" y la familia "f-2" quedan revocados
+
+	@FR-126 @BR-015
+	Esquema del escenario: Aviso de authentication de una sesión cerrada revoca sus tokens
+		Cuando "authentication" avisa que la sesión "s-1" se cerró con la causa "<causa>"
+		Entonces "at-1", la familia "f-1" (con "offline_access") y la familia "f-2" quedan revocados
+
+		Ejemplos:
+			| causa                      |
+			| cierre de sesión           |
+			| baja de cuenta             |
+			| recuperación de contraseña |
+			| expiración                 |
 
 	@FR-103
 	Esquema del escenario: Redirección a la post_logout_redirect_uri registrada
@@ -95,12 +113,12 @@ Característica: Cierre de sesión iniciado por el cliente
 
 ## Reglas de negocio aplicadas
 
-- BR-015: cerrar sesión revoca todos los tokens emitidos en esa sesión, incluidos los de `offline_access`.
+- BR-015: cerrar una sesión, por cualquiera de las causas que avisa `authentication` (cierre de sesión, baja de cuenta, recuperación de contraseña o expiración), revoca todos los tokens emitidos en esa sesión, incluidos los de `offline_access`.
 - BR-022: la sesión la cierra `authentication`; el servidor de autorización solo orquesta.
 
 ## Notas de UX/UI
 
-Este contexto muestra la confirmación de cierre (FR-100), la página de sesión cerrada (FR-104) y la página de error (BR-020). Su forma concreta depende del contrato de OQ-001.
+Este contexto muestra la confirmación de cierre (FR-100), la página de sesión cerrada (FR-104) y la página de error (BR-020). La pantalla de confirmación la muestra `authentication` cuando el servidor se lo pide (FR-054 y FR-055 de `authentication`).
 
 ## Datos e interfaces
 
@@ -109,6 +127,7 @@ Este contexto muestra la confirmación de cierre (FR-100), la página de sesión
 | Endpoint de cierre de sesión (GET/POST) | `id_token_hint`, `client_id`, `post_logout_redirect_uri`, `state`, `logout_hint` | RP-Initiated Logout 1.0, sección 2 |
 | `id_token_hint` | ID token del Identity Provider; `aud` = `client_id` recibido | FR-099 |
 | `post_logout_redirect_uri` | coincidencia exacta con una registrada del cliente | FR-103, FR-104 |
+| Aviso de sesión cerrada de `authentication` | `sid` y causa (cierre de sesión, baja de cuenta, recuperación de contraseña, expiración) | FR-126; FR-052 y FR-053 de `authentication` |
 
 ## Fuera del alcance de esta historia
 
@@ -117,24 +136,24 @@ Este contexto muestra la confirmación de cierre (FR-100), la página de sesión
 
 ## Preguntas abiertas
 
-- OQ-001: contrato con `authentication` para confirmar y cerrar la sesión; bloquea FR-100 y FR-101.
+- OQ-015: qué muestra el servidor si el usuario rechaza la confirmación de cierre (`cierre_rechazado`). No bloquea ningún requisito de esta historia; el comportamiento queda sin definir hasta resolverla.
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — el usuario corta el acceso al cerrar sesión.
-- [ ] **Estimable** — falta el contrato con `authentication` (OQ-001).
+- [x] **Estimable** — el contrato con `authentication` está acordado.
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — FR-100 y FR-101 no se pueden verificar sin OQ-001.
+- [x] **Comprobable** — cada criterio tiene valores concretos.
 
 ## Definición de listo
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [ ] Ninguna pregunta abierta bloquea esta historia.
+- [x] Ninguna pregunta abierta bloquea esta historia (OQ-015 no bloquea ningún requisito trazado).
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (aprobada el 2026-11-24; re-aprobada el 2026-11-26 tras v0.5.0).
 
 ## Definición de terminado
 

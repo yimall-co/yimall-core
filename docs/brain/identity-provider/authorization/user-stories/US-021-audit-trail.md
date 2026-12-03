@@ -47,6 +47,8 @@ Característica: Auditoría
 			| suspensión del cliente    |
 			| baja de la cuenta         |
 			| cierre de sesión          |
+			| recuperación de contraseña |
+			| expiración de la sesión   |
 			| reuso de código           |
 			| reuso de refresh token    |
 
@@ -120,7 +122,7 @@ N/A — no hay pantalla; la consulta de la auditoría está fuera del MVP de est
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (aprobada el 2026-11-24; re-aprobada el 2026-11-26 tras v0.5.0).
 
 ## Definición de terminado
 

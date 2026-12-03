@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-001) |
+| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-014 para el consentimiento y de re-aprobación tras v0.5.0) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-119, BR-009, BR-016, BR-022, BR-026 |
+| Requisitos cubiertos | FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-119, FR-125, BR-009, BR-016, BR-022, BR-026 |
 | Depende de | US-001, US-002, US-003, US-004, US-005 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-El servidor de autorización solo orquesta (BR-022): guarda la solicitud pendiente, delega la autenticación en `authentication` y el consentimiento en `consent-and-grants`, y luego concede los scopes. Respeta `prompt`, `max_age`, `acr_values` (ya filtrados en US-005), `login_hint` e `id_token_hint`. La solicitud pendiente vive 10 minutos (BR-026). El contrato con `authentication` y `consent-and-grants` (cómo se entrega la solicitud, cómo vuelve el resultado y cómo se tratan `prompt`, `max_age`, `login_hint` y `select_account`) es la pregunta abierta OQ-001, que bloquea FR-032 a FR-042; por eso la historia sigue en borrador. FR-119 no está bloqueado, pero solo se puede probar de extremo a extremo con ese contrato.
+El servidor de autorización solo orquesta (BR-022): guarda la solicitud pendiente, delega la autenticación en `authentication` y el consentimiento en `consent-and-grants`, y luego concede los scopes. Respeta `prompt`, `max_age`, `acr_values` (ya filtrados en US-005), `login_hint` e `id_token_hint`. La solicitud pendiente vive 10 minutos (BR-026). El contrato con `authentication` está acordado ([SPEC de authentication](../../authentication/SPEC.md) v0.4.0, BR-019): el servidor de autorización redirige el navegador con el identificador opaco de la solicitud pendiente, `authentication` lee de ella `prompt`, `max_age`, `acr_values`, `login_hint` y el `sub` de `id_token_hint`, y devuelve `sub`, `auth_time`, `acr`, `amr` y `sid`, o `cancelado`, `login_required`, `account_selection_required` o `interaction_required`. El contrato con `consent-and-grants` es la pregunta abierta OQ-014, que bloquea FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040; por eso la historia sigue en borrador. FR-119 solo se puede probar de extremo a extremo desde `consent-and-grants` con ese contrato.
 
 ## Criterios de aceptación
 
@@ -28,10 +28,10 @@ Característica: Inicio de sesión y consentimiento
 		Y "app-web" tiene los scopes registrados "openid profile email"
 
 	@FR-032 @BR-022
-	Escenario: Una solicitud válida queda pendiente y se delega la autenticación
+	Escenario: Una solicitud válida queda pendiente y se redirige a authentication
 		Cuando llega una solicitud válida con "prompt=login", "max_age=300", "acr_values=mfa gold", "login_hint=ana@trucker.co" y un "id_token_hint" con "sub" igual a "u-1"
-		Entonces se guarda una solicitud pendiente
-		Y se pide a "authentication" que autentique al usuario con "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@trucker.co" y "sub" esperado "u-1"
+		Entonces se guarda una solicitud pendiente "req-1" con "prompt=login", "max_age=300", "acr_values=mfa", "login_hint=ana@trucker.co" y "sub" de "id_token_hint" "u-1"
+		Y el navegador se redirige a "authentication" con el identificador opaco "req-1"
 
 	@FR-033
 	Escenario: Con sesión válida no se vuelve a pedir el inicio de sesión
@@ -114,6 +114,12 @@ Característica: Inicio de sesión y consentimiento
 		Cuando "authentication" devuelve el ACR "pwd"
 		Entonces el navegador se redirige con "error=access_denied"
 
+	@FR-125
+	Escenario: prompt=none con varias cuentas posibles
+		Dado una solicitud válida con "prompt=none" y ningún hint
+		Cuando "authentication" devuelve "account_selection_required"
+		Entonces el navegador se redirige con "error=account_selection_required"
+
 	@FR-042 @BR-009
 	Escenario: Se conceden solo los scopes recortados y consentidos
 		Dado una solicitud cuyo recorte dejó "openid profile email"
@@ -150,9 +156,9 @@ Las pantallas de inicio de sesión, de elección de cuenta y de consentimiento s
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
 | Solicitud pendiente | identificador aleatorio (NFR-007); vive 10 minutos | Sección 12 del SPEC |
-| Petición a `authentication` | `prompt`, `max_age`, `acr_values`, `login_hint`, `sub` de `id_token_hint` | Contrato en OQ-001 |
-| Resultado de `authentication` | `sub`, `auth_time`, ACR, sesión | Contrato en OQ-001 |
-| Petición y resultado de `consent-and-grants` | scopes y claims; indicación de `prompt=consent` / scopes y claims consentidos | Contrato en OQ-001 |
+| Redirección a `authentication` | identificador opaco de la solicitud pendiente; `authentication` lee `prompt`, `max_age`, `acr_values`, `login_hint`, `sub` de `id_token_hint` | BR-019 de `authentication` |
+| Resultado de `authentication` | `sub`, `auth_time`, `acr`, `amr`, `sid`; o `cancelado`, `login_required`, `account_selection_required`, `interaction_required` | FR-003 a FR-005 de `authentication` |
+| Petición y resultado de `consent-and-grants` | scopes y claims; indicación de `prompt=consent` / scopes y claims consentidos | Contrato en OQ-014 |
 
 ## Fuera del alcance de esta historia
 
@@ -161,16 +167,16 @@ Las pantallas de inicio de sesión, de elección de cuenta y de consentimiento s
 
 ## Preguntas abiertas
 
-- OQ-001: contrato con `authentication` y `consent-and-grants`; bloquea FR-032 a FR-042. También deja sin definir el comportamiento cuando `authentication` o `consent-and-grants` no responden (sección 13 del SPEC).
+- OQ-014: contrato con `consent-and-grants`; bloquea FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040. También deja sin definir el comportamiento cuando `consent-and-grants` no responde (sección 13 del SPEC). La parte de `authentication` de OQ-001 está respondida (2026-11-26).
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — el usuario autoriza con los pasos mínimos y controla lo que comparte.
-- [ ] **Estimable** — falta el contrato con `authentication` y `consent-and-grants` (OQ-001).
+- [ ] **Estimable** — falta el contrato con `consent-and-grants` (OQ-014).
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — FR-032 a FR-042 no se pueden verificar sin OQ-001.
+- [ ] **Comprobable** — FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040 no se pueden verificar sin OQ-014.
 
 ## Definición de listo
 
@@ -178,7 +184,7 @@ Las pantallas de inicio de sesión, de elección de cuenta y de consentimiento s
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [ ] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [ ] Aprobada por el usuario o responsable de producto (aprobada el 2026-11-24; pendiente de re-aprobación tras v0.5.0).
 
 ## Definición de terminado
 

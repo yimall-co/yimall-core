@@ -28,3 +28,6 @@ rustc-ice-*.txt
 #.idea/
 
 # END RUST PROGRAMMING LANGUAGE #
+
+# GRAPHIFF #
+graphify-out/

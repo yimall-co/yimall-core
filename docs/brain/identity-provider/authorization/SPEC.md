@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.4.1 |
+| Versión | 0.5.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-11-24 |
-| Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html) |
+| Última actualización | 2026-11-26 |
+| Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [SPEC de authentication](../authentication/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html) |
 
 **Convenciones del documento.**
 
@@ -143,8 +143,8 @@ Objetivos:
 - **Dependencias:**
 	- `client-registry`: consulta síncrona de cada cliente (metadatos, estado y nivel de confianza) y verificación del `client_secret` (FR-085, FR-086 y BR-019 de ese contexto). Este documento responde su OQ-029 (efecto de la suspensión: BR-012). `offline_access` ya figura en los scopes base de su BR-021 (BR-010 de este documento; `client-registry` v0.7.0).
 	- `key-management`: firma de access tokens, ID tokens y respuestas de userinfo, y descifrado de request objects (FR-021 a FR-025 de ese contexto). Este documento responde su OQ-001: la vida máxima de un token firmado es 15 minutos (BR-008).
-	- `authentication`: autentica al usuario, mantiene la sesión e informa `auth_time` y el ACR obtenido; cierra la sesión. El contrato es la pregunta OQ-001.
-	- `consent-and-grants`: decide si hace falta el consentimiento, lo muestra y devuelve los scopes y claims consentidos. El contrato es la pregunta OQ-001.
+	- `authentication`: autentica al usuario, mantiene la sesión y cierra la sesión. Contrato acordado ([SPEC de authentication](../authentication/SPEC.md) v0.4.0, BR-019, FR-001 a FR-005, FR-052, FR-054 a FR-057): el servidor de autorización redirige el navegador con el identificador opaco de la solicitud pendiente; `authentication` lee de ella `prompt`, `max_age`, `acr_values`, `login_hint` y el `sub` de `id_token_hint`, y devuelve `sub`, `auth_time`, `acr`, `amr` y `sid`, o `cancelado`, `login_required`, `account_selection_required` o `interaction_required`; confirma y cierra la sesión indicada (o devuelve `cierre_rechazado`) y avisa cada sesión cerrada con su `sid` y causa. El flujo de dispositivo sigue abierto (OQ-016).
+	- `consent-and-grants`: decide si hace falta el consentimiento, lo muestra y devuelve los scopes y claims consentidos. El contrato es la pregunta OQ-014.
 	- `identity-and-accounts`: datos del usuario para los claims, identificador `sub`, estado de la cuenta y autenticación del administrador. El contrato es la pregunta OQ-005.
 	- `resource-server`: verifica los access tokens con el JWKS y consulta la introspección.
 
@@ -169,7 +169,7 @@ Objetivos:
 
 ### UX/UI
 
-El servidor de autorización no tiene pantallas propias, salvo la página de error (BR-020) y la confirmación y el aviso de cierre de sesión (FR-100, FR-104). Las pantallas de inicio de sesión y de consentimiento son de `authentication` y `consent-and-grants`.
+El servidor de autorización no tiene pantallas propias, salvo la página de error (BR-020) y el aviso de sesión cerrada (FR-104); la confirmación del cierre de sesión (FR-100) la muestra `authentication` (FR-054 de ese contexto). Las pantallas de inicio de sesión y de consentimiento son de `authentication` y `consent-and-grants`.
 
 ## 10. Requisitos funcionales
 
@@ -230,24 +230,25 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-032 | Cuando una solicitud de autorización sea válida, el servidor de autorización deberá guardarla como solicitud pendiente y pedir a `authentication` que autentique al usuario, pasándole `prompt`, `max_age`, los `acr_values` resultantes de FR-031, `login_hint` y el `sub` de `id_token_hint`. **(bloqueado por OQ-001)** | BR-022. | prueba |
-| FR-033 | Mientras exista una sesión válida y la solicitud no incluya `prompt=login`, `prompt=select_account` ni un `max_age` superado, el servidor de autorización deberá continuar sin pedir al usuario que vuelva a autenticarse. **(bloqueado por OQ-001)** | Inicio de sesión único. | prueba |
-| FR-034 | Cuando la solicitud incluya `prompt=login`, o un `max_age` menor que los segundos transcurridos desde `auth_time`, el servidor de autorización deberá pedir a `authentication` que vuelva a autenticar al usuario. **(bloqueado por OQ-001)** | OpenID Connect Core, sección 3.1.2.1. | prueba |
-| FR-035 | Cuando la solicitud incluya `prompt=select_account`, el servidor de autorización deberá pedir a `authentication` que el usuario elija la cuenta. **(bloqueado por OQ-001)** | OpenID Connect Core, sección 3.1.2.1. | prueba |
-| FR-036 | Cuando el usuario quede autenticado, el servidor de autorización deberá pedir a `consent-and-grants` el consentimiento de los scopes y claims de la solicitud, indicando si incluye `prompt=consent`. **(bloqueado por OQ-001)** | BR-022. | prueba |
-| FR-037 | Mientras la solicitud incluya `prompt=none`, si no hay sesión válida o `max_age` se superó, entonces el servidor de autorización deberá redirigir con el error `login_required`. **(bloqueado por OQ-001)** | OpenID Connect Core, sección 3.1.2.6. | prueba |
-| FR-038 | Mientras la solicitud incluya `prompt=none`, si `consent-and-grants` indica que hace falta el consentimiento, entonces el servidor de autorización deberá redirigir con el error `consent_required`. **(bloqueado por OQ-001)** | OpenID Connect Core, sección 3.1.2.6. | prueba |
-| FR-039 | Mientras la solicitud incluya `prompt=none`, si el usuario de la sesión es distinto del `sub` de `id_token_hint` o hace falta otra interacción (por ejemplo, subir a `mfa`), entonces el servidor de autorización deberá redirigir con el error `login_required` o `interaction_required`, respectivamente. **(bloqueado por OQ-001)** | OpenID Connect Core, secciones 3.1.2.1 y 3.1.2.6. | prueba |
-| FR-040 | Si el usuario cancela el inicio de sesión o rechaza el consentimiento, entonces el servidor de autorización deberá redirigir con el error `access_denied`. **(bloqueado por OQ-001)** | RFC 6749, sección 4.1.2.1. | prueba |
-| FR-041 | Si `claims` pide `acr` como esencial con valores admitidos y `authentication` devuelve un ACR que no está entre ellos, entonces el servidor de autorización deberá redirigir con el error `access_denied`. **(bloqueado por OQ-001)** | OpenID Connect Core, sección 5.5.1.1. | prueba |
-| FR-042 | Cuando el servidor de autorización reciba el consentimiento, deberá conceder solo los scopes que quedaron tras el recorte y que el usuario consintió. **(bloqueado por OQ-001)** | BR-009, BR-022. | prueba |
+| FR-032 | Cuando una solicitud de autorización sea válida, el servidor de autorización deberá guardarla como solicitud pendiente y redirigir el navegador a `authentication` con el identificador opaco de la solicitud pendiente; `authentication` lee de ella `prompt`, `max_age`, los `acr_values` resultantes de FR-031, `login_hint` y el `sub` de `id_token_hint`. | BR-022; BR-019 de `authentication`. | prueba |
+| FR-033 | Mientras exista una sesión válida y la solicitud no incluya `prompt=login`, `prompt=select_account` ni un `max_age` superado, el servidor de autorización deberá continuar sin pedir al usuario que vuelva a autenticarse. | Inicio de sesión único. | prueba |
+| FR-034 | Cuando la solicitud incluya `prompt=login`, o un `max_age` menor que los segundos transcurridos desde `auth_time`, el servidor de autorización deberá pedir a `authentication` que vuelva a autenticar al usuario. | OpenID Connect Core, sección 3.1.2.1. | prueba |
+| FR-035 | Cuando la solicitud incluya `prompt=select_account`, el servidor de autorización deberá pedir a `authentication` que el usuario elija la cuenta. | OpenID Connect Core, sección 3.1.2.1. | prueba |
+| FR-036 | Cuando el usuario quede autenticado, el servidor de autorización deberá pedir a `consent-and-grants` el consentimiento de los scopes y claims de la solicitud, indicando si incluye `prompt=consent`. **(bloqueado por OQ-014)** | BR-022. | prueba |
+| FR-037 | Mientras la solicitud incluya `prompt=none`, si no hay sesión válida o `max_age` se superó, entonces el servidor de autorización deberá redirigir con el error `login_required`. | OpenID Connect Core, sección 3.1.2.6. | prueba |
+| FR-038 | Mientras la solicitud incluya `prompt=none`, si `consent-and-grants` indica que hace falta el consentimiento, entonces el servidor de autorización deberá redirigir con el error `consent_required`. **(bloqueado por OQ-014)** | OpenID Connect Core, sección 3.1.2.6. | prueba |
+| FR-039 | Mientras la solicitud incluya `prompt=none`, si el usuario de la sesión es distinto del `sub` de `id_token_hint` o hace falta otra interacción (por ejemplo, subir a `mfa`), entonces el servidor de autorización deberá redirigir con el error `login_required` o `interaction_required`, respectivamente. | OpenID Connect Core, secciones 3.1.2.1 y 3.1.2.6. | prueba |
+| FR-040 | Si el usuario cancela el inicio de sesión o rechaza el consentimiento, entonces el servidor de autorización deberá redirigir con el error `access_denied`. **(bloqueado por OQ-014 en la parte de consentimiento)** | RFC 6749, sección 4.1.2.1. | prueba |
+| FR-041 | Si `claims` pide `acr` como esencial con valores admitidos y `authentication` devuelve un ACR que no está entre ellos, entonces el servidor de autorización deberá redirigir con el error `access_denied`. | OpenID Connect Core, sección 5.5.1.1. | prueba |
+| FR-042 | Cuando el servidor de autorización reciba el consentimiento, deberá conceder solo los scopes que quedaron tras el recorte y que el usuario consintió. **(bloqueado por OQ-014)** | BR-009, BR-022. | prueba |
+| FR-125 | Mientras la solicitud incluya `prompt=none`, si `authentication` devuelve `account_selection_required`, entonces el servidor de autorización deberá redirigir con el error `account_selection_required`. | OpenID Connect Core, sección 3.1.2.6; FR-020 de `authentication`. | prueba |
 
 ### 10.6 Emisión del código de autorización
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
 | FR-043 | Cuando el usuario quede autenticado y consienta, el servidor de autorización deberá emitir un código de autorización y redirigir a la `redirect_uri` con `code` y, si la solicitud lo traía, `state`. | RFC 6749, sección 4.1.2. | prueba |
-| FR-044 | Cuando el servidor de autorización emita un código, deberá asociarle el cliente, la `redirect_uri`, el `code_challenge`, los scopes concedidos, los resource-servers, `nonce`, los claims pedidos, el `sub`, `auth_time`, el ACR obtenido y la sesión. | Datos necesarios para el canje y los tokens (sección 12). | inspección |
+| FR-044 | Cuando el servidor de autorización emita un código, deberá asociarle el cliente, la `redirect_uri`, el `code_challenge`, los scopes concedidos, los resource-servers, `nonce`, los claims pedidos, el `sub`, `auth_time`, el ACR obtenido, el `amr` y la sesión (`sid`). | Datos necesarios para el canje y los tokens (sección 12). | inspección |
 | FR-045 | Cuando un código cumpla 60 segundos desde su emisión, el servidor de autorización deberá tratarlo como expirado. | BR-003. | prueba |
 
 ### 10.7 Endpoint de token: autenticación del cliente
@@ -287,7 +288,7 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 | FR-066 | Cuando una solicitud de refresh incluya `scope`, el servidor de autorización deberá conceder solo esos scopes, y si alguno no estaba concedido en la familia, deberá responder con código 400 y el error `invalid_scope`. | RFC 6749, sección 6. | prueba |
 | FR-067 | Cuando una solicitud de refresh no incluya `scope`, el servidor de autorización deberá conceder los scopes de la familia. | RFC 6749, sección 6. | prueba |
 | FR-068 | Cuando el servidor de autorización emita un refresh token nuevo, deberá mantener la fecha de expiración de la familia, sin extenderla. | La vida máxima se cuenta desde la creación de la familia (BR-006). | prueba |
-| FR-069 | Cuando un refresh sea válido y los scopes incluyan `openid`, el servidor de autorización deberá incluir un ID token nuevo con el mismo `sub`, el mismo `auth_time` y el mismo `acr` que el original, y sin `nonce`. | OpenID Connect Core, sección 12.2 (respuesta a OQ-007). | prueba |
+| FR-069 | Cuando un refresh sea válido y los scopes incluyan `openid`, el servidor de autorización deberá incluir un ID token nuevo con el mismo `sub`, el mismo `auth_time`, el mismo `acr` y el mismo `amr` que el original, y sin `nonce`. | OpenID Connect Core, sección 12.2 (respuesta a OQ-007); BR-029. | prueba |
 
 ### 10.10 `client_credentials`
 
@@ -304,7 +305,7 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 | FR-073 | Cuando el servidor de autorización emita un access token, deberá pedir a `key-management` que lo firme como JWT con RS256 y la cabecera `typ` igual a `at+jwt`. | RFC 9068, sección 2.1; BR-025 (respuesta a OQ-003). | prueba |
 | FR-074 | Cuando el servidor de autorización emita un access token, deberá incluir los claims `iss`, `sub`, `aud`, `client_id`, `iat`, `exp` (15 minutos después de `iat`), `jti` y `scope` y, si hay usuario, `auth_time` y `acr`. | RFC 9068, sección 2.2; BR-004. | prueba |
 | FR-075 | Cuando el servidor de autorización emita un access token, deberá poner en `aud` los resource-servers resueltos y, si se concedió `openid`, también el issuer. | BR-011. | prueba |
-| FR-076 | Cuando el servidor de autorización emita un ID token, deberá incluir `iss`, `sub`, `aud` (el `client_id`), `iat`, `exp` (15 minutos después de `iat`), `auth_time`, `acr` y, si la solicitud lo traía, `nonce`. | OpenID Connect Core, sección 2; BR-005. | prueba |
+| FR-076 | Cuando el servidor de autorización emita un ID token, deberá incluir `iss`, `sub`, `aud` (el `client_id`), `iat`, `exp` (15 minutos después de `iat`), `auth_time`, `acr`, `amr` y, si la solicitud lo traía, `nonce`. | OpenID Connect Core, sección 2; BR-005, BR-029. | prueba |
 | FR-077 | Cuando el servidor de autorización emita un ID token, deberá pedir a `key-management` que lo firme con el `id_token_signed_response_alg` del cliente. | FR-021 de `key-management`. | prueba |
 | FR-078 | Donde el cliente registró `id_token_encrypted_response_alg`, el servidor de autorización deberá cifrar el ID token firmado con la clave de cifrado del cliente y los `alg` y `enc` registrados. | OpenID Connect Core, sección 10.2; el cifrado con claves del cliente es de este contexto (no objetivo de `key-management`). | prueba |
 | FR-079 | Cuando el parámetro `claims` pida claims para el ID token, el servidor de autorización deberá incluir los que el usuario consintió y su cuenta tiene. **(bloqueado por OQ-005)** | OpenID Connect Core, sección 5.5. | prueba |
@@ -348,11 +349,12 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 | --- | --- | --- | --- |
 | FR-098 | Cuando el endpoint de cierre de sesión reciba una solicitud por GET o POST, el servidor de autorización deberá aceptar `id_token_hint`, `client_id`, `post_logout_redirect_uri`, `state` y `logout_hint`. | OpenID Connect RP-Initiated Logout 1.0, sección 2. | prueba |
 | FR-099 | Si `id_token_hint` no es un ID token firmado por el Identity Provider, o su `aud` no coincide con el `client_id` recibido, entonces el servidor de autorización deberá mostrar la página de error sin cerrar la sesión. | RP-Initiated Logout 1.0, sección 2. | prueba |
-| FR-100 | Si la solicitud de cierre de sesión no incluye `id_token_hint`, entonces el servidor de autorización deberá pedir al usuario que confirme el cierre antes de hacerlo. **(bloqueado por OQ-001)** | Evita cierres de sesión forzados por terceros (RP-Initiated Logout 1.0, sección 2). | prueba |
-| FR-101 | Cuando el cierre de sesión proceda, el servidor de autorización deberá pedir a `authentication` que cierre la sesión del usuario. **(bloqueado por OQ-001)** | BR-022. | prueba |
+| FR-100 | Si la solicitud de cierre de sesión no incluye `id_token_hint`, entonces el servidor de autorización deberá pedir a `authentication` que el usuario confirme el cierre antes de hacerlo (FR-054 de `authentication`). | Evita cierres de sesión forzados por terceros (RP-Initiated Logout 1.0, sección 2). | prueba |
+| FR-101 | Cuando el cierre de sesión proceda, el servidor de autorización deberá pedir a `authentication` que cierre la sesión indicada, pasándole el `sub` de `id_token_hint` y `logout_hint` si vienen. | BR-022; FR-054 a FR-056 de `authentication`. | prueba |
 | FR-102 | Cuando el cierre de sesión proceda, el servidor de autorización deberá revocar todas las familias de refresh tokens (incluidas las de `offline_access`) y todos los access tokens emitidos en esa sesión. | BR-015. | prueba |
 | FR-103 | Cuando el cierre de sesión proceda y `post_logout_redirect_uri` coincida exactamente con una registrada del cliente identificado por `id_token_hint` o `client_id`, el servidor de autorización deberá redirigir a ella con `state` si venía. | RP-Initiated Logout 1.0, sección 3. | prueba |
 | FR-104 | Si `post_logout_redirect_uri` no está registrada para el cliente, o no se puede identificar al cliente, entonces el servidor de autorización no deberá redirigir y deberá mostrar una página de sesión cerrada. | RP-Initiated Logout 1.0, sección 3. | prueba |
+| FR-126 | Cuando `authentication` avise el cierre de una sesión con su `sid` y causa (cierre de sesión, baja de cuenta, recuperación de contraseña o expiración), el servidor de autorización deberá revocar todas las familias de refresh tokens (incluidas las de `offline_access`) y todos los access tokens emitidos en esa sesión. | BR-015; FR-052, FR-053 y BR-026 de `authentication`. | prueba |
 
 ### 10.16 Estado del cliente y de la cuenta
 
@@ -389,7 +391,7 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
 | FR-115 | Cuando el servidor de autorización emita un access token, un ID token o un refresh token, deberá guardar un evento de auditoría con el tipo de token, `client_id`, `sub`, `jti` o identificador de familia, scopes, `aud` e instante, sin el valor del token. | Ronda 7, 2026-11-24. | prueba |
-| FR-116 | Cuando el servidor de autorización revoque tokens, deberá guardar un evento de auditoría con los tokens o familias afectados, el instante y la causa: cliente (RFC 7009), administrador, suspensión del cliente, baja de la cuenta, cierre de sesión, reuso de código o reuso de refresh token. | Ronda 7, 2026-11-24. | prueba |
+| FR-116 | Cuando el servidor de autorización revoque tokens, deberá guardar un evento de auditoría con los tokens o familias afectados, el instante y la causa: cliente (RFC 7009), administrador, suspensión del cliente, baja de la cuenta, cierre de sesión, recuperación de contraseña, expiración de la sesión, reuso de código o reuso de refresh token. | Ronda 7, 2026-11-24; FR-126. | prueba |
 | FR-117 | Cuando el servidor de autorización rechace una solicitud por reuso de código, reuso de refresh token, fallo de PKCE, fallo de autenticación del cliente o límite de intentos, deberá guardar un evento de auditoría con el motivo, el `client_id` recibido, la dirección IP y el instante. | Ronda 7, 2026-11-24. | prueba |
 | FR-118 | Cuando el administrador consulte los tokens activos o revoque tokens, el servidor de autorización deberá guardar un evento de auditoría con el administrador, la operación, el filtro (`client_id` o `sub`) y el instante. | Ronda 7, 2026-11-24. | prueba |
 
@@ -424,7 +426,7 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 | BR-012 | Suspender un cliente bloquea la emisión de tokens y revoca para siempre los ya emitidos; al reactivarlo empieza de cero. Responde la OQ-029 de `client-registry`. | FR-005, FR-052, FR-097, FR-106 | Usuario, 2026-11-24 |
 | BR-013 | Un cliente revocado en `client-registry` pierde el acceso desde ese momento (BR-019 de ese contexto). | FR-005, FR-052, FR-097, FR-105 | `client-registry`, 2026-11-23 |
 | BR-014 | Si `identity-and-accounts` desactiva o borra una cuenta, se revocan todos sus tokens y no se emiten tokens nuevos para ella. | FR-097, FR-107 | Usuario, 2026-11-24 |
-| BR-015 | Cerrar sesión revoca todos los tokens emitidos en esa sesión, incluidos los de `offline_access`. | FR-102 | Usuario, 2026-11-24 |
+| BR-015 | Cerrar una sesión, por cualquiera de las causas que avisa `authentication` (cierre de sesión, baja de cuenta, recuperación de contraseña o expiración), revoca todos los tokens emitidos en esa sesión, incluidos los de `offline_access`. | FR-102, FR-126 | Usuario, 2026-11-24; Usuario, 2026-11-26 (SPEC de authentication, BR-026) |
 | BR-016 | Los valores de ACR admitidos son `pwd` (contraseña) y `mfa` (doble factor). | FR-031, FR-041, FR-108 | Usuario, 2026-11-24 |
 | BR-017 | Solo los resource-servers del catálogo consultan la introspección, autenticados como clientes registrados. Un token cuyo `aud` no incluye al resource-server que consulta se informa como inactivo. | FR-094 a FR-097 | Usuario, 2026-11-24 |
 | BR-018 | Límite del endpoint de token: 10 respuestas `invalid_client` o `invalid_grant` en 5 minutos por par (`client_id`, IP) bloquean ese par 300 segundos con código 429 y `Retry-After: 300`. | FR-109 | Usuario, 2026-11-24 |
@@ -438,6 +440,7 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 | BR-026 | Una solicitud pendiente vive 10 minutos; si expira, el flujo debe empezar de nuevo. | FR-119 | Usuario, 2026-11-24 (OQ-009) |
 | BR-027 | Si una dependencia interna no responde, el servidor de autorización falla cerrado: nunca emite, revoca ni valida tokens sin ella. | FR-120, FR-121 | Usuario, 2026-11-24 (OQ-012) |
 | BR-028 | Límites: `request` de 64 KB como máximo; `state` y `nonce` de 512 caracteres como máximo; la consulta del administrador se pagina de 100 en 100. | FR-122 a FR-124 | Usuario, 2026-11-24 (OQ-008) |
+| BR-029 | Los valores de `amr` (RFC 8176) los da `authentication`: `["pwd"]` o `["pwd","otp","mfa"]` (BR-005 de `authentication`). | FR-044, FR-069, FR-076 | Usuario, 2026-11-26 (SPEC de authentication) |
 
 ### Flujos
 
@@ -458,8 +461,8 @@ sequenceDiagram
 	AZ->>CR: Consulta el cliente (FR-105)
 	CR-->>AZ: Metadatos, estado y nivel
 	AZ->>AZ: Valida redirect_uri, PKCE, scopes, resource (FR-002…FR-031)
-	AZ->>AU: Autenticar (prompt, max_age, acr_values) (FR-032)
-	AU-->>AZ: sub, auth_time, acr
+	AZ->>AU: Redirige con el identificador de la solicitud pendiente (FR-032)
+	AU-->>AZ: sub, auth_time, acr, amr, sid
 	AZ->>CG: Consentimiento de scopes y claims (FR-036)
 	CG-->>AZ: Scopes y claims consentidos
 	AZ->>U: Redirige a redirect_uri con code y state (FR-043)
@@ -499,6 +502,7 @@ stateDiagram-v2
 	Activa --> Revocada: Reuso de un token rotado (FR-064)
 	Activa --> Revocada: Revocación RFC 7009 (FR-089)
 	Activa --> Revocada: Cierre de sesión (FR-102)
+	Activa --> Revocada: Aviso de sesión cerrada por authentication (FR-126)
 	Activa --> Revocada: Suspensión del cliente o baja de la cuenta (FR-106, FR-107)
 	Activa --> Revocada: Administrador (FR-110, FR-111)
 	Activa --> Revocada: Reuso del código que la originó (FR-059)
@@ -525,7 +529,7 @@ stateDiagram-v2
 | Solicitud pendiente | identificador | texto aleatorio | sí | NFR-007 | Vive 10 minutos (BR-026) |
 | Solicitud pendiente | parámetros validados | estructura | sí | FR-007 a FR-031 | Incluye `state`, `nonce`, `code_challenge`, scopes recortados, resources, `claims`, `prompt`, `max_age`, `acr_values` |
 | Código de autorización | valor | texto aleatorio | sí | NFR-007 | Un solo uso |
-| Código de autorización | asociaciones | estructura | sí | FR-044 | Cliente, `redirect_uri`, `code_challenge`, scopes, resources, `nonce`, claims, `sub`, `auth_time`, `acr`, sesión |
+| Código de autorización | asociaciones | estructura | sí | FR-044 | Cliente, `redirect_uri`, `code_challenge`, scopes, resources, `nonce`, claims, `sub`, `auth_time`, `acr`, `amr`, sesión (`sid`) |
 | Código de autorización | emitido / canjeado | instante | sí / no | BR-003 | Expira a los 60 s |
 | Access token | `jti` | texto aleatorio | sí | NFR-007 | Se guarda para revocación e introspección |
 | Access token | `client_id`, `sub`, scopes, `aud`, `iat`, `exp` | varios | sí | FR-074, FR-075 | |
@@ -578,8 +582,11 @@ stateDiagram-v2
 | Fallo externo | `client-registry` no responde | Falla cerrado: 503 `temporarily_unavailable` o página de error | FR-120, FR-121 |
 | Fallo externo | `key-management` no responde o rechaza la firma (por ejemplo, sin clave maestra) | Falla cerrado: 503 `temporarily_unavailable` | FR-120 |
 | Fallo externo | `jwks_uri` del cliente inaccesible al verificar un `client_assertion` o un request object | Por definir | OQ-013 |
+| OQ-014 | ¿Cuál es el contrato con `consent-and-grants`? Cómo se entrega la solicitud pendiente a `consent-and-grants` y cómo se reciben los scopes y claims consentidos. | Usuario / `consent-and-grants` | FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040 | abierta |
+| OQ-015 | Si el usuario rechaza la confirmación de cierre de sesión (`authentication` devuelve `cierre_rechazado`, FR-057 de `authentication`), ¿qué muestra el servidor de autorización (redirigir a `post_logout_redirect_uri` sin cerrar, página de sesión no cerrada, otro)? | Usuario | Ninguno todavía (comportamiento nuevo) | abierta |
+| OQ-016 | ¿Cómo se especifica el flujo de dispositivo RFC 8628 en el servidor de autorización (`device_authorization_endpoint`, formato y vida del `user_code` y del `device_code`, intervalo de sondeo, grant `urn:ietf:params:oauth:grant-type:device_code`, paso por `consent-and-grants`)? `authentication` solo atiende la página de verificación (BR-018 y OQ-005 de `authentication`). | Usuario / `authentication` | FR-077 a FR-084 de `authentication` | abierta |
 | Fallo externo | `identity-and-accounts` no responde | Falla cerrado: 503 `temporarily_unavailable` o redirigir con `temporarily_unavailable` | FR-120, FR-121 |
-| Fallo externo | `authentication` o `consent-and-grants` no responden | Por definir con su contrato | OQ-001 |
+| Fallo externo | `authentication` o `consent-and-grants` no responden | `authentication`: muestra su página de error tras 2 segundos (FR-089 y FR-090 de `authentication`); el usuario no vuelve y la solicitud pendiente expira (FR-119). `consent-and-grants`: por definir con su contrato | FR-119; OQ-014 |
 
 ## 14. Requisitos no funcionales
 
@@ -607,7 +614,7 @@ stateDiagram-v2
 | API de administración | Revocar y consultar tokens | BR-019; FR-110 a FR-114 |
 | `client-registry` | Consulta síncrona del cliente y verificación del secreto | FR-085, FR-086 y FR-095 de `client-registry` |
 | `key-management` | Firma y descifrado; campos del documento de descubrimiento | FR-021 a FR-025 y FR-029 de `key-management` |
-| `authentication`, `consent-and-grants` | Inicio de sesión, consentimiento y cierre de sesión | OQ-001 |
+| `authentication`, `consent-and-grants` | Inicio de sesión, consentimiento y cierre de sesión | `authentication`: [SPEC de authentication](../authentication/SPEC.md) (BR-019, FR-001 a FR-005, FR-052 a FR-057); `consent-and-grants`: OQ-014 |
 | `identity-and-accounts` | Claims, `sub`, estado de la cuenta y autenticación del administrador | OQ-005 |
 | Suite de conformidad de la OpenID Foundation | Planes «Basic OP», «Config OP» y «Dynamic OP» | https://openid.net/certification/ |
 
@@ -621,7 +628,7 @@ stateDiagram-v2
 
 | ID | Pregunta | Responsable | Bloquea | Estado |
 | --- | --- | --- | --- | --- |
-| OQ-001 | ¿Cuál es el contrato con `authentication` y `consent-and-grants`? Cómo se entrega la solicitud pendiente, cómo se recibe el resultado (`sub`, `auth_time`, `acr`, sesión, scopes y claims consentidos), cómo se tratan `prompt`, `max_age`, `login_hint` y `select_account`, y cómo se confirma y cierra la sesión. | Usuario / `authentication` / `consent-and-grants` | FR-032 a FR-042, FR-100, FR-101 | abierta |
+| OQ-001 | ¿Cuál es el contrato con `authentication` y `consent-and-grants`? Cómo se entrega la solicitud pendiente, cómo se recibe el resultado (`sub`, `auth_time`, `acr`, sesión, scopes y claims consentidos), cómo se tratan `prompt`, `max_age`, `login_hint` y `select_account`, y cómo se confirma y cierra la sesión. | Usuario / `authentication` / `consent-and-grants` | FR-032 a FR-042, FR-100, FR-101 | respondida (2026-11-26) en la parte de `authentication`: contrato de [SPEC de authentication](../authentication/SPEC.md) v0.4.0 (BR-019, FR-001 a FR-005, FR-052, FR-054 a FR-057). Aplicado en FR-032, FR-101, FR-125, FR-126, BR-015 y BR-029. La parte de `consent-and-grants` pasa a OQ-014. |
 | OQ-002 | ¿Qué scopes puede pedir un cliente con `client_credentials`? ¿Se rechazan `openid`, `profile`, `email` y `offline_access`? | Usuario | FR-072 | abierta |
 | OQ-003 | ¿Con qué algoritmo se firman los access tokens (RS256, ES256 o EdDSA)? | Usuario | FR-073 | respondida (2026-11-24): RS256. Aplicado en FR-073 y BR-025. |
 | OQ-004 | ¿Cómo se entera el servidor de autorización de que un cliente se suspendió o de que una cuenta se desactivó o borró (aviso del otro contexto, o consulta en cada operación con el instante del cambio)? | Usuario / `client-registry` / `identity-and-accounts` | FR-106, FR-107 | abierta |
@@ -646,7 +653,7 @@ stateDiagram-v2
 | FR-017 a FR-023 | [US-003](user-stories/US-003-scopes-and-resource-indicators.md) | cubierto |
 | FR-024 a FR-029, FR-122 | [US-004](user-stories/US-004-request-objects.md) | cubierto |
 | FR-030, FR-031 | [US-005](user-stories/US-005-id-token-hint-and-acr-values.md) | cubierto |
-| FR-032 a FR-042, FR-119 | [US-006](user-stories/US-006-login-and-consent-orchestration.md) | cubierto (bloqueado por OQ-001) |
+| FR-032 a FR-042, FR-119, FR-125 | [US-006](user-stories/US-006-login-and-consent-orchestration.md) | cubierto (FR-036, FR-038, FR-040 parcial y FR-042 bloqueados por OQ-014) |
 | FR-043 a FR-045 | [US-007](user-stories/US-007-authorization-code-issuance.md) | cubierto |
 | FR-046 a FR-054 | [US-008](user-stories/US-008-token-endpoint-client-authentication.md) | cubierto |
 | FR-055 a FR-062 | [US-009](user-stories/US-009-authorization-code-exchange.md) | cubierto |
@@ -656,7 +663,7 @@ stateDiagram-v2
 | FR-081 a FR-087 | [US-013](user-stories/US-013-userinfo-endpoint.md) | cubierto (FR-085 bloqueado por OQ-005) |
 | FR-088 a FR-093 | [US-014](user-stories/US-014-token-revocation.md) | cubierto |
 | FR-094 a FR-097 | [US-015](user-stories/US-015-token-introspection.md) | cubierto |
-| FR-098 a FR-104 | [US-016](user-stories/US-016-rp-initiated-logout.md) | cubierto (FR-100 y FR-101 bloqueados por OQ-001) |
+| FR-098 a FR-104, FR-126 | [US-016](user-stories/US-016-rp-initiated-logout.md) | cubierto |
 | FR-105 a FR-107 | [US-017](user-stories/US-017-client-suspension-and-account-deactivation.md) | cubierto (FR-106 y FR-107 bloqueados por OQ-004) |
 | FR-108 | [US-018](user-stories/US-018-discovery-fields.md) | cubierto |
 | FR-109 | [US-019](user-stories/US-019-token-endpoint-rate-limit.md) | cubierto |
@@ -681,3 +688,5 @@ stateDiagram-v2
 | 0.3.0 | 2026-11-24 | Respuestas a OQ-003, OQ-006 a OQ-012. Modificados FR-005, FR-069, FR-073, FR-092 y FR-095; añadidos FR-119 a FR-124, BR-025 a BR-028 y OQ-013 | Usuario y Claude |
 | 0.4.0 | 2026-11-24 | División MVP / fuera de alcance aprobada. 23 historias y 2 propuestas; matriz de trazabilidad completa. Precisados FR-024 (frente a FR-121) y FR-097 (depende de OQ-004); corregidas la matriz CRUD y los casos límite de FR-109 y de la solicitud pendiente | Usuario y Claude |
 | 0.4.1 | 2026-11-24 | Aplicados los ajustes en otros contextos: `client-registry` v0.7.0 (`offline_access` como scope base; OQ-029 respondida) y `key-management` v0.6.0 (OQ-001 respondida: 15 minutos) | Usuario y Claude |
+| 0.5.0 | 2026-11-26 | Contrato con `authentication` acordado ([SPEC de authentication](../authentication/SPEC.md) v0.4.0): OQ-001 respondida en su parte de `authentication`; la parte de `consent-and-grants` pasa a la nueva OQ-014. Desbloqueados FR-032 a FR-035, FR-037, FR-039, FR-041, FR-100 y FR-101; FR-036, FR-038, FR-040 (consentimiento) y FR-042 pasan a bloqueados por OQ-014. Modificados FR-032 (redirección con el identificador de la solicitud pendiente), FR-044, FR-069 y FR-076 (`amr`), FR-101 (sesión indicada con `id_token_hint` y `logout_hint`), FR-116 (causas recuperación de contraseña y expiración de la sesión) y BR-015 (cualquier causa de cierre avisada por `authentication`). Añadidos FR-125 (`account_selection_required`), FR-126 (revocación al avisar `authentication` un cierre de sesión), BR-029 (`amr`), OQ-015 (rechazo de la confirmación de cierre) y OQ-016 (flujo de dispositivo). Actualizados las dependencias, el diagrama de secuencia, los datos del código, los casos límite, las interfaces y la trazabilidad | Usuario y Claude |
+| 0.5.1 | 2026-11-26 | Aclarado que la confirmación de cierre de sesión (FR-100) la muestra `authentication`; FR-126 añadido al ciclo de vida del token. US-007, US-010, US-016 y US-021 re-aprobadas | Usuario y Claude |

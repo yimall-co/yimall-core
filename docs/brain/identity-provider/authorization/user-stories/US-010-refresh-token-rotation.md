@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-063, FR-064, FR-065, FR-066, FR-067, FR-068, FR-069, BR-006 |
+| Requisitos cubiertos | FR-063, FR-064, FR-065, FR-066, FR-067, FR-068, FR-069, BR-006, BR-029 |
 | Depende de | US-008, US-009 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Cada uso de un refresh token vigente entrega uno nuevo de la misma familia e invalida el presentado (rotación, BR-006). Presentar un refresh token ya rotado se considera reuso: se revoca la familia entera y sus access tokens (FR-064). La familia vive como máximo 30 días desde su creación y rotar no extiende esa fecha (FR-065, FR-068). El refresh puede reducir los scopes, nunca ampliarlos (FR-066). Si se concedió `openid`, la respuesta incluye un ID token nuevo sin `nonce` (FR-069).
+Cada uso de un refresh token vigente entrega uno nuevo de la misma familia e invalida el presentado (rotación, BR-006). Presentar un refresh token ya rotado se considera reuso: se revoca la familia entera y sus access tokens (FR-064). La familia vive como máximo 30 días desde su creación y rotar no extiende esa fecha (FR-065, FR-068). El refresh puede reducir los scopes, nunca ampliarlos (FR-066). Si se concedió `openid`, la respuesta incluye un ID token nuevo con el mismo `sub`, `auth_time`, `acr` y `amr` que el original y sin `nonce` (FR-069, BR-029).
 
 ## Criterios de aceptación
 
@@ -82,17 +82,18 @@ Característica: Rotación de refresh tokens
 		Cuando "app-web" usa "rt-2" el 2026-11-29 y recibe "rt-3"
 		Entonces la familia "f-1" sigue expirando el 2026-12-01 a las 10:00
 
-	@FR-069
+	@FR-069 @BR-029
 	Escenario: ID token nuevo en el refresh con openid
-		Dado que el ID token original de "f-1" tenía "nonce" igual a "n-1"
+		Dado que el ID token original de "f-1" tenía "nonce" igual a "n-1" y "amr" igual a ["pwd","otp","mfa"]
 		Cuando "app-web" usa "rt-2"
-		Entonces la respuesta incluye un "id_token" con "sub" igual a "u-1", "auth_time" igual a 1793527200 y "acr" igual a "mfa"
+		Entonces la respuesta incluye un "id_token" con "sub" igual a "u-1", "auth_time" igual a 1793527200, "acr" igual a "mfa" y "amr" igual a ["pwd","otp","mfa"]
 		Y el ID token no incluye "nonce"
 ```
 
 ## Reglas de negocio aplicadas
 
 - BR-006: refresh token opaco guardado como hash, rotación en cada uso, revocación de la familia ante un reuso y vida máxima de 30 días sin extenderse.
+- BR-029: el `amr` lo da `authentication` y el refresh lo conserva en el ID token nuevo.
 
 ## Notas de UX/UI
 
@@ -132,7 +133,7 @@ N/A — es una API.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (aprobada el 2026-11-24; re-aprobada el 2026-11-26 tras v0.5.0).
 
 ## Definición de terminado
 

@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-043, FR-044, FR-045, BR-003 |
+| Requisitos cubiertos | FR-043, FR-044, FR-045, BR-003, BR-029 |
 | Depende de | US-006 (resultado del inicio de sesión y del consentimiento) |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Cuando el usuario queda autenticado y consiente (US-006), el servidor emite el código y redirige con `code` y `state` (FR-043). El código guarda todo lo necesario para el canje y para los tokens (FR-044; sección 12 del SPEC). Vive 60 segundos y es de un solo uso (BR-003). El canje y el reuso están en US-009.
+Cuando el usuario queda autenticado y consiente (US-006), el servidor emite el código y redirige con `code` y `state` (FR-043). El código guarda todo lo necesario para el canje y para los tokens, incluidos el `amr` que da `authentication` y la sesión (`sid`) (FR-044, BR-029; sección 12 del SPEC). Vive 60 segundos y es de un solo uso (BR-003). El canje y el reuso están en US-009.
 
 ## Criterios de aceptación
 
@@ -39,12 +39,12 @@ Característica: Emisión del código de autorización
 		Cuando el servidor de autorización emite el código
 		Entonces el navegador se redirige a "https://app.trucker.co/callback" solo con "code"
 
-	@FR-044
+	@FR-044 @BR-029
 	Escenario: El código queda asociado a los datos del canje
 		Dado que la solicitud traía "nonce=n-1", "resource=https://api.trucker.co" y "claims" con "email" para el ID token
-		Y "authentication" devolvió "auth_time" igual a 1795000000, ACR "mfa" y la sesión "s-1"
+		Y "authentication" devolvió "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y "sid" igual a "s-1"
 		Cuando el servidor de autorización emite el código
-		Entonces el código queda asociado a "app-web", "https://app.trucker.co/callback", el "code_challenge" de la solicitud, los scopes "openid profile", "https://api.trucker.co", "nonce=n-1", los claims pedidos, "sub" igual a "u-1", "auth_time" igual a 1795000000, ACR "mfa" y la sesión "s-1"
+		Entonces el código queda asociado a "app-web", "https://app.trucker.co/callback", el "code_challenge" de la solicitud, los scopes "openid profile", "https://api.trucker.co", "nonce=n-1", los claims pedidos, "sub" igual a "u-1", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y la sesión "s-1"
 
 	@FR-045 @BR-003
 	Esquema del escenario: El código expira a los 60 segundos
@@ -62,6 +62,7 @@ Característica: Emisión del código de autorización
 ## Reglas de negocio aplicadas
 
 - BR-003: un código es de un solo uso y vive 60 segundos.
+- BR-029: los valores de `amr` los da `authentication`: `["pwd"]` o `["pwd","otp","mfa"]`.
 
 ## Notas de UX/UI
 
@@ -73,7 +74,7 @@ N/A — es una redirección del navegador.
 |---|---|---|
 | Redirección | `redirect_uri` con `code` y, si venía, `state` en la query | RFC 6749, sección 4.1.2 |
 | Código | aleatorio, ≥ 128 bits de entropía | NFR-007, verificado en US-023 |
-| Asociaciones del código | cliente, `redirect_uri`, `code_challenge`, scopes, resource-servers, `nonce`, claims, `sub`, `auth_time`, ACR, sesión | FR-044 (verificación por inspección) |
+| Asociaciones del código | cliente, `redirect_uri`, `code_challenge`, scopes, resource-servers, `nonce`, claims, `sub`, `auth_time`, ACR, `amr`, sesión (`sid`) | FR-044 (verificación por inspección) |
 
 ## Fuera del alcance de esta historia
 
@@ -82,7 +83,7 @@ N/A — es una redirección del navegador.
 
 ## Preguntas abiertas
 
-- Ninguna bloquea esta historia. Las pruebas de extremo a extremo requieren el flujo de US-006, que depende de OQ-001.
+- Ninguna bloquea esta historia. Las pruebas de extremo a extremo requieren el flujo de US-006, cuyo consentimiento depende de OQ-014.
 
 ## Verificación INVEST
 
@@ -99,7 +100,7 @@ N/A — es una redirección del navegador.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (aprobada el 2026-11-24; re-aprobada el 2026-11-26 tras v0.5.0).
 
 ## Definición de terminado
 
