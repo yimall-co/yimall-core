@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-058, BR-014 |
+| Requisitos cubiertos | FR-058, FR-103, BR-014 |
 | Depende de | [US-006](US-006-session-lifecycle.md), [US-007](US-007-logout.md) |
 
 ## Historia
@@ -37,6 +37,7 @@ Característica: Baja de cuenta
 		Ejemplos:
 			| evento          |
 			| se desactivó    |
+			| quedó en borrado |
 			| se borró        |
 
 	@FR-058 @BR-014
@@ -46,11 +47,18 @@ Característica: Baja de cuenta
 		Cuando el usuario envía un código TOTP correcto
 		Entonces el usuario no queda autenticado
 		Y no se crea ninguna sesión para "u-42"
+
+	@FR-103 @BR-014
+	Escenario: Un aviso de baja repetido se confirma de nuevo
+		Dado "identity-and-accounts" avisó que "u-42" se desactivó y el aviso ya se procesó
+		Cuando "identity-and-accounts" repite el mismo aviso
+		Entonces el aviso se confirma
+		Y no se avisa otra vez a "authorization"
 ```
 
 ## Reglas de negocio aplicadas
 
-- BR-014: el aviso de baja (desactivación o borrado) cierra todas las sesiones de la cuenta.
+- BR-014: el aviso de baja (desactivación o borrado) cierra todas las sesiones de la cuenta; un aviso repetido se confirma de nuevo (FR-103).
 - BR-026: cada sesión cerrada se avisa a `authorization` para revocar sus tokens.
 
 ## Notas de UX/UI
@@ -61,7 +69,7 @@ N/A — se dispara por un aviso entre contextos, sin pantalla.
 
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
-| Aviso de baja de `identity-and-accounts` | `sub` y tipo (desactivación \| borrado) | Forma del contrato: OQ-001 (no bloquea comportamiento) |
+| Aviso de baja de `identity-and-accounts` | `sub` y tipo (desactivación \| inicio del borrado \| borrado) | FR-049 y FR-050 de `identity-and-accounts`; puede repetirse y se confirma de nuevo (FR-103) |
 | Aviso a `authorization` | `sid` y causa `baja de cuenta` | FR-052 |
 
 ## Fuera del alcance de esta historia
@@ -88,7 +96,7 @@ N/A — se dispara por un aviso entre contextos, sin pantalla.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

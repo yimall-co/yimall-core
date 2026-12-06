@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-108, BR-001, BR-002, BR-016, BR-024 |
+| Requisitos cubiertos | FR-108, BR-001, BR-002, BR-016, BR-024, BR-030 |
 | Depende de | Ninguna |
 
 ## Historia
@@ -53,6 +53,11 @@ Característica: Campos de descubrimiento
 		Cuando un cliente lee el documento de descubrimiento
 		Entonces "grant_types_supported" contiene "authorization_code", "refresh_token" y "client_credentials"
 		Y "token_endpoint_auth_methods_supported" contiene "none", "client_secret_basic", "client_secret_post" y "private_key_jwt"
+
+	@FR-108 @BR-030
+	Escenario: Valores de prompt publicados
+		Cuando un cliente lee el documento de descubrimiento
+		Entonces "prompt_values_supported" contiene "none", "login", "consent", "select_account" y "create"
 ```
 
 ## Reglas de negocio aplicadas
@@ -61,6 +66,7 @@ Característica: Campos de descubrimiento
 - BR-002: PKCE solo con `S256`.
 - BR-016: ACR `pwd` y `mfa`.
 - BR-024: request objects solo por valor.
+- BR-030: `create` es un valor admitido de `prompt`.
 
 ## Notas de UX/UI
 
@@ -96,7 +102,7 @@ N/A — es un documento JSON servido por `key-management`.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

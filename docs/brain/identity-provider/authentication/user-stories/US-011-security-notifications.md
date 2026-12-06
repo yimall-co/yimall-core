@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-073, FR-074, FR-075, FR-076, BR-016, BR-017, BR-029 |
+| Requisitos cubiertos | FR-073, FR-074, FR-075, FR-076, BR-016, BR-017, BR-029, BR-030 |
 | Depende de | [US-003](US-003-password-login.md), [US-005](US-005-factor-enrollment-during-login.md), [US-009](US-009-password-recovery.md) |
 
 ## Historia
@@ -69,6 +69,11 @@ Característica: Avisos de seguridad
 		Entonces el flujo continúa y el resultado se devuelve a "authorization"
 		Y no se reintenta el envío
 		Y se registra en la auditoría un evento de fallo de aviso de seguridad
+
+	@FR-075 @BR-016 @BR-030
+	Escenario: Aviso por un cambio desde las páginas de cuenta
+		Cuando "identity-and-accounts" pide cerrar las sesiones de "u-42" por un cambio de contraseña
+		Entonces se envía a "ana@yimall.co" un aviso de seguridad de cambio de contraseña
 ```
 
 ## Reglas de negocio aplicadas
@@ -76,6 +81,7 @@ Característica: Avisos de seguridad
 - BR-016: avisos de navegador nuevo, bloqueo, cambio de contraseña e inscripción de factor; navegador conocido durante 90 días desde la última autenticación con credenciales en él.
 - BR-029: el plazo de navegador conocido solo lo renueva la autenticación con credenciales, no el SSO.
 - BR-017: si falla un aviso de seguridad, el flujo continúa sin reintento y se audita.
+- BR-030: el cambio de contraseña desde las páginas de cuenta también se avisa.
 
 ## Notas de UX/UI
 
@@ -113,7 +119,7 @@ Correos informativos en español (BR-021). El contenido exacto de cada correo no
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26; re-aprobada el 2026-11-26 tras v0.4.0).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

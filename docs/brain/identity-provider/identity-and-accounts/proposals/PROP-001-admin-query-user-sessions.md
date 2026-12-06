@@ -4,11 +4,11 @@
 |---|---|
 | Estado | propuesta (sin planificar) |
 | Origen | SPEC de authentication v0.3.0, BR-022, 2026-11-26 |
-| SPEC | [SPEC.md](../SPEC.md) (todavía vacío) |
+| SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos relacionados | `authentication`: BR-022, FR-046 a FR-051 |
 | Historias relacionadas | [US-006 de `authentication`](../../authentication/user-stories/US-006-session-lifecycle.md) |
 
-> Propuesta sin planificar: se registró al cerrar el SPEC de `authentication` y debe revisarse en profundidad cuando se escriba el SPEC de `identity-and-accounts`.
+> Propuesta sin planificar: se registró al cerrar el SPEC de `authentication`. Al escribir el SPEC de `identity-and-accounts`, el usuario la mantuvo fuera del MVP (2026-12-02).
 
 ## Resumen
 
@@ -29,7 +29,7 @@ En el SPEC de `authentication` (BR-022) el usuario decidió que el administrador
 ## Dependencias con el MVP
 
 - `authentication` es dueño de las sesiones (matriz CRUD de su SPEC): haría falta una interfaz de `authentication` para listar las sesiones válidas de una cuenta.
-- Autenticación del administrador en `identity-and-accounts`.
+- Comprobación del administrador: FR-062 y [US-017](../user-stories/US-017-administrator-check.md).
 
 ## Impacto y riesgos
 
@@ -52,3 +52,4 @@ En el SPEC de `authentication` (BR-022) el usuario decidió que el administrador
 | Fecha | Decisión | Por |
 |---|---|---|
 | 2026-11-26 | Propuesta sin planificar (BR-022 del SPEC de `authentication` v0.3.0) | Usuario |
+| 2026-12-02 | Se mantiene fuera del MVP de `identity-and-accounts` | Usuario |

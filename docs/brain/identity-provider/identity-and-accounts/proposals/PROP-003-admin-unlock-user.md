@@ -4,11 +4,11 @@
 |---|---|
 | Estado | propuesta (sin planificar) |
 | Origen | SPEC de authentication v0.3.0, BR-022, 2026-11-26 |
-| SPEC | [SPEC.md](../SPEC.md) (todavía vacío) |
+| SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos relacionados | `authentication`: BR-011, BR-022, FR-070, FR-071 |
 | Historias relacionadas | [US-010 de `authentication`](../../authentication/user-stories/US-010-failed-attempts-lockout.md) |
 
-> Propuesta sin planificar: se registró al cerrar el SPEC de `authentication` y debe revisarse en profundidad cuando se escriba el SPEC de `identity-and-accounts`.
+> Propuesta sin planificar: se registró al cerrar el SPEC de `authentication`. Al escribir el SPEC de `identity-and-accounts`, el usuario la mantuvo fuera del MVP (2026-12-02).
 
 ## Resumen
 
@@ -53,3 +53,4 @@ En el SPEC de `authentication` (BR-022) el usuario decidió que el administrador
 | Fecha | Decisión | Por |
 |---|---|---|
 | 2026-11-26 | Propuesta sin planificar (BR-022 del SPEC de `authentication` v0.3.0) | Usuario |
+| 2026-12-02 | Se mantiene fuera del MVP de `identity-and-accounts` | Usuario |

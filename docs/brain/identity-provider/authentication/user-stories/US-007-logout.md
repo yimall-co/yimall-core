@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-052, FR-054, FR-055, FR-056, FR-057, BR-015, BR-020, BR-026 |
+| Requisitos cubiertos | FR-052, FR-054, FR-055, FR-056, FR-057, BR-015, BR-020, BR-026, BR-030 |
 | Depende de | [US-006](US-006-session-lifecycle.md) |
 
 ## Historia
@@ -61,6 +61,11 @@ Característica: Cierre de sesión
 	Escenario: Se avisa a authorization de la sesión cerrada
 		Cuando el usuario confirma el cierre de "s-1"
 		Entonces se avisa a "authorization" el "sid" "s-1" con la causa "cierre de sesión"
+
+	@FR-052 @BR-030
+	Escenario: Aviso con la causa cambio de contraseña
+		Dado la sesión "s-1" se cierra por un cambio de contraseña
+		Entonces se avisa a "authorization" el "sid" "s-1" con la causa "cambio de contraseña"
 ```
 
 ## Reglas de negocio aplicadas
@@ -68,6 +73,7 @@ Característica: Cierre de sesión
 - BR-015: el cierre de sesión cierra solo la sesión indicada; sin indicación, el usuario elige.
 - BR-020: una sesión cerrada se borra.
 - BR-026: toda sesión que termina se avisa a `authorization`, que revoca sus tokens.
+- BR-030: el cambio de contraseña es otra causa de cierre.
 
 ## Notas de UX/UI
 
@@ -79,7 +85,7 @@ Pantalla «Confirmación de cierre de sesión» (sección 9 del SPEC): «¿Cerra
 |---|---|---|
 | Petición de `authorization` | `sid`, `sub` de `id_token_hint` o `logout_hint` (opcionales) | FR-100 y FR-101 de `authorization` |
 | Resultado a `authorization` | sesión cerrada \| `cierre_rechazado` | — |
-| Aviso de sesión cerrada | `sid` y causa (`cierre de sesión`, `baja de cuenta`, `recuperación de contraseña`) | BR-015 de `authorization` |
+| Aviso de sesión cerrada | `sid` y causa (`cierre de sesión`, `baja de cuenta`, `recuperación de contraseña`, `cambio de contraseña`) | BR-015 de `authorization` |
 
 ## Fuera del alcance de esta historia
 
@@ -106,7 +112,7 @@ Pantalla «Confirmación de cierre de sesión» (sección 9 del SPEC): «¿Cerra
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

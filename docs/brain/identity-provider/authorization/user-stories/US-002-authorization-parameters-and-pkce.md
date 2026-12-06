@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, FR-016, FR-123, BR-001, BR-002, BR-028 |
+| Requisitos cubiertos | FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, FR-016, FR-123, BR-001, BR-002, BR-028, BR-030 |
 | Depende de | US-001 |
 
 ## Historia
@@ -122,6 +122,8 @@ Característica: Validación de parámetros y PKCE
 			| prompt               | resultado                                            |
 			| forzar               | el navegador se redirige con "error=invalid_request" |
 			| none login           | el navegador se redirige con "error=invalid_request" |
+			| none create          | el navegador se redirige con "error=invalid_request" |
+			| create               | la solicitud pasa la validación de parámetros        |
 			| none consent         | el navegador se redirige con "error=invalid_request" |
 			| login consent        | la solicitud pasa la validación de parámetros        |
 			| select_account       | la solicitud pasa la validación de parámetros        |
@@ -156,6 +158,7 @@ Característica: Validación de parámetros y PKCE
 - BR-001: solo `response_type=code`, respondido en la query.
 - BR-002: PKCE obligatorio para todo cliente, solo con `S256`.
 - BR-028: `state` y `nonce` de 512 caracteres como máximo.
+- BR-030: `prompt=create` abre el autorregistro.
 
 ## Notas de UX/UI
 
@@ -170,7 +173,7 @@ N/A — los errores se entregan al cliente por redirección; no hay pantalla.
 | `code_challenge` | obligatorio; 43 caracteres base64url sin relleno | FR-011, FR-013 |
 | `code_challenge_method` | obligatorio; solo `S256` | FR-012 |
 | `max_age` | opcional; entero ≥ 0 | FR-014 |
-| `prompt` | opcional; `none`, `login`, `consent`, `select_account`; `none` va solo | FR-015 |
+| `prompt` | opcional; `none`, `login`, `consent`, `select_account`, `create`; `none` va solo | FR-015 |
 | `claims` | opcional; objeto JSON (OpenID Connect Core, sección 5.5) | FR-016 |
 | `state`, `nonce` | opcionales; ≤ 512 caracteres | FR-123 |
 | Respuesta de error | redirección a la `redirect_uri` con `error`, `error_description` y `state` | Convenciones del SPEC |
@@ -201,7 +204,7 @@ N/A — los errores se entregan al cliente por redirección; no hay pantalla.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-074, FR-083, FR-084, BR-007, BR-022 |
+| Requisitos cubiertos | FR-070, FR-074, FR-083, FR-084, BR-007, BR-022, FR-096 |
 | Depende de | US-001 |
 
 ## Historia
@@ -63,6 +63,14 @@ Característica: Rotación del client_secret por el administrador
 		Cuando el registro procesa la solicitud
 		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y "sec-viejo" sigue siendo el client_secret vigente
+
+	@FR-096 @BR-022
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando pide rotar el "client_secret" de "app-web"
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y el secreto vigente no cambia
 ```
 
 > **Nota (OQ-027):** qué ocurre al rotar el `client_secret` de un cliente suspendido o revocado es la pregunta OQ-027. No bloquea la historia; ningún escenario cubre ese caso.
@@ -70,6 +78,7 @@ Característica: Rotación del client_secret por el administrador
 ## Reglas de negocio aplicadas
 
 - BR-007: el `client_secret` no expira; lo rotan el cliente o el administrador, y el anterior deja de valer de inmediato.
+- BR-022 y FR-096: un administrador autenticado sin `mfa` recibe 401 `insufficient_user_authentication` (RFC 9470).
 
 ## Notas de UX/UI
 
@@ -108,7 +117,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

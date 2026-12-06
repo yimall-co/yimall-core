@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-004) |
+| Estado | `draft` (aprobada el 2026-11-24 y de nuevo el 2026-12-06; bloqueada por OQ-004 para los clientes suspendidos) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-105, FR-106, FR-107, BR-012, BR-013, BR-014 |
+| Requisitos cubiertos | FR-105, FR-106, FR-107, BR-012, BR-013, BR-014, FR-128, FR-129 |
 | Depende de | US-008, US-009 |
 
 ## Historia
@@ -55,7 +55,7 @@ Característica: Suspensión del cliente y baja de la cuenta
 		Entonces "at-1" y "f-1" siguen revocados
 
 	@FR-107 @BR-014
-	Esquema del escenario: La baja de la cuenta revoca sus tokens (pendiente de OQ-004)
+	Esquema del escenario: La baja de la cuenta revoca sus tokens
 		Dado que "u-1" tiene tokens emitidos para "app-web" y "app-otra"
 		Cuando la cuenta "u-1" queda "<estado>"
 		Entonces todos los tokens de "u-1" quedan revocados
@@ -63,13 +63,27 @@ Característica: Suspensión del cliente y baja de la cuenta
 		Ejemplos:
 			| estado      |
 			| desactivada |
+			| en borrado  |
 			| borrada     |
 
+	@FR-128 @FR-129 @BR-014
+	Escenario: No se emiten tokens nuevos para una cuenta dada de baja
+		Dado que la cuenta "u-1" está desactivada y el aviso todavía no llegó
+		Cuando se intenta refrescar un token de "u-1"
+		Entonces se consulta a "identity-and-accounts" el estado de "u-1"
+		Y la respuesta tiene el error "invalid_grant" y no se emite ningún token
+
+	@FR-129 @BR-014
+	Escenario: Cuenta dada de baja durante la autorización
+		Dado que la cuenta "u-1" queda en borrado después de autenticarse
+		Cuando el servidor va a emitir el código
+		Entonces el navegador se redirige con "error=access_denied"
+
 	@FR-107 @BR-014
-	Escenario: No se emiten tokens nuevos para una cuenta dada de baja (pendiente de OQ-004)
-		Dado que la cuenta "u-1" está desactivada
-		Cuando se intenta emitir un token nuevo para "u-1"
-		Entonces no se emite ningún token
+	Escenario: Aviso repetido
+		Dado que ya se procesó el aviso de baja de "u-1"
+		Cuando llega otra vez
+		Entonces se confirma
 ```
 
 ## Reglas de negocio aplicadas
@@ -87,7 +101,8 @@ N/A — no hay pantalla.
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
 | Consulta a `client-registry` | síncrona, en cada solicitud | FR-105; BR-019 de `client-registry` |
-| Aviso o consulta de suspensión y baja | por definir | OQ-004 |
+| Suspensión del cliente | por definir | OQ-004 |
+| Aviso de baja y consulta de la cuenta | `sub` y estado | FR-046, FR-049 y FR-050 de `identity-and-accounts` |
 | Estado del token | revocado, con causa e instante | Sección 12 del SPEC |
 
 ## Fuera del alcance de esta historia
@@ -98,16 +113,16 @@ N/A — no hay pantalla.
 
 ## Preguntas abiertas
 
-- OQ-004: cómo se entera el servidor de autorización de que un cliente se suspendió o de que una cuenta se desactivó o borró; bloquea FR-106 y FR-107.
+- OQ-004 (parte de clientes): cómo se entera el servidor de autorización de que un cliente se suspendió; bloquea FR-106.
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — el administrador contiene incidentes sin esperar la expiración.
-- [ ] **Estimable** — falta el mecanismo de aviso o consulta (OQ-004).
+- [ ] **Estimable** — falta el mecanismo de la suspensión de clientes (OQ-004).
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — FR-106 y FR-107 no se pueden verificar sin OQ-004.
+- [ ] **Comprobable** — FR-106 no se puede verificar sin OQ-004.
 
 ## Definición de listo
 
@@ -115,7 +130,7 @@ N/A — no hay pantalla.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [ ] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24; re-aprobada el 2026-12-06). Sigue en `draft` por OQ-004.
 
 ## Definición de terminado
 

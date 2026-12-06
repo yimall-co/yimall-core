@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-014 para el consentimiento y de re-aprobación tras v0.5.0) |
+| Estado | `draft` (aprobada el 2026-11-24 y de nuevo el 2026-12-06; bloqueada por OQ-014 para el consentimiento) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-119, FR-125, BR-009, BR-016, BR-022, BR-026 |
+| Requisitos cubiertos | FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-119, FR-125, BR-009, BR-016, BR-022, BR-026, FR-127, BR-030 |
 | Depende de | US-001, US-002, US-003, US-004, US-005 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-El servidor de autorización solo orquesta (BR-022): guarda la solicitud pendiente, delega la autenticación en `authentication` y el consentimiento en `consent-and-grants`, y luego concede los scopes. Respeta `prompt`, `max_age`, `acr_values` (ya filtrados en US-005), `login_hint` e `id_token_hint`. La solicitud pendiente vive 10 minutos (BR-026). El contrato con `authentication` está acordado ([SPEC de authentication](../../authentication/SPEC.md) v0.4.0, BR-019): el servidor de autorización redirige el navegador con el identificador opaco de la solicitud pendiente, `authentication` lee de ella `prompt`, `max_age`, `acr_values`, `login_hint` y el `sub` de `id_token_hint`, y devuelve `sub`, `auth_time`, `acr`, `amr` y `sid`, o `cancelado`, `login_required`, `account_selection_required` o `interaction_required`. El contrato con `consent-and-grants` es la pregunta abierta OQ-014, que bloquea FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040; por eso la historia sigue en borrador. FR-119 solo se puede probar de extremo a extremo desde `consent-and-grants` con ese contrato.
+El servidor de autorización solo orquesta (BR-022): guarda la solicitud pendiente, delega la autenticación en `authentication` y el consentimiento en `consent-and-grants`, y luego concede los scopes. Respeta `prompt`, `max_age`, `acr_values` (ya filtrados en US-005), `login_hint` e `id_token_hint`. La solicitud pendiente vive 10 minutos (BR-026). El contrato con `authentication` está acordado ([SPEC de authentication](../../authentication/SPEC.md) v0.8.0, BR-019): el servidor de autorización redirige el navegador con el identificador opaco de la solicitud pendiente, `authentication` lee de ella `prompt`, `max_age`, `acr_values`, `login_hint` y el `sub` de `id_token_hint`, y devuelve `sub`, `auth_time`, `acr`, `amr` y `sid`, o `cancelado`, `login_required`, `account_selection_required` o `interaction_required`. El contrato con `consent-and-grants` es la pregunta abierta OQ-014, que bloquea FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040; por eso la historia sigue en borrador. FR-119 solo se puede probar de extremo a extremo desde `consent-and-grants` con ese contrato.
 
 ## Criterios de aceptación
 
@@ -138,6 +138,19 @@ Característica: Inicio de sesión y consentimiento
 			| creada hace 10 minutos       | authentication     |
 			| creada hace 11 minutos       | consent-and-grants |
 			| que ya no existe             | authentication     |
+
+	@FR-127 @BR-030
+	Escenario: prompt=create con una sesión válida
+		Dado una sesión válida del usuario "u-1"
+		Cuando llega una solicitud válida con "prompt=create"
+		Entonces se guarda la solicitud pendiente con "prompt=create"
+		Y el navegador se redirige a "authentication" sin usar la sesión
+
+	@FR-039
+	Escenario: prompt=none con términos nuevos sin aceptar
+		Dado una solicitud válida con "prompt=none"
+		Cuando "authentication" devuelve "interaction_required" porque falta aceptar los términos
+		Entonces el navegador se redirige con "error=interaction_required"
 ```
 
 ## Reglas de negocio aplicadas
@@ -146,6 +159,7 @@ Característica: Inicio de sesión y consentimiento
 - BR-016: ACR admitidos `pwd` y `mfa`.
 - BR-022: el servidor de autorización solo orquesta; no muestra login ni consentimiento ni guarda sesiones.
 - BR-026: la solicitud pendiente vive 10 minutos.
+- BR-030: `prompt=create` abre el autorregistro.
 
 ## Notas de UX/UI
 
@@ -184,7 +198,7 @@ Las pantallas de inicio de sesión, de elección de cuenta y de consentimiento s
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [ ] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto (aprobada el 2026-11-24; pendiente de re-aprobación tras v0.5.0).
+- [x] Aprobada por el usuario o responsable de producto (2026-11-24; re-aprobada el 2026-12-06). Sigue en `draft` por OQ-014.
 
 ## Definición de terminado
 

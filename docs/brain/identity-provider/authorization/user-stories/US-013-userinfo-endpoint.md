@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-005) |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-081, FR-082, FR-083, FR-084, FR-085, FR-086, FR-087, BR-011 |
 | Depende de | US-012 |
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-userinfo acepta el access token en la cabecera `Authorization: Bearer` (GET o POST) o en el cuerpo del POST (RFC 6750). El token debe tener firma válida, no estar expirado ni revocado, incluir el issuer en `aud` (BR-011) y el scope `openid` (FR-081). Los errores siguen RFC 6750: sin token, 401 sin código de error; token inválido, 401 `invalid_token`; sin `openid`, 403 `insufficient_scope`. La respuesta es JSON o, si el cliente lo registró, un JWT firmado y/o cifrado. Qué claims tiene la cuenta depende del contrato con `identity-and-accounts` (OQ-005), que bloquea FR-085.
+userinfo acepta el access token en la cabecera `Authorization: Bearer` (GET o POST) o en el cuerpo del POST (RFC 6750). El token debe tener firma válida, no estar expirado ni revocado, incluir el issuer en `aud` (BR-011) y el scope `openid` (FR-081). Los errores siguen RFC 6750: sin token, 401 sin código de error; token inválido, 401 `invalid_token`; sin `openid`, 403 `insufficient_scope`. La respuesta es JSON o, si el cliente lo registró, un JWT firmado y/o cifrado. Los claims de la cuenta los entrega `identity-and-accounts`, sin el teléfono (OQ-005, respondida el 2026-12-02).
 
 ## Criterios de aceptación
 
@@ -63,18 +63,19 @@ Característica: Endpoint userinfo
 		Entonces la respuesta tiene código 403 y el error "insufficient_scope"
 
 	@FR-085
-	Escenario: Claims de los scopes concedidos (pendiente de OQ-005)
+	Escenario: Claims de los scopes concedidos
 		Dado que la cuenta "u-1" tiene "name" igual a "Ana Pérez" y "email" igual a "ana@yimall.co" y no tiene "picture"
 		Cuando "app-web" llama a userinfo con "at-1"
 		Entonces la respuesta incluye "sub" igual a "u-1", "name" y "email"
 		Y no incluye "picture"
 
 	@FR-085
-	Escenario: Claims de la parte userinfo del parámetro claims (pendiente de OQ-005)
-		Dado que la autorización de "at-1" pidió en "claims" el claim "phone_number" para "userinfo"
-		Y la cuenta "u-1" tiene "phone_number" igual a "+573001112233"
+	Escenario: Claims de la parte userinfo del parámetro claims
+		Dado que la autorización de "at-1" pidió en "claims" los claims "birthdate" y "phone_number" para "userinfo"
+		Y la cuenta "u-1" tiene "birthdate" igual a "1990-04-15" y un teléfono de contacto
 		Cuando "app-web" llama a userinfo con "at-1"
-		Entonces la respuesta incluye "phone_number" igual a "+573001112233"
+		Entonces la respuesta incluye "birthdate" igual a "1990-04-15"
+		Y no incluye "phone_number"
 
 	@FR-086
 	Esquema del escenario: Formato de la respuesta
@@ -125,24 +126,24 @@ N/A — es una API.
 
 ## Preguntas abiertas
 
-- OQ-005: contrato con `identity-and-accounts` (claims disponibles de la cuenta); bloquea FR-085.
+- ninguna
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — el cliente obtiene los datos autorizados del usuario.
-- [ ] **Estimable** — faltan los claims disponibles (OQ-005).
+- [x] **Estimable** — reglas y contratos definidos.
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — FR-085 no se puede verificar sin OQ-005.
+- [x] **Comprobable** — cada criterio se verifica con pruebas.
 
 ## Definición de listo
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [ ] Ninguna pregunta abierta bloquea esta historia.
+- [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-078, FR-080, FR-081, FR-082, BR-001, BR-021, BR-022 |
+| Requisitos cubiertos | FR-070, FR-078, FR-080, FR-081, FR-082, BR-001, BR-021, BR-022, FR-096 |
 | Depende de | US-001, US-005 (scopes registrados, para FR-082) |
 
 ## Historia
@@ -78,6 +78,14 @@ Característica: Nivel de confianza de un cliente
 		Cuando el registro procesa la solicitud
 		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y el cliente "c8f1a2b7d4e9f03a6c5b1d8e2f7a9c4b0d" sigue con nivel de confianza tercero
+
+	@FR-096 @BR-022
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando pide promover el cliente "app-web" a propio
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y el nivel de confianza no cambia
 ```
 
 > **Nota (OQ-027):** qué ocurre al promover un cliente que ya es propio o degradar uno que ya es tercero es la pregunta OQ-027. No bloquea la historia; ningún escenario cubre ese caso.
@@ -90,6 +98,7 @@ Característica: Nivel de confianza de un cliente
 
 - BR-001: todo cliente nace tercero; solo el administrador lo promueve a propio o lo degrada a tercero.
 - BR-021: el nivel tercero solo permite los scopes base (`openid`, `profile`, `email` y `offline_access`); el nivel propio permite todos los scopes del catálogo.
+- BR-022 y FR-096: un administrador autenticado sin `mfa` recibe 401 `insufficient_user_authentication` (RFC 9470).
 
 ## Notas de UX/UI
 
@@ -129,7 +138,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

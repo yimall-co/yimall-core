@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | borrador |
-| Versión | 0.6.0 |
+| Versión | 0.7.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-11-24 |
-| Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [README del resource-server](../../resource-server/README.md), [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515), [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516), [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517), [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519), [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037), [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html) |
+| Última actualización | 2026-12-06 |
+| Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [README del resource-server](../../resource-server/README.md), [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515), [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516), [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517), [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519), [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037), [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md) |
 
 **Convenciones del documento.**
 
@@ -248,7 +248,8 @@ N/A — el contexto no tiene interfaz gráfica. La administración es por API (u
 |---|---|---|---|
 | FR-034 | Cuando el administrador consulte las claves, el gestor de claves deberá devolver, por cada clave, su `kid`, `alg`, `use`, estado y las fechas de generación, publicación, activación, retirada y expiración, revocación o descarte que tenga, sin material privado. | Supervisión del ciclo de vida. | prueba |
 | FR-035 | Cuando el administrador consulte los eventos de auditoría, el gestor de claves deberá devolverlos con su tipo, `kid`, `alg`, fecha y actor. | Trazabilidad. | prueba |
-| FR-036 | Si una solicitud a la API de administración no está autenticada, entonces el gestor de claves deberá responder con código 401 y el error `unauthenticated`; si la hace alguien autenticado por `identity-and-accounts` que no es administrador, con código 403 y el error `forbidden`. En ambos casos, sin cambiar ninguna clave. | Solo el administrador opera las claves (BR-014; respuesta a OQ-007). | prueba |
+| FR-036 | Si una solicitud a la API de administración no está autenticada, entonces el gestor de claves deberá responder con código 401 y el error `unauthenticated`; si la hace alguien autenticado por `identity-and-accounts` que no es administrador, con código 403 y el error `forbidden`. En ambos casos, sin cambiar ninguna clave. El administrador sin `mfa` se rige por FR-039. | Solo el administrador opera las claves (BR-014; respuesta a OQ-007). | prueba |
+| FR-039 | Si el access token es válido y su cuenta es administradora activa, pero su `acr` no es `mfa`, entonces el gestor de claves deberá responder con código 401 y el error `insufficient_user_authentication`, también en `WWW-Authenticate` con `acr_values="mfa"`, sin ejecutar la operación. | BR-014; RFC 9470, sección 3; FR-095 de `identity-and-accounts` (Usuario, 2026-12-03). | prueba |
 | FR-037 | Cuando ocurra una generación, publicación, activación, retirada, expiración, revocación o descarte de una clave, un fallo de rotación o una deshabilitación por límite, el gestor de claves deberá guardar un evento de auditoría con el tipo, el `kid`, el `alg`, la fecha y el actor (el programador de rotación o el administrador). | Trazabilidad del ciclo de vida (BR-010). | prueba |
 
 ## 11. Reglas de negocio y flujos
@@ -270,7 +271,7 @@ N/A — el contexto no tiene interfaz gráfica. La administración es por API (u
 | BR-011 | `none` se admite solo para la firma de userinfo y de request objects, nunca para el ID token ni para `private_key_jwt`. | FR-022, FR-028, FR-030 | Usuario, 2026-11-23 (OQ-004 de `client-registry`) |
 | BR-012 | Los verificadores pueden cachear el JWKS como máximo 1 hora. | FR-027 | Usuario, 2026-11-24 |
 | BR-013 | Las claves de cifrado del Identity Provider tienen el mismo ciclo de vida que las de firma (rotación de 90 días, pre-publicación de 24 horas, retirada, revocación). Los clientes cifran los request objects con ellas, y todo JWE debe indicar su `kid`. | FR-002, FR-010, FR-023, FR-025 | Usuario, 2026-11-24 |
-| BR-014 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `client-registry` (BR-022 de ese contexto): 401 `unauthenticated`; 403 `forbidden`; 400 `unsupported_algorithm`; 404 `not_found`; 409 `rotation_in_progress` o `key_not_revocable`. | FR-016, FR-020, FR-036 | Usuario, 2026-11-24 (OQ-007, OQ-015) |
+| BR-014 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `client-registry` (BR-022 de ese contexto): 401 `unauthenticated` o, si un administrador se autenticó sin `mfa`, 401 `insufficient_user_authentication` (RFC 9470); 403 `forbidden`; 400 `unsupported_algorithm`; 404 `not_found`; 409 `rotation_in_progress` o `key_not_revocable`. | FR-016, FR-020, FR-036, FR-039 | Usuario, 2026-11-24 (OQ-007, OQ-015); Usuario, 2026-12-03 |
 
 ### Flujos
 
@@ -381,6 +382,7 @@ flowchart TD
 | Concurrencia | Una firma se pide justo mientras la clave rota | Se firma con la clave activa en ese instante; el `kid` del JWS es el de la clave que firmó | FR-021 |
 | Concurrencia | Un verificador con el JWKS en caché recibe un token firmado con la clave recién activada | Lo verifica: la clave estuvo publicada 24 horas antes y la caché dura 1 hora | FR-006, FR-007, FR-027, NFR-006 |
 | Permisos / visibilidad | Solicitud a la API de administración sin autenticar, o de alguien que no es administrador | 401 o 403, sin cambios | FR-036 |
+| Permisos / visibilidad | Administrador autenticado con un token sin `mfa` | 401 `insufficient_user_authentication`, sin ejecutar la operación | FR-039 |
 | Permisos / visibilidad | Revocar un `kid` inexistente, o rotar un algoritmo no admitido | 404 o 400, sin cambios | FR-020 |
 | Permisos / visibilidad | Alguien pide el material privado | Ninguna interfaz lo devuelve | FR-032 |
 | Límites | La clave activa cumple 97 días sin rotar | Pasa a retirada; se rechaza la firma con ese algoritmo hasta que la rotación se completa y la clave nueva se activa de inmediato | FR-012, FR-013, FR-014 |
@@ -411,7 +413,7 @@ flowchart TD
 | `/.well-known/openid-configuration` | Documento de descubrimiento | [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html), FR-028, FR-029 |
 | Interfaz interna de firma y descifrado | Uso por `authorization` | FR-021 a FR-025 |
 | Interfaz interna del catálogo | Uso por `client-registry` | FR-030 |
-| API de administración | Consultar, rotar y revocar | FR-015 a FR-020, FR-034 a FR-036 |
+| API de administración | Consultar, rotar y revocar | FR-015 a FR-020, FR-034 a FR-036, FR-039 |
 | Algoritmos JWS y JWE | Firma y cifrado | [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515), [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516), [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518), [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037) |
 | Suite de conformidad | Medir NFR-005 | [OpenID Foundation Conformance Suite](https://openid.net/certification/), planes «Basic OP» y «Config OP» |
 
@@ -460,6 +462,7 @@ flowchart TD
 | FR-030 | [US-011](user-stories/US-011-algorithm-catalog-for-client-registry.md) | cubierto |
 | FR-031, FR-032, FR-033 | [US-012](user-stories/US-012-encrypted-private-key-custody.md) | cubierto |
 | FR-037 | [US-013](user-stories/US-013-key-lifecycle-audit-trail.md) | cubierto |
+| FR-039 | [US-008](user-stories/US-008-admin-manual-rotation.md), [US-009](user-stories/US-009-admin-compromise-revocation.md), [US-010](user-stories/US-010-admin-key-and-audit-queries.md) | cubierto |
 | NFR-001, NFR-002 | [US-012](user-stories/US-012-encrypted-private-key-custody.md), [US-014](user-stories/US-014-quality-and-conformance.md) | cubierto |
 | NFR-003, NFR-004, NFR-005 | [US-014](user-stories/US-014-quality-and-conformance.md) | cubierto |
 | NFR-006, NFR-008 | [US-006](user-stories/US-006-automatic-rotation.md), [US-008](user-stories/US-008-admin-manual-rotation.md) | cubierto |
@@ -483,3 +486,5 @@ flowchart TD
 | 0.4.0 | 2026-11-24 | Respuesta a OQ-014: añadido FR-038 y actualizada US-003, que pasa a `ready`. OQ-015 queda pendiente de la OQ-026 de `client-registry`; OQ-001 sigue delegada a `authorization` | Usuario y Claude |
 | 0.5.0 | 2026-11-24 | Respuesta a OQ-015 (alineada con la OQ-026 de `client-registry`): valores de `error` en BR-014, FR-016, FR-020 y FR-036; US-008, US-009 y US-010 pasan a `ready` | Usuario y Claude |
 | 0.6.0 | 2026-11-24 | Respuesta a OQ-001 desde `authorization` (BR-008 de ese contexto): vida máxima de token de 15 minutos. Modificados BR-006, el glosario y las dependencias; FR-009 y FR-010 desbloqueados; US-006 pasa a `ready` | Usuario y Claude |
+| 0.7.0 | 2026-12-03 | RFC 9470 en la API de administración (Usuario, 2026-12-03; BR-021 de `identity-and-accounts`): añadido FR-039; modificados FR-036 y BR-014. US-008, US-009, US-010 pendientes de re-aprobación | Usuario y Claude |
+| 0.7.1 | 2026-12-06 | El usuario aprueba de nuevo US-008, US-009 y US-010 (pasan a `ready`); en sus escenarios de RFC 9470, `acr_values="mfa"` va entre comillas como en FR-039 | Usuario y Claude |

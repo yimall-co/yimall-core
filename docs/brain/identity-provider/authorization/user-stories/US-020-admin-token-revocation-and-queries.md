@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-110, FR-111, FR-112, FR-113, FR-114, FR-124, BR-019, BR-028, NFR-004 |
+| Requisitos cubiertos | FR-110, FR-111, FR-112, FR-113, FR-114, FR-124, BR-019, BR-028, NFR-004, FR-130 |
 | Depende de | US-009, US-010 |
 
 ## Historia
@@ -86,11 +86,19 @@ Característica: API de administración de tokens
 		Dado que "app-web" tiene 250 tokens y familias activos
 		Cuando "admin-1" consulta los tokens activos de "app-web" página a página
 		Entonces recibe páginas de 100, 100 y 50 elementos
+
+	@FR-130 @BR-019
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando pide revocar los tokens de "app-web"
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y ningún token se revoca
 ```
 
 ## Reglas de negocio aplicadas
 
-- BR-019: errores `{error, error_description}` con 401 `unauthenticated`, 403 `forbidden`, 400 `invalid_request` y 404 `not_found`.
+- BR-019: errores `{error, error_description}` con 401 `unauthenticated` o, si un administrador se autenticó sin `mfa`, 401 `insufficient_user_authentication` (RFC 9470), 403 `forbidden`, 400 `invalid_request` y 404 `not_found`.
 - BR-028: la consulta del administrador se pagina de 100 en 100.
 
 ## Notas de UX/UI
@@ -129,7 +137,7 @@ N/A — es una API; no hay consola de administración en este contexto.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

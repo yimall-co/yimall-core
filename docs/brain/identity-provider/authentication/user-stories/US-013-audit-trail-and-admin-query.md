@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-26; pendiente de OQ-005 para el evento de decisión de dispositivo de FR-085) |
+| Estado | `draft` (aprobada el 2026-11-26 y de nuevo el 2026-12-06; bloqueada por OQ-005 para el evento de decisión de dispositivo de FR-085) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-085, FR-086, FR-087, FR-088, BR-020, BR-022, BR-028 |
+| Requisitos cubiertos | FR-085, FR-086, FR-087, FR-088, BR-020, BR-022, BR-028, FR-102, BR-033 |
 | Depende de | [US-003](US-003-password-login.md) |
 
 ## Historia
@@ -72,6 +72,19 @@ Característica: Auditoría
 			| con credenciales válidas sin permiso de consultar la auditoría    | 403    | forbidden        |
 			| con credenciales de administrador y un rango de fechas mal formado | 400    | invalid_request  |
 			| con credenciales de administrador y un tipo de evento inexistente | 400    | invalid_request  |
+
+	@FR-102 @BR-033
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando consulta la auditoría
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y no se devuelve ningún evento
+
+	@FR-085
+	Escenario: Rechazo de términos auditado
+		Cuando "u-42" rechaza una versión nueva de los términos
+		Entonces se registra un evento de auditoría de rechazo de términos
 ```
 
 ## Reglas de negocio aplicadas
@@ -79,6 +92,7 @@ Característica: Auditoría
 - BR-020: los eventos de auditoría (con IP y navegador) se conservan indefinidamente.
 - BR-022: el administrador solo consulta la auditoría; se autentica por `identity-and-accounts`.
 - BR-028: filtros `sub`, tipo y rango de fechas; orden descendente; páginas de 100.
+- BR-033: el administrador necesita `mfa`; si le falta, se responde según RFC 9470.
 
 ## Notas de UX/UI
 
@@ -90,7 +104,7 @@ N/A — consulta para el administrador sin pantalla definida en el SPEC.
 |---|---|---|
 | Evento de auditoría | tipo e instante obligatorios; `sub`, `client_id`, `sid`, causa, IP, navegador | Inmutable, indefinido |
 | Consulta | `sub`, tipo, rango de fechas; páginas de 100; orden descendente | — |
-| Errores | 401 `unauthenticated` (sin credenciales de administrador válidas), 403 `forbidden` (sin permiso), 400 `invalid_request` (filtros mal formados) | BR-019 de `authorization` |
+| Errores | 401 `unauthenticated` (sin credenciales de administrador válidas), 401 `insufficient_user_authentication` (administrador sin `mfa`), 403 `forbidden` (sin permiso), 400 `invalid_request` (filtros mal formados) | BR-019 de `authorization` |
 
 ## Fuera del alcance de esta historia
 
@@ -117,7 +131,7 @@ N/A — consulta para el administrador sin pantalla definida en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [ ] Ninguna pregunta abierta bloquea esta historia (OQ-005 bloquea el evento de decisión de dispositivo de FR-085).
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26).
+- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26; historia re-aprobada el 2026-12-06). Sigue en `draft` por OQ-005.
 
 ## Definición de terminado
 

@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-073, FR-074, FR-091, FR-094, BR-018, BR-022 |
+| Requisitos cubiertos | FR-070, FR-073, FR-074, FR-091, FR-094, BR-018, BR-022, FR-096 |
 | Depende de | US-001; US-021 para los eventos de auditoría que se consultan |
 
 ## Historia
@@ -92,12 +92,21 @@ Característica: Consultas de clientes del administrador
 	Escenario: La consulta de un client_id inexistente responde 404
 		Cuando el administrador consulta el cliente "zzzz0000000000000000000000000000zz"
 		Entonces el registro responde con código 404 y el error "not_found"
+
+	@FR-096 @BR-022
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando consulta la lista de clientes o los eventos de auditoría
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y no se devuelve ningún dato
 ```
 
 ## Reglas de negocio aplicadas
 
 - BR-018: el administrador no modifica los metadatos de un cliente; solo el propio cliente los cambia (RFC 7592).
 - Los valores de estado (BR-009) y nivel de confianza (BR-001) se consultan aquí; sus cambios están en otras historias.
+- BR-022 y FR-096: un administrador autenticado sin `mfa` recibe 401 `insufficient_user_authentication` (RFC 9470).
 
 ## Notas de UX/UI
 
@@ -138,7 +147,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

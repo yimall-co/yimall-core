@@ -2,7 +2,11 @@
 
 ## Convenciones
 
-...
+### UI/UX
+
+| Concepto | Uso |
+| --- | --- |
+| Stepper | ... |
 
 ## Stack
 

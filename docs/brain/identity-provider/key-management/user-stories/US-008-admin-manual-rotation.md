@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-015, FR-016, FR-020, BR-005, BR-014, NFR-006 |
+| Requisitos cubiertos | FR-015, FR-016, FR-020, BR-005, BR-014, NFR-006, FR-039 |
 | Depende de | US-006, US-010 (autenticación de la API de administración) |
 
 ## Historia
@@ -51,12 +51,21 @@ Característica: Rotación manual
 		Dado un token firmado con "ed-1" antes de la activación de "ed-2"
 		Cuando un verificador con caché de 1 hora lo verifica después de la activación
 		Entonces la verificación tiene éxito
+
+	@FR-039 @BR-014
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando pide rotar EdDSA
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y ninguna clave cambia
 ```
 
 ## Reglas de negocio aplicadas
 
 - BR-005: rotación normal con pre-publicación de 24 horas.
 - BR-014: códigos de rechazo de la API de administración.
+- BR-014 y FR-039: un administrador autenticado sin `mfa` recibe 401 `insufficient_user_authentication` (RFC 9470).
 
 ## Notas de UX/UI
 
@@ -91,7 +100,7 @@ N/A — el contexto no tiene interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

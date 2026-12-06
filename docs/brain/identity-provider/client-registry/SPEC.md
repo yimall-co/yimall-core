@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.7.0 |
+| Versión | 0.8.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-11-24 |
-| Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) |
+| Última actualización | 2026-12-06 |
+| Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md) |
 
 **Convenciones del documento.**
 
@@ -281,7 +281,8 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 
 | ID | Requisito | Justificación | Verificación |
 |---|---|---|---|
-| FR-070 | Si una solicitud a la API de administración no está autenticada, entonces el registro deberá responder con código 401 y el error `unauthenticated`; si la hace alguien autenticado por `identity-and-accounts` que no es administrador, con código 403 y el error `forbidden`. En ambos casos, sin ejecutar la operación. | Solo el administrador opera la API (respuesta a OQ-006); códigos de BR-022 (respuesta a OQ-026). | prueba |
+| FR-070 | Si una solicitud a la API de administración no está autenticada, entonces el registro deberá responder con código 401 y el error `unauthenticated`; si la hace alguien autenticado por `identity-and-accounts` que no es administrador, con código 403 y el error `forbidden`. En ambos casos, sin ejecutar la operación. El administrador sin `mfa` se rige por FR-096. | Solo el administrador opera la API (respuesta a OQ-006); códigos de BR-022 (respuesta a OQ-026). | prueba |
+| FR-096 | Si el access token es válido y su cuenta es administradora activa, pero su `acr` no es `mfa`, entonces el registro deberá responder con código 401 y el error `insufficient_user_authentication`, también en `WWW-Authenticate` con `acr_values="mfa"`, sin ejecutar la operación. | BR-022; RFC 9470, sección 3; FR-095 de `identity-and-accounts` (Usuario, 2026-12-03). | prueba |
 | FR-071 | Cuando el administrador solicite un initial access token, el registro deberá emitirlo y devolver su valor y su fecha y hora de expiración. | BR-004. | prueba |
 | FR-072 | Cuando el registro emita un initial access token, deberá fijar su expiración en 24 horas desde la emisión. | BR-004. | prueba |
 | FR-073 | Cuando el administrador consulte la lista de clientes, el registro deberá devolver para cada uno su `client_id`, `client_name`, estado, nivel de confianza, origen del registro y fecha de registro. | Supervisión. | prueba |
@@ -351,7 +352,7 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | BR-019 | La consulta de los contextos internos es síncrona: si un cliente está revocado, no obtiene acceso desde ese momento. | FR-085, FR-086 | Usuario, 2026-11-23 (OQ-017) |
 | BR-020 | No se admiten metadatos con etiqueta de idioma (por ejemplo, `client_name#es`); se tratan como metadatos no reconocidos (FR-013). | FR-013 | Usuario, 2026-11-23 (OQ-018) |
 | BR-021 | Los scopes base son `openid`, `profile`, `email` y `offline_access` (este último, por BR-010 de `authorization`, 2026-11-24). El nivel tercero solo permite los scopes base. El nivel propio permite todos los scopes del catálogo. Un scope que no está en el catálogo no está permitido para ningún nivel. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider. | FR-037, FR-039, FR-082 | Usuario, 2026-11-23 (OQ-001) |
-| BR-022 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `key-management` (BR-014 de ese contexto): 401 `unauthenticated`; 403 `forbidden`; 400 `invalid_request` (solicitud mal formada); 404 `not_found`; 409 `invalid_state_transition` (cliente revocado o transición inexistente) o `client_has_no_secret`. | FR-070, FR-078, FR-079, FR-084, FR-094 | Usuario, 2026-11-24 (OQ-026) |
+| BR-022 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `key-management` (BR-014 de ese contexto): 401 `unauthenticated` o, si un administrador se autenticó sin `mfa`, 401 `insufficient_user_authentication` (RFC 9470); 403 `forbidden`; 400 `invalid_request` (solicitud mal formada); 404 `not_found`; 409 `invalid_state_transition` (cliente revocado o transición inexistente) o `client_has_no_secret`. | FR-070, FR-078, FR-079, FR-084, FR-094, FR-096 | Usuario, 2026-11-24 (OQ-026); Usuario, 2026-12-03 |
 
 ### Flujos
 
@@ -484,6 +485,7 @@ sequenceDiagram
 | Permisos | Cliente suspendido usa la RFC 7592 | 403 | FR-069 |
 | Permisos | Token de otro cliente en el endpoint de configuración | 401 `invalid_token` | FR-067 |
 | Permisos | Llamada a la API de administración sin autenticar, o de alguien que no es administrador | 401 `unauthenticated` o 403 `forbidden`, sin ejecutar la operación | FR-070 |
+| Permisos | Administrador autenticado con un token sin `mfa` | 401 `insufficient_user_authentication`, sin ejecutar la operación | FR-096 |
 | Nulo / vacío | Operación de administración sobre un `client_id` inexistente | 404 `not_found` | FR-094 |
 | Nulo / vacío | Un contexto interno consulta un `client_id` inexistente | Resultado «no encontrado» | FR-095 |
 | Permisos | Pedir scopes no permitidos para tercero | Se recortan y se devuelve el `scope` efectivo | FR-037, FR-038 |
@@ -571,9 +573,9 @@ sequenceDiagram
 
 ### Requisitos → historias de usuario
 
-Historias `ready` (19): US-001, US-002, US-003, US-004, US-005, US-006, US-008, US-009, US-010, US-011, US-012, US-014, US-015, US-016, US-017, US-018, US-019, US-020, US-021.
+Historias `ready` (20): US-001, US-002, US-003, US-004, US-005, US-006, US-007, US-008, US-009, US-010, US-011, US-012, US-014, US-015, US-016, US-017, US-018, US-019, US-020, US-021.
 
-Historias `draft` (3): US-007, US-013, US-022.
+Historias `draft` (2): US-013, US-022.
 
 | Requisito | Historias de usuario | Estado |
 |---|---|---|
@@ -672,6 +674,7 @@ Historias `draft` (3): US-007, US-013, US-022.
 | FR-093 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
 | FR-094 | [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-095 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
+| FR-096 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-open-registration.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
 | BR-002 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | BR-003 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-008](user-stories/US-008-token-registration.md) | cubierto |
@@ -694,130 +697,6 @@ Historias `draft` (3): US-007, US-013, US-022.
 | BR-020 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
 | BR-021 | [US-005](user-stories/US-005-scope-trimming.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
 | BR-022 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
-| NFR-001 | [US-022](user-stories/US-022-quality-and-conformance.md) | cubierto |
-| NFR-002 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| NFR-003 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
-| NFR-004 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| NFR-005 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
-| NFR-006 | [US-022](user-stories/US-022-quality-and-conformance.md) | cubierto |
-| NFR-007 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| NFR-008 | [US-022](user-stories/US-022-quality-and-conformance.md) | cubierto (bloqueado por OQ-013) |
-| NFR-009 | [US-001](user-stories/US-001-open-registration.md), [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
-| FR-001 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-002 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-003 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-004 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-005 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-006 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-007 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-008 | [US-008](user-stories/US-008-token-registration.md) | cubierto |
-| FR-009 | [US-008](user-stories/US-008-token-registration.md) | cubierto |
-| FR-010 | [US-008](user-stories/US-008-token-registration.md) | cubierto |
-| FR-011 | [US-008](user-stories/US-008-token-registration.md) | cubierto |
-| FR-012 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-013 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| FR-014 | [US-010](user-stories/US-010-software-statement-handling.md) | cubierto |
-| FR-015 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-016 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-017 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-018 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-019 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-020 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-021 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-022 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| FR-023 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| FR-024 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| FR-025 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| FR-026 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| FR-027 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| FR-028 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| FR-029 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-030 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-031 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-032 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-033 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-034 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-035 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-036 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-037 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
-| FR-038 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
-| FR-039 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
-| FR-040 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-041 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| FR-042 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| FR-043 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| FR-044 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| FR-045 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-046 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-047 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-048 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-049 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-050 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-051 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-052 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| FR-053 | [US-009](user-stories/US-009-open-registration-rate-limit.md) | cubierto |
-| FR-054 | [US-009](user-stories/US-009-open-registration-rate-limit.md) | cubierto |
-| FR-055 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
-| FR-056 | [US-011](user-stories/US-011-read-client-registration.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-057 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-058 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-059 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-060 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-061 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-062 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-063 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-064 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md) | cubierto (bloqueado por OQ-007) |
-| FR-065 | [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
-| FR-066 | [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| FR-067 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
-| FR-068 | [US-011](user-stories/US-011-read-client-registration.md), [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| FR-069 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
-| FR-070 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
-| FR-071 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
-| FR-072 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
-| FR-073 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
-| FR-074 | [US-016](user-stories/US-016-admin-client-queries.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
-| FR-075 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| FR-076 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| FR-077 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| FR-078 | [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
-| FR-079 | [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| FR-080 | [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
-| FR-081 | [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
-| FR-082 | [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
-| FR-083 | [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
-| FR-084 | [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
-| FR-085 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
-| FR-086 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
-| FR-087 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
-| FR-088 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
-| FR-089 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
-| FR-090 | [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
-| FR-091 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
-| FR-092 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| FR-093 | [US-007](user-stories/US-007-oidc-encryption-and-request-objects.md) | cubierto |
-| FR-094 | [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| FR-095 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
-| BR-001 | [US-001](user-stories/US-001-open-registration.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
-| BR-002 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| BR-003 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-008](user-stories/US-008-token-registration.md) | cubierto |
-| BR-004 | [US-008](user-stories/US-008-token-registration.md), [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
-| BR-005 | [US-009](user-stories/US-009-open-registration-rate-limit.md) | cubierto |
-| BR-006 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
-| BR-007 | [US-013](user-stories/US-013-client-secret-rotation-by-client.md), [US-019](user-stories/US-019-admin-secret-rotation.md), [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
-| BR-008 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| BR-009 | [US-014](user-stories/US-014-delete-client-registration.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
-| BR-010 | [US-001](user-stories/US-001-open-registration.md), [US-014](user-stories/US-014-delete-client-registration.md) | cubierto |
-| BR-011 | [US-011](user-stories/US-011-read-client-registration.md) | cubierto |
-| BR-012 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| BR-013 | [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| BR-014 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-006](user-stories/US-006-oidc-signing-and-subject.md) | cubierto |
-| BR-015 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
-| BR-016 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| BR-017 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
-| BR-018 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
-| BR-019 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
-| BR-020 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
 | NFR-001 | [US-022](user-stories/US-022-quality-and-conformance.md) | cubierto |
 | NFR-002 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
 | NFR-003 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
@@ -854,3 +733,5 @@ Historias `draft` (3): US-007, US-013, US-022.
 | 0.6.0 | 2026-11-24 | Respuesta a OQ-026 (Usuario): BR-022 añadida (contrato de errores común con `key-management`); FR-070, FR-078, FR-079 y FR-084 modificados; FR-094 y FR-095 añadidos; US-015 a US-020 actualizadas | Usuario y Claude |
 | 0.6.1 | 2026-11-24 | El usuario aprueba de nuevo US-015 a US-020 (pasan a `ready`). Trazabilidad corregida: US-014 cubre FR-068; US-017 cubre FR-066 y FR-068; US-019 cubre FR-074; US-020 cubre BR-007 | Usuario y Claude |
 | 0.7.0 | 2026-11-24 | Ajustes desde `authorization`: `offline_access` pasa a scope base (BR-021 y glosario; BR-010 de `authorization`); respuesta a OQ-029 (la suspensión bloquea y revoca para siempre los tokens; BR-012 de `authorization`). US-005, US-017, US-018 y US-020 actualizadas | Usuario y Claude |
+| 0.8.0 | 2026-12-03 | RFC 9470 en la API de administración (Usuario, 2026-12-03; BR-021 de `identity-and-accounts`): añadido FR-096; modificados FR-070 y BR-022. US-015, US-016, US-017, US-018, US-019 pendientes de re-aprobación | Usuario y Claude |
+| 0.8.1 | 2026-12-06 | El usuario aprueba de nuevo US-015 a US-019 (pasan a `ready`); en sus escenarios de RFC 9470, `acr_values="mfa"` va entre comillas como en FR-096. Corregida la lista de historias por estado (US-007 es `ready`) y eliminado el bloque duplicado e incompleto de la matriz de trazabilidad | Usuario y Claude |

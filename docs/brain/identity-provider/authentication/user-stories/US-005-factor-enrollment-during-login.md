@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-017, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, BR-001, BR-004, BR-005, BR-009, BR-024 |
 | Depende de | [US-003](US-003-password-login.md), [US-004](US-004-second-factor.md) |
@@ -54,7 +54,7 @@ Característica: Inscripción de factor durante el inicio de sesión
 
 		Ejemplos:
 			| código                                | resultado                                                     |
-			| el código del paso actual             | se pide a "identity-and-accounts" que guarde el factor TOTP   |
+			| el código del paso actual             | se pide a "identity-and-accounts" que guarde el secreto TOTP y ese código como usado |
 			| un código de un paso 2 veces anterior | se rechaza y no se guarda ningún factor                       |
 
 	@FR-043 @BR-001
@@ -93,9 +93,9 @@ Pantalla «Inscripción de factor» (sección 9 del SPEC): elegir TOTP (QR y cla
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
 | Secreto TOTP | generado con generador criptográfico (NFR-005) | Nunca en logs ni auditoría (NFR-007) |
-| Código de confirmación | TOTP (FR-035) o código por correo (FR-030) | — |
+| Código de confirmación | TOTP (BR-009, con el secreto recién generado) o código por correo (FR-030) | — |
 | Códigos de respaldo | 10, un solo uso | Se muestran una sola vez |
-| `identity-and-accounts` | guardar factor; guardar códigos de respaldo | Forma del contrato: OQ-001 (no bloquea comportamiento) |
+| `identity-and-accounts` | guardar factor; guardar códigos de respaldo | FR-041 y FR-042 de `identity-and-accounts` |
 
 ## Fuera del alcance de esta historia
 
@@ -122,7 +122,7 @@ Pantalla «Inscripción de factor» (sección 9 del SPEC): elegir TOTP (QR y cla
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

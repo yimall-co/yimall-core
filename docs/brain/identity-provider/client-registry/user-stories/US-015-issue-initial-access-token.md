@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-070, FR-071, FR-072, FR-090, BR-004, BR-022, NFR-009 |
+| Requisitos cubiertos | FR-070, FR-071, FR-072, FR-090, BR-004, BR-022, NFR-009, FR-096 |
 | Depende de | ninguna (el administrador se autentica mediante el contexto `identity-and-accounts`) |
 
 ## Historia
@@ -68,6 +68,14 @@ Característica: Emisión y revocación de initial access tokens
 		Cuando la solicitud pide revocar "iat-7Q2x"
 		Entonces el registro responde con código 401 y el error "unauthenticated" sin ejecutar la operación
 		Y "iat-7Q2x" sigue siendo válido para un registro con token
+
+	@FR-096 @BR-022
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando pide emitir un initial access token
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y no se emite ningún token
 ```
 
 > **Nota:** el SPEC no define la respuesta si el administrador intenta revocar un token ya usado; BR-004 solo permite revocarlo mientras no se haya usado.
@@ -75,6 +83,7 @@ Característica: Emisión y revocación de initial access tokens
 ## Reglas de negocio aplicadas
 
 - BR-004: un initial access token sirve para un solo intento de registro, aunque ese intento falle en la validación, y expira 24 horas después de emitido. El administrador puede revocarlo mientras no se haya usado.
+- BR-022 y FR-096: un administrador autenticado sin `mfa` recibe 401 `insufficient_user_authentication` (RFC 9470).
 
 ## Notas de UX/UI
 
@@ -116,7 +125,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

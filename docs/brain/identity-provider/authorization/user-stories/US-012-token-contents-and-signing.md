@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24; pendiente de OQ-005) |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-073, FR-074, FR-075, FR-076, FR-077, FR-078, FR-079, FR-080, BR-004, BR-005, BR-008, BR-011, BR-025, BR-029 |
 | Depende de | US-009 |
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-El servidor decide el contenido de los tokens y pide la firma a `key-management` (FR-021 de ese contexto). El access token es un JWT firmado con RS256 y `typ` igual a `at+jwt` (BR-004, BR-025); su `aud` son los resource-servers resueltos más el issuer si se concedió `openid`, para que userinfo lo acepte (BR-011). El ID token se firma con el `id_token_signed_response_alg` del cliente y, si registró cifrado, se cifra con la clave del cliente. Ambos viven 15 minutos (BR-005, BR-008). Los claims del usuario y el `sub` dependen del contrato con `identity-and-accounts` (OQ-005), que bloquea FR-079 y FR-080.
+El servidor decide el contenido de los tokens y pide la firma a `key-management` (FR-021 de ese contexto). El access token es un JWT firmado con RS256 y `typ` igual a `at+jwt` (BR-004, BR-025); su `aud` son los resource-servers resueltos más el issuer si se concedió `openid`, para que userinfo lo acepte (BR-011). El ID token se firma con el `id_token_signed_response_alg` del cliente y, si registró cifrado, se cifra con la clave del cliente. Ambos viven 15 minutos (BR-005, BR-008). Los claims del usuario y el `sub` los entrega `identity-and-accounts` (OQ-005, respondida el 2026-12-02).
 
 ## Criterios de aceptación
 
@@ -26,7 +26,7 @@ Característica: Contenido y firma de los tokens
 	Antecedentes:
 		Dado el issuer "https://idp.yimall.co"
 		Y el cliente "app-web" con "id_token_signed_response_alg" igual a "ES256"
-		Y un canje válido de "app-web" para el usuario "u-1" con los scopes "openid profile", "resource=https://api.yimall.co", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce=n-1"
+		Y un canje válido de "app-web" para el usuario "7d4f0c1e-3b52-4a0e-9a53-0c4b1f5f2a10" con los scopes "openid profile", "resource=https://api.yimall.co", "auth_time" igual a 1795000000, ACR "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce=n-1"
 		Y el token se emite con "iat" igual a 1795000060
 
 	@FR-073 @BR-025
@@ -38,7 +38,7 @@ Característica: Contenido y firma de los tokens
 	@FR-074 @BR-004 @BR-008
 	Escenario: Claims del access token con usuario
 		Cuando el servidor emite el access token
-		Entonces incluye "iss" igual a "https://idp.yimall.co", "sub" igual a "u-1", "client_id" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, un "jti" y "scope" igual a "openid profile"
+		Entonces incluye "iss" igual a "https://idp.yimall.co", "sub" igual a "7d4f0c1e-3b52-4a0e-9a53-0c4b1f5f2a10", "client_id" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, un "jti" y "scope" igual a "openid profile"
 		Y incluye "auth_time" igual a 1795000000 y "acr" igual a "mfa"
 
 	@FR-074
@@ -61,7 +61,7 @@ Característica: Contenido y firma de los tokens
 	@FR-076 @BR-005 @BR-008 @BR-029
 	Escenario: Claims del ID token
 		Cuando el servidor emite el ID token
-		Entonces incluye "iss" igual a "https://idp.yimall.co", "sub" igual a "u-1", "aud" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, "auth_time" igual a 1795000000, "acr" igual a "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce" igual a "n-1"
+		Entonces incluye "iss" igual a "https://idp.yimall.co", "sub" igual a "7d4f0c1e-3b52-4a0e-9a53-0c4b1f5f2a10", "aud" igual a "app-web", "iat" igual a 1795000060, "exp" igual a 1795000960, "auth_time" igual a 1795000000, "acr" igual a "mfa", "amr" igual a ["pwd","otp","mfa"] y "nonce" igual a "n-1"
 
 	@FR-076
 	Escenario: ID token sin nonce cuando la solicitud no lo traía
@@ -87,7 +87,7 @@ Característica: Contenido y firma de los tokens
 		Entonces el ID token se entrega solo firmado
 
 	@FR-079
-	Escenario: Claims pedidos para el ID token (pendiente de OQ-005)
+	Escenario: Claims pedidos para el ID token
 		Dado que "claims" pide "email" y "name" para el ID token
 		Y el usuario consintió ambos y su cuenta solo tiene "email" igual a "ana@yimall.co"
 		Cuando el servidor emite el ID token
@@ -95,10 +95,11 @@ Característica: Contenido y firma de los tokens
 		Y no incluye "name"
 
 	@FR-080
-	Escenario: El sub es el mismo para todos los clientes (pendiente de OQ-005)
-		Dado que el usuario "u-1" autoriza a "app-web" y a "app-otra"
+	Escenario: El sub es el mismo para todos los clientes
+		Dado que el usuario "7d4f0c1e-3b52-4a0e-9a53-0c4b1f5f2a10" autoriza a "app-web" y a "app-otra"
 		Cuando el servidor emite un ID token para cada cliente
 		Entonces ambos tienen el mismo "sub", igual al identificador estable de la cuenta que entrega "identity-and-accounts"
+		Y ese "sub" es un UUID versión 4
 ```
 
 ## Reglas de negocio aplicadas
@@ -121,7 +122,7 @@ N/A — no hay pantalla.
 | Access token | JWT RS256, `typ` `at+jwt`; `iss`, `sub`, `aud`, `client_id`, `iat`, `exp`, `jti`, `scope`, (`auth_time`, `acr`) | RFC 9068 |
 | ID token | JWS con el `id_token_signed_response_alg` del cliente; opcionalmente JWE | OpenID Connect Core, secciones 2 y 10.2 |
 | Firma | operación de `key-management` | FR-021 de `key-management` |
-| Claims del usuario y `sub` | contrato con `identity-and-accounts` | OQ-005 |
+| Claims del usuario y `sub` | `sub` UUID versión 4 y claims | FR-045 y FR-046 de `identity-and-accounts` |
 
 ## Fuera del alcance de esta historia
 
@@ -130,24 +131,24 @@ N/A — no hay pantalla.
 
 ## Preguntas abiertas
 
-- OQ-005: contrato con `identity-and-accounts` (identificador `sub`, claims disponibles y estado de la cuenta); bloquea FR-079 y FR-080.
+- ninguna
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — tokens estándar que cualquier librería verifica.
-- [ ] **Estimable** — falta el contrato con `identity-and-accounts` (OQ-005).
+- [x] **Estimable** — reglas y contratos definidos.
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — FR-079 y FR-080 no se pueden verificar sin OQ-005.
+- [x] **Comprobable** — cada criterio se verifica con pruebas.
 
 ## Definición de listo
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [ ] Ninguna pregunta abierta bloquea esta historia.
+- [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

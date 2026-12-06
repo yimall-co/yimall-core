@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-034, FR-035, FR-036, BR-014 |
+| Requisitos cubiertos | FR-034, FR-035, FR-036, BR-014, FR-039 |
 | Depende de | US-001, US-013 |
 
 ## Historia
@@ -49,11 +49,20 @@ Característica: Consultas del administrador
 			| solicitante                                    | código | error           |
 			| una solicitud sin autenticar                   | 401    | unauthenticated |
 			| un usuario autenticado que no es administrador | 403    | forbidden       |
+
+	@FR-039 @BR-014
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando consulta las claves o los eventos de auditoría
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y no se devuelve ningún dato
 ```
 
 ## Reglas de negocio aplicadas
 
 - BR-014: códigos de rechazo de la API de administración.
+- BR-014 y FR-039: un administrador autenticado sin `mfa` recibe 401 `insufficient_user_authentication` (RFC 9470).
 
 ## Notas de UX/UI
 
@@ -89,7 +98,7 @@ N/A — el contexto no tiene interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

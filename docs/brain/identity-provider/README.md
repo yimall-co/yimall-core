@@ -40,10 +40,11 @@ El ámbito actual define la documentación específica para el desarrollo de un 
 
 El stack tecnológico definido en la tabla a continuación únicamente hace parte del ámbito del ***identity-provider***. Cada aplicación o módulo perteneciente al proyecto general tiene definido su propio stack tecnológico (es decir, no hay stack global).
 
-| Componente | Valor |
-| -------- | ---- |
-| Lenguaje de programación | Rust |
-| Manejador de paquetes | Cargo |
+| Componente | Valor | Fuente |
+| -------- | ---- | --- |
+| Lenguaje de programación | Rust | ... |
+| Manejador de paquetes | Cargo | ... |
+| Object Relational Mapper (ORM) | SeaORM (Rust) | [Documentación](https://www.sea-ql.org/SeaORM/docs) |
 
 ## Contextos delimitados (Bounded Contexts)
 

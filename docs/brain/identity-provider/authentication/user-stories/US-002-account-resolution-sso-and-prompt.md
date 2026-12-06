@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-26; pendiente de OQ-004 para el formato del teléfono en FR-015) |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, FR-016, FR-018, FR-019, FR-020, FR-021, FR-092, BR-003, BR-018, BR-023, BR-029 |
 | Depende de | [US-001](US-001-authorization-contract.md), [US-006](US-006-session-lifecycle.md) |
@@ -17,7 +17,7 @@
 
 Al recibir una solicitud pendiente, el servicio de autenticación determina la cuenta en este orden: `sub` de `id_token_hint`, cuenta de `login_hint`, única sesión válida del navegador (BR-023). Después decide si basta la sesión (SSO), si hay que reautenticar (`prompt=login`, `max_age` superado), si hay que mostrar la selección de cuenta (`prompt=select_account` o varias sesiones sin hint) o, con `prompt=none`, qué error devolver a `authorization`. Si la solicitud no pide `acr`, cualquier `acr` de la sesión sirve para el SSO (FR-007). Si la sesión es `pwd`, el usuario tiene al menos un factor, la solicitud pide `mfa` y `prompt` no es `none`, solo se pide el segundo factor y la sesión sube a `mfa` sin cambiar `auth_time` (FR-092, BR-029). El diagrama "Decisión al recibir una solicitud pendiente" de la sección 11 del SPEC resume el flujo.
 
-El formato válido de un teléfono como identificador es la OQ-004: mientras siga abierta, solo se verifica que un `login_hint` sin formato de correo ni de teléfono se ignora usando un correo válido y un valor claramente mal formado; el criterio para teléfonos queda pendiente. El caso de sesión `pwd` de un usuario sin factor con `mfa` pedido (FR-017) está en [US-005](US-005-factor-enrollment-during-login.md).
+El identificador es solo el correo: un `login_hint` sin formato de correo, por ejemplo un teléfono, se ignora (BR-003). La re-aceptación de términos, que también se aplica con SSO, está en [US-017](US-017-terms-re-acceptance.md).
 
 ## Criterios de aceptación
 
@@ -133,11 +133,16 @@ Característica: Cuenta de la solicitud, SSO y prompt
 		Entonces se muestra la pantalla de inicio de sesión con el identificador "ana@yimall.co" prellenado
 
 	@FR-015 @BR-018
-	Escenario: login_hint mal formado se ignora
+	Esquema del escenario: login_hint sin formato de correo se ignora
 		Dado el navegador no tiene sesiones
-		Y "req-1" trae "login_hint=%%no-es-un-identificador%%"
+		Y "req-1" trae "login_hint=<valor>"
 		Cuando se procesa "req-1"
 		Entonces se muestra la pantalla de inicio de sesión sin identificador prellenado
+
+		Ejemplos:
+			| valor                    |
+			| %%no-es-un-correo%%      |
+			| +573001234567            |
 
 	@FR-016
 	Escenario: id_token_hint de una cuenta sin sesión prellena su identificador
@@ -182,7 +187,7 @@ Característica: Cuenta de la solicitud, SSO y prompt
 
 ## Reglas de negocio aplicadas
 
-- BR-003: el identificador es el correo o el teléfono de la cuenta.
+- BR-003: el identificador es solo el correo de la cuenta.
 - BR-018: `login_hint` prellena el identificador y elige la sesión de esa cuenta; uno mal formado se ignora.
 - BR-023: orden `id_token_hint` → `login_hint` → única sesión válida del navegador.
 - BR-029: sin `acr_values` cualquier `acr` de la sesión sirve para SSO; una sesión `pwd` de un usuario con factor sube a `mfa` pidiendo solo el segundo factor, sin cambiar `auth_time`.
@@ -197,7 +202,7 @@ Característica: Cuenta de la solicitud, SSO y prompt
 
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
-| `login_hint` | correo o teléfono; si no, se ignora | Formato del teléfono: OQ-004 |
+| `login_hint` | correo; si no, se ignora | BR-003 |
 | `sub` de `id_token_hint` | ya validado por `authorization` | — |
 | `max_age` | segundos; `0` siempre reautentica | Se compara con `auth_time` de la sesión |
 | Errores devueltos | `login_required`, `account_selection_required`, `interaction_required` | Solo con `prompt=none` |
@@ -211,7 +216,7 @@ Característica: Cuenta de la solicitud, SSO y prompt
 
 ## Preguntas abiertas
 
-- OQ-004: formato válido del teléfono como identificador. Bloquea solo la parte de FR-015 referida a teléfonos; los escenarios de correo y de valor mal formado no dependen de ella.
+- ninguna
 
 ## Verificación INVEST
 
@@ -220,15 +225,15 @@ Característica: Cuenta de la solicitud, SSO y prompt
 - [x] **Valiosa** — el usuario inicia sesión una vez para todas las aplicaciones.
 - [x] **Estimable** — el flujo de decisión está definido en el SPEC.
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — FR-015 para teléfonos no se puede verificar hasta resolver OQ-004.
+- [x] **Comprobable** — cada criterio se verifica con pruebas.
 
 ## Definición de listo
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [ ] Ninguna pregunta abierta bloquea esta historia (OQ-004 bloquea solo la parte de teléfonos de FR-015).
+- [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

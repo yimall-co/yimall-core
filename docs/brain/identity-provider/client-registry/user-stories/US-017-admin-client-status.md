@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-066, FR-068, FR-070, FR-075, FR-076, FR-077, FR-078, FR-079, FR-094, BR-009, BR-022 |
+| Requisitos cubiertos | FR-066, FR-068, FR-070, FR-075, FR-076, FR-077, FR-078, FR-079, FR-094, BR-009, BR-022, FR-096 |
 | Depende de | US-001 |
 
 ## Historia
@@ -99,11 +99,20 @@ Característica: Cambios de estado de un cliente por el administrador
 	Escenario: Un cambio de estado de un client_id inexistente responde 404
 		Cuando el administrador intenta suspender el cliente "zzzz0000000000000000000000000000zz"
 		Entonces el registro responde con código 404 y el error "not_found"
+
+	@FR-096 @BR-022
+	Escenario: Administrador autenticado sin mfa
+		Dado un access token válido con "acr=pwd" de una cuenta administradora activa
+		Cuando pide suspender el cliente "app-web"
+		Entonces se responde 401 con el error "insufficient_user_authentication"
+		Y la cabecera "WWW-Authenticate" contiene "insufficient_user_authentication" y 'acr_values="mfa"'
+		Y el estado del cliente no cambia
 ```
 
 ## Reglas de negocio aplicadas
 
 - BR-009: activo ↔ suspendido (reversible); activo o suspendido → revocado (definitivo).
+- BR-022 y FR-096: un administrador autenticado sin `mfa` recibe 401 `insufficient_user_authentication` (RFC 9470).
 
 ## Notas de UX/UI
 
@@ -146,7 +155,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

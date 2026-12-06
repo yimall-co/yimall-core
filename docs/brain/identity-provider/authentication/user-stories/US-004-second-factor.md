@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2026-12-06) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-029, FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, BR-001, BR-005, BR-008, BR-009, BR-017, BR-029 |
 | Depende de | [US-003](US-003-password-login.md) |
@@ -92,7 +92,8 @@ Característica: Segundo factor
 	Esquema del escenario: Tolerancia de un paso en TOTP
 		Dado "u-42" tiene inscrito un factor TOTP
 		Cuando el usuario envía el código TOTP del paso <paso>
-		Entonces el código <resultado>
+		Entonces se pide a "identity-and-accounts" que lo compruebe
+		Y el código <resultado>
 
 		Ejemplos:
 			| paso       | resultado   |
@@ -106,7 +107,7 @@ Característica: Segundo factor
 	Escenario: Un TOTP no se reutiliza en el mismo paso
 		Dado "u-42" tiene inscrito un factor TOTP
 		Y el código "492039" fue aceptado para "u-42" en el paso actual
-		Cuando se envía otra vez "492039" en el mismo paso
+		Cuando se envía otra vez "492039" en el mismo paso e "identity-and-accounts" responde que no es válido
 		Entonces el código se rechaza
 
 	@FR-037 @BR-001 @BR-009
@@ -143,7 +144,7 @@ Característica: Segundo factor
 - BR-001: los códigos de respaldo los guarda y marca `identity-and-accounts`.
 - BR-005: contraseña y segundo factor → `acr` `mfa`, `amr` `["pwd","otp","mfa"]`.
 - BR-008: código por correo de 6 dígitos, 10 minutos, un solo uso, 5 intentos, 3 envíos cada 15 minutos por cuenta, sumando todos los propósitos.
-- BR-009: TOTP SHA-1, 6 dígitos, 30 segundos, ±1 paso, sin reutilizar.
+- BR-009: TOTP SHA-1, 6 dígitos, 30 segundos, ±1 paso, sin reutilizar; lo comprueba `identity-and-accounts`.
 - BR-029: el límite de 3 códigos por correo es uno solo por cuenta para todos los propósitos.
 - BR-017: si falla el correo de un código se ofrecen los otros factores; nunca se omite el segundo factor.
 
@@ -156,7 +157,7 @@ Pantalla «Segundo factor» (sección 9 del SPEC): factores inscritos (código d
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
 | Código por correo | 6 dígitos; 10 min; ≤ 5 intentos; ≤ 3 envíos en 15 min por cuenta, sumando todos los propósitos | Se guarda solo su hash (sección 12) |
-| Código TOTP | 6 dígitos; paso 30 s; ±1 | RFC 6238 |
+| Código TOTP | 6 dígitos; paso 30 s; ±1 | RFC 6238; FR-088 y FR-089 de `identity-and-accounts` |
 | Código de respaldo | un solo uso | Marcado en `identity-and-accounts` |
 | Proveedor de correo | SMTP | Fallo → FR-039 |
 
@@ -186,7 +187,7 @@ Pantalla «Segundo factor» (sección 9 del SPEC): factores inscritos (código d
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26; re-aprobada el 2026-11-26 tras v0.4.0).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

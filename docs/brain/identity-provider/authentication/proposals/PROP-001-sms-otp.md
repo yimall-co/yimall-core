@@ -14,7 +14,7 @@ Permitir que el usuario final inscriba su teléfono y reciba por SMS un código 
 
 ## Problema u oportunidad
 
-En el MVP, el segundo factor es TOTP, código por correo o código de respaldo. Un usuario sin app autenticadora y con acceso limitado a su correo desde el móvil no tiene un factor cómodo. Un código por SMS es un canal familiar para muchos usuarios, sobre todo porque el teléfono ya puede ser identificador de la cuenta (BR-003).
+En el MVP, el segundo factor es TOTP, código por correo o código de respaldo. Un usuario sin app autenticadora y con acceso limitado a su correo desde el móvil no tiene un factor cómodo. Un código por SMS es un canal familiar para muchos usuarios.
 
 ## Por qué queda fuera del MVP
 
@@ -45,13 +45,12 @@ Durante la entrevista del SPEC se eligió un proveedor SMS como sistema externo,
 - ¿Qué proveedor SMS concreto y con qué contrato y coste?
 - ¿Se reutilizan los límites del código por correo (6 dígitos, 10 minutos, 5 intentos, 3 envíos cada 15 minutos) o se definen otros?
 - ¿Qué valor de `amr` se entrega para el SMS?
-- ¿Requiere el formato de teléfono de OQ-004?
 - ¿Se admite SMS como segundo factor en la recuperación de contraseña?
 
 ## Criterios de promoción
 
 - Decisión del usuario.
-- OQ-004 (formato del teléfono) resuelta.
+- Verificación del teléfono disponible ([PROP-005 de `identity-and-accounts`](../../identity-and-accounts/proposals/PROP-005-phone-verification.md)).
 - Proveedor SMS contratado y límites definidos.
 
 ## Registro de decisiones
@@ -59,3 +58,4 @@ Durante la entrevista del SPEC se eligió un proveedor SMS como sistema externo,
 | Fecha | Decisión | Por |
 |---|---|---|
 | 2026-11-26 | Propuesta: proveedor SMS elegido como sistema externo, factor fuera del MVP | Usuario |
+| 2026-12-02 | El teléfono deja de ser identificador: es solo un dato de contacto en E.164 (OQ-004 respondida) | Usuario |
