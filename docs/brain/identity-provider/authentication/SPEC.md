@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.8.0 |
+| Versión | 0.9.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2026-12-06 |
-| Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017), [RFC 10027](https://www.rfc-editor.org/rfc/rfc10027), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md) |
+| Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017), [RFC 10027](https://www.rfc-editor.org/rfc/rfc10027), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0 |
 
 **Convenciones del documento.**
 
@@ -92,6 +92,7 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 | --- | --- | --- |
 | Usuario final | Persona con cuenta en `identity-and-accounts` que usa un navegador. Hay un único tipo (BR-002). | Iniciar sesión, elegir cuenta, introducir o inscribir un segundo factor, recuperar su contraseña, confirmar un dispositivo, confirmar o rechazar el cierre de sesión, cancelar. |
 | `authorization` (interno) | Contexto que orquesta el flujo OAuth 2.0 / OpenID Connect. | Redirigir al usuario con una solicitud pendiente; leer el resultado; pedir confirmación y cierre de una sesión; resolver un `user_code` y recibir la decisión del dispositivo. Recibe el aviso de sesiones cerradas para revocar sus tokens. |
+| `consent-and-grants` (interno) | Contexto que muestra la pantalla de consentimiento. | Preguntar si el navegador tiene una sesión válida de un `sub` dado (FR-105). |
 | `identity-and-accounts` (interno) | Dueño de las cuentas, del `sub` y de las credenciales. | Buscar cuentas, verificar contraseñas, guardar contraseñas y factores, informar el estado de la cuenta y avisar de bajas. Autentica al administrador. |
 | Administrador | Operador del Identity Provider, autenticado por `identity-and-accounts`. | Solo consultar la auditoría de este contexto (BR-022). |
 | Proveedor de correo (externo, SMTP) | Servidor SMTP configurable. | Entregar códigos de un solo uso y avisos de seguridad. |
@@ -146,6 +147,7 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 	- Correo por SMTP genérico configurable.
 - **Dependencias:**
 	- `authorization`: entrega la solicitud pendiente, lee el resultado y revoca los tokens de las sesiones cerradas (BR-015 de `authorization`). Este documento responde la parte de `authentication` de su OQ-001 y exige cambios allí: `amr` en el resultado y en el ID token, el error `account_selection_required`, la revocación por cierre de sesión con causa (baja de cuenta, recuperación de contraseña, cambio de contraseña) y el flujo de dispositivo RFC 8628 (`device_authorization_endpoint`, grant `urn:ietf:params:oauth:grant-type:device_code`), que hoy no especifica (OQ-005).
+	- `consent-and-grants`: antes de mostrar la pantalla de consentimiento, pregunta si el navegador tiene una sesión válida del `sub` de la solicitud pendiente (FR-105; FR-012 de [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0). El consentimiento del flujo de dispositivo usa el mismo contrato (FR-009 de ese contexto; OQ-005).
 	- `identity-and-accounts`: capacidades de la sección 15, especificadas en su [SPEC](../identity-and-accounts/SPEC.md) (respuesta a OQ-001).
 	- Proveedor de correo (SMTP) y API de contraseñas filtradas (sección 15).
 
@@ -262,6 +264,7 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA y sin
 | FR-051 | Cuando una sesión se cierra o expira, el servicio de autenticación deberá borrar sus datos. | BR-020. | prueba |
 | FR-052 | Cuando el servicio de autenticación cierra una sesión, deberá avisar a `authorization` el `sid` y la causa (cierre de sesión, baja de cuenta, recuperación de contraseña, cambio de contraseña) para que revoque sus tokens. | BR-015 de `authorization`; BR-013, BR-014, BR-026, BR-030. | prueba |
 | FR-053 | Cuando una sesión expira, el servicio de autenticación deberá avisar a `authorization` su `sid` con la causa `expiración` para que revoque sus tokens, incluidos los de `offline_access`. | BR-026; RFC 10017 (vida del refresh token ligada a la sesión). | prueba |
+| FR-105 | Cuando `consent-and-grants` pregunte si el navegador tiene una sesión válida de un `sub` dado, el servicio de autenticación deberá responder sí o no. | FR-012 de `consent-and-grants` (Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)); un navegador puede tener varias sesiones válidas (BR-007), por eso se pregunta por un `sub` concreto. | prueba |
 
 ### 10.7 Cierre de sesión
 
@@ -580,6 +583,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `authorization` (entrada) | Redirección con el identificador de la solicitud pendiente; lectura de `prompt`, `max_age`, `acr_values`, `login_hint`, `sub` de `id_token_hint`. | BR-019; OQ-001 de `authorization` |
 | `authorization` (salida) | Resultado: `sub`, `auth_time`, `acr`, `amr`, `sid`, o `cancelado`, `login_required`, `account_selection_required`, `interaction_required`; confirmación y cierre de sesión; aviso de sesión cerrada con causa; decisión de dispositivo. | FR-003 a FR-005, FR-052, FR-057, FR-083, FR-084; OQ-005 |
+| `consent-and-grants` (entrada) | ¿El navegador tiene una sesión válida de un `sub` dado? Respuesta sí o no. | FR-105; FR-012 de [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0 |
 | `identity-and-accounts` | Buscar cuenta por correo o `sub`; verificar contraseña; estado de la cuenta; listar factores; guardar factor TOTP o de correo; comprobar TOTP; guardar y marcar códigos de respaldo; guardar nueva contraseña; avisos de baja; petición de cierre por cambio de contraseña; autorregistro y vuelta desde él; términos; comprobar al administrador. | [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md): FR-028, FR-036 a FR-044, FR-049, FR-058 a FR-062, FR-083, FR-084, FR-100, FR-088, FR-089, FR-095, FR-096 |
 | Servidor SMTP | Envío de códigos y avisos de seguridad. | Configuración del despliegue |
 | API Have I Been Pwned (k-anonymity) | Comprobar contraseñas filtradas. | <https://haveibeenpwned.com/API/v3#PwnedPasswords> |
@@ -600,7 +604,7 @@ stateDiagram-v2
 | OQ-002 | ¿Qué contiene la lista local de contraseñas filtradas, de dónde sale y cómo se actualiza? | Usuario | FR-065 | abierta |
 | OQ-003 | ¿Cuánto se espera a la API de contraseñas filtradas antes de usar la lista local? | Usuario | FR-065 | respondida (2026-11-26): 2 segundos. Aplicado en FR-065 y BR-028. |
 | OQ-004 | ¿Qué formato tiene un teléfono válido como identificador (por ejemplo E.164)? | Usuario / `identity-and-accounts` | FR-015 | respondida (2026-12-02): el teléfono no es un identificador. Aplicado en FR-015 y BR-003. |
-| OQ-005 | ¿Cómo especifica `authorization` el flujo de dispositivo RFC 8628 (`device_authorization_endpoint`, formato y vida del `user_code`, intervalo de sondeo, grant `device_code`, si pasa por `consent-and-grants`)? ¿Se exige también la re-aceptación de términos (FR-096 a FR-100) en la verificación del dispositivo? | Usuario / `authorization` | FR-077 a FR-084 | abierta |
+| OQ-005 | ¿Cómo especifica `authorization` el flujo de dispositivo RFC 8628 (`device_authorization_endpoint`, formato y vida del `user_code`, intervalo de sondeo, grant `device_code`, si pasa por `consent-and-grants`)? ¿Se exige también la re-aceptación de términos (FR-096 a FR-100) en la verificación del dispositivo? Decidido (2026-12-06): el consentimiento del flujo de dispositivo usa el mismo contrato de `consent-and-grants` (FR-009 de ese contexto, bloqueado por su OQ-001). | Usuario / `authorization` | FR-077 a FR-084 | abierta |
 | OQ-006 | ¿Qué orden de prioridad tienen `id_token_hint`, `login_hint` y la única sesión del navegador para determinar la cuenta? | Usuario | FR-006 | respondida (2026-11-26): `id_token_hint` → `login_hint` → única sesión. Aplicado en FR-006 y BR-023. |
 | OQ-007 | Con una sesión `pwd` válida de un usuario sin factor y una solicitud que pide `mfa`, ¿se inscribe el factor sin pedir de nuevo la contraseña? | Usuario | FR-017 | respondida (2026-11-26): se pide de nuevo la contraseña. Aplicado en FR-017 y BR-024. |
 | OQ-008 | Al reautenticar la misma cuenta en el mismo navegador, ¿se conserva el `sid` (los tokens siguen ligados a la sesión) o se crea uno nuevo? | Usuario | FR-047 | respondida (2026-11-26): se conserva el `sid`. Aplicado en FR-047 y BR-025. |
@@ -637,6 +641,7 @@ stateDiagram-v2
 | FR-096 a FR-100 | [US-017](user-stories/US-017-terms-re-acceptance.md) | cubierto |
 | FR-101 | [US-018](user-stories/US-018-password-change-closes-sessions.md) | cubierto |
 | FR-102 | [US-013](user-stories/US-013-audit-trail-and-admin-query.md) | cubierto |
+| FR-105 | [US-019](user-stories/US-019-session-check-for-consent.md) | cubierto |
 | BR-002 | [US-003](user-stories/US-003-password-login.md) | cubierto |
 | BR-030 | [US-007](user-stories/US-007-logout.md), [US-011](user-stories/US-011-security-notifications.md), [US-018](user-stories/US-018-password-change-closes-sessions.md) | cubierto |
 | BR-031 | [US-017](user-stories/US-017-terms-re-acceptance.md) | cubierto |
@@ -669,3 +674,4 @@ Propuestas sin planificar en `identity-and-accounts` (BR-022): [PROP-001](../ide
 | 0.6.0 | 2026-12-03 | Cambios exigidos por el SPEC de `identity-and-accounts`: OQ-001 y OQ-004 respondidas; el identificador es solo el correo; TOTP comprobado por `identity-and-accounts`. Añadidos FR-093 a FR-102 y BR-030 a BR-033; modificados FR-007, FR-015, FR-021, FR-022, FR-024, FR-025, FR-035, FR-036, FR-042, FR-052, FR-058, FR-075, FR-085, FR-088, BR-001, BR-003, BR-009, BR-012, BR-014, BR-022 y BR-026. Añadidas US-016 a US-018; Abierta OQ-015. US-002 a US-005, US-007, US-008, US-011 y US-013 pendientes de re-aprobación | Usuario y Claude |
 | 0.7.0 | 2026-12-03 | Respondida OQ-015: modificados FR-099 y BR-031, y ampliada US-017. Confirmados por el usuario FR-085, FR-094 y FR-095 | Usuario y Claude |
 | 0.8.0 | 2026-12-06 | Revisión interactiva de historias (Usuario, 2026-12-06). Añadidos FR-103 (confirmar de nuevo un aviso de baja o una petición de cierre repetidos, como FR-107 de `authorization`) y FR-104 (volver del autorregistro con «ya tengo cuenta / iniciar sesión», FR-100 de `identity-and-accounts`); modificados BR-014, BR-030 y BR-032 (aplica a). Decisión sin cambio de comportamiento: si la solicitud pendiente caduca durante el autorregistro, `identity-and-accounts` muestra su página de confirmación (FR-085) y la persona vuelve a entrar desde la aplicación; añadido el caso límite. OQ-005 amplía su pregunta: re-aceptación de términos en la verificación del dispositivo. US-002, US-003, US-004, US-005, US-007, US-008, US-011, US-016, US-017 y US-018 aprobadas (pasan a `ready`); US-013 aprobada, sigue en `draft` por OQ-005. En US-013, `acr_values="mfa"` va entre comillas como en FR-102 | Usuario y Claude |
+| 0.9.0 | 2026-12-06 | Cambio exigido por el SPEC de `consent-and-grants` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)). Añadido FR-105 (responder a `consent-and-grants` si el navegador tiene una sesión válida de un `sub` dado; FR-012 de ese contexto). OQ-005 anota que el consentimiento del flujo de dispositivo usa el mismo contrato (sigue abierta). Actualizados actores, dependencias, interfaces y trazabilidad; añadida US-019 | Usuario y Claude |

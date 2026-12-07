@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.8.1 |
+| Versión | 0.9.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2026-12-06 |
-| Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md) |
+| Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0 |
 
 **Convenciones del documento.**
 
@@ -92,7 +92,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Integrador con token | Integrador que presenta un initial access token válido. | Lo mismo que el integrador, y además registrar clientes con `client_credentials`. |
 | Cliente registrado | La aplicación ya registrada, que se identifica con su registration access token. | Leer, actualizar y eliminar su propio registro mientras esté activo. No puede cambiar su nivel de confianza ni su estado salvo eliminándose. |
 | Administrador | Persona que opera el Identity Provider. Se autentica mediante el contexto `identity-and-accounts`, fuera del alcance de este documento. | Emitir y revocar initial access tokens, consultar clientes y eventos de auditoría, suspender, reactivar, revocar, promover a propio, degradar a tercero y rotar el `client_secret`. No puede modificar los metadatos de un cliente (BR-018). |
-| Contextos internos | Otros bounded contexts del Identity Provider (`authorization`, `consent-and-grants`) que necesitan los datos de un cliente. | Consultar un cliente por `client_id` y verificar su credencial de forma síncrona, en el momento de cada operación (BR-019). |
+| Contextos internos | Otros bounded contexts del Identity Provider (`authorization`, `consent-and-grants`) que necesitan los datos de un cliente. | Consultar un cliente por `client_id` y verificar su credencial de forma síncrona, en el momento de cada operación (BR-019). `consent-and-grants` recibe además los avisos de revocación y de cambio de nivel de confianza de un cliente (FR-097 a FR-099). |
 
 ## 7. Glosario
 
@@ -150,7 +150,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 - **Dependencias:**
 	- `identity-and-accounts`: autentica y autoriza al administrador (respuesta a OQ-006).
 	- `authorization`: consulta de forma síncrona los datos y el estado del cliente, exige PKCE y niega el acceso a un cliente revocado (BR-019). Suspender un cliente bloquea la emisión de tokens y revoca para siempre los ya emitidos (BR-012 de `authorization`; respuesta a OQ-029).
-	- `consent-and-grants`: usará el nivel de confianza para decidir sobre el consentimiento.
+	- `consent-and-grants`: consulta de forma síncrona el cliente (FR-085) y usa su nivel de confianza y su estado para decidir sobre el consentimiento: un cliente propio no pide consentimiento (BR-002 de `consent-and-grants`); un cliente no activo no recibe consentimiento, uno revocado pierde sus concesiones y un cambio de nivel de confianza las recorta a los scopes registrados vigentes (BR-008 de `consent-and-grants`). Recibe avisos de revocación y de cambio de nivel de confianza, con reintentos hasta que los confirme (FR-097 a FR-099; [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, FR-040, FR-042, FR-051 y FR-052).
 	- `key-management`: catálogo de algoritmos de firma y cifrado que admite el Identity Provider ([SPEC de key-management](../key-management/SPEC.md), FR-030; resuelve OQ-003 y OQ-004).
 
 ## 9. Visión general de la solución
@@ -324,6 +324,13 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | FR-094 | Si el administrador consulta, cambia de estado, cambia de nivel de confianza o rota el `client_secret` de un `client_id` inexistente, entonces el registro deberá responder con código 404 y el error `not_found`. | Respuesta a OQ-026; código de BR-022. | prueba |
 | FR-095 | Cuando un contexto interno consulte un `client_id` inexistente, el registro deberá responder con un resultado «no encontrado», distinto de los datos de un cliente revocado. | El contexto que consulta decide la respuesta a su cliente (por ejemplo, `authorization` responde `invalid_client`); respuesta a OQ-026. | prueba |
 
+### 10.12 Avisos a `consent-and-grants`
+
+| ID | Requisito | Justificación | Verificación |
+|---|---|---|---|
+| FR-097 | Cuando un cliente pase a revocado, el registro deberá avisar a `consent-and-grants` con su `client_id`. | FR-040 de `consent-and-grants` (Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)); la revocación la hace el administrador (FR-077) o el propio cliente al eliminarse (FR-065), BR-009. | prueba |
+| FR-098 | Cuando el registro cambie el nivel de confianza de un cliente, deberá avisar a `consent-and-grants` con su `client_id` y el nuevo nivel de confianza. | FR-042, FR-051 y FR-052 de `consent-and-grants` (Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)); FR-080 a FR-082. | prueba |
+| FR-099 | Si `consent-and-grants` no confirma un aviso, entonces el registro deberá reintentarlo a 1 segundo y duplicar el intervalo hasta un máximo de 5 minutos, sin límite de intentos, hasta que lo confirme. | Mismo criterio que FR-050 de `identity-and-accounts`; FR-043 de `consent-and-grants` confirma sin reaplicar los avisos repetidos (Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)). | prueba |
 
 ## 11. Reglas de negocio y flujos
 
@@ -495,6 +502,7 @@ sequenceDiagram
 | Límites | Redirect URI con fragmento o comodín | 400 `invalid_redirect_uri` | FR-031, FR-032 |
 | Límites | Cliente `web` con `http://127.0.0.1` | 400 `invalid_redirect_uri` (solo `http://localhost` se admite en web) | FR-033 |
 | Fallo externo | `jwks_uri` inaccesible o sin claves válidas al registrar o actualizar | 400 `invalid_client_metadata` | FR-092 |
+| Fallo externo | `consent-and-grants` no confirma un aviso de revocación o de cambio de nivel de confianza | Se reintenta a 1 segundo duplicando el intervalo hasta 5 minutos, sin límite de intentos, hasta que lo confirme | FR-099 |
 | Fallo externo | Falla el almacenamiento al crear el cliente | No se devuelve 201, no se marca el initial access token como usado y no se emite evento | FR-001, FR-009 |
 
 ## 14. Requisitos no funcionales
@@ -522,6 +530,7 @@ sequenceDiagram
 | Uso de tokens Bearer | Presentación del initial access token y del registration access token | [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750) |
 | API de administración | Operaciones del administrador | Contrato por definir en el diseño; autenticación delegada en `identity-and-accounts` |
 | Consulta para contextos internos | Datos del cliente y verificación del secreto | Contrato síncrono (BR-019); detalle por definir con `authorization` |
+| Avisos a `consent-and-grants` | Revocación y cambio de nivel de confianza de un cliente, con reintentos hasta confirmarse | FR-097 a FR-099; [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, FR-040, FR-042, FR-043 y FR-051 |
 | Contexto `key-management` | Catálogo de algoritmos que admite el Identity Provider | [SPEC de key-management](../key-management/SPEC.md), FR-030 |
 
 ## 16. Consideraciones de entrega
@@ -575,7 +584,7 @@ sequenceDiagram
 
 Historias `ready` (20): US-001, US-002, US-003, US-004, US-005, US-006, US-007, US-008, US-009, US-010, US-011, US-012, US-014, US-015, US-016, US-017, US-018, US-019, US-020, US-021.
 
-Historias `draft` (2): US-013, US-022.
+Historias `draft` (3): US-013, US-022, US-023.
 
 | Requisito | Historias de usuario | Estado |
 |---|---|---|
@@ -675,6 +684,9 @@ Historias `draft` (2): US-013, US-022.
 | FR-094 | [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md) | cubierto |
 | FR-095 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
 | FR-096 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
+| FR-097 | [US-023](user-stories/US-023-consent-and-grants-notices.md) | cubierto |
+| FR-098 | [US-023](user-stories/US-023-consent-and-grants-notices.md) | cubierto |
+| FR-099 | [US-023](user-stories/US-023-consent-and-grants-notices.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-open-registration.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
 | BR-002 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
 | BR-003 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-008](user-stories/US-008-token-registration.md) | cubierto |
@@ -735,3 +747,4 @@ Historias `draft` (2): US-013, US-022.
 | 0.7.0 | 2026-11-24 | Ajustes desde `authorization`: `offline_access` pasa a scope base (BR-021 y glosario; BR-010 de `authorization`); respuesta a OQ-029 (la suspensión bloquea y revoca para siempre los tokens; BR-012 de `authorization`). US-005, US-017, US-018 y US-020 actualizadas | Usuario y Claude |
 | 0.8.0 | 2026-12-03 | RFC 9470 en la API de administración (Usuario, 2026-12-03; BR-021 de `identity-and-accounts`): añadido FR-096; modificados FR-070 y BR-022. US-015, US-016, US-017, US-018, US-019 pendientes de re-aprobación | Usuario y Claude |
 | 0.8.1 | 2026-12-06 | El usuario aprueba de nuevo US-015 a US-019 (pasan a `ready`); en sus escenarios de RFC 9470, `acr_values="mfa"` va entre comillas como en FR-096. Corregida la lista de historias por estado (US-007 es `ready`) y eliminado el bloque duplicado e incompleto de la matriz de trazabilidad | Usuario y Claude |
+| 0.9.0 | 2026-12-06 | Cambios exigidos por el SPEC de `consent-and-grants` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)): añadidos FR-097 (aviso de revocación de un cliente), FR-098 (aviso de cambio de nivel de confianza) y FR-099 (reintentos hasta confirmarse, mismo criterio que FR-050 de `identity-and-accounts`). La dependencia con `consent-and-grants` cita sus BR-002 y BR-008; actualizados actores, casos límite, interfaces y trazabilidad; añadida US-023 | Usuario y Claude |

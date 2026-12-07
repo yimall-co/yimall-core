@@ -111,7 +111,7 @@ N/A — requisitos no funcionales.
 
 ## Preguntas abiertas
 
-- Ninguna bloquea esta historia. La conformidad completa (NFR-006) solo se puede ejecutar cuando estén resueltas OQ-002, OQ-004 y OQ-014, que bloquean otras historias.
+- Ninguna bloquea esta historia. La conformidad completa (NFR-006) solo se puede ejecutar cuando estén resueltas OQ-002 y OQ-004, que bloquean otras historias (OQ-014 y OQ-017 se respondieron el 2026-12-06).
 
 ## Verificación INVEST
 

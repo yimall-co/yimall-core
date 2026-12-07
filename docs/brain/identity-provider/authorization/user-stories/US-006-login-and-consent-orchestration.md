@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24 y de nuevo el 2026-12-06; bloqueada por OQ-014 para el consentimiento) |
+| Estado | `draft` (aprobada el 2026-11-24 y de nuevo el 2026-12-06; actualizada el 2026-12-06 con el contrato de `consent-and-grants`, pendiente de re-aprobación; ninguna pregunta abierta la bloquea) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-119, FR-125, BR-009, BR-016, BR-022, BR-026, FR-127, BR-030 |
+| Requisitos cubiertos | FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-119, FR-125, BR-009, BR-016, BR-022, BR-026, FR-127, BR-030, FR-131, FR-132, FR-133, FR-134, FR-135 |
 | Depende de | US-001, US-002, US-003, US-004, US-005 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-El servidor de autorización solo orquesta (BR-022): guarda la solicitud pendiente, delega la autenticación en `authentication` y el consentimiento en `consent-and-grants`, y luego concede los scopes. Respeta `prompt`, `max_age`, `acr_values` (ya filtrados en US-005), `login_hint` e `id_token_hint`. La solicitud pendiente vive 10 minutos (BR-026). El contrato con `authentication` está acordado ([SPEC de authentication](../../authentication/SPEC.md) v0.8.0, BR-019): el servidor de autorización redirige el navegador con el identificador opaco de la solicitud pendiente, `authentication` lee de ella `prompt`, `max_age`, `acr_values`, `login_hint` y el `sub` de `id_token_hint`, y devuelve `sub`, `auth_time`, `acr`, `amr` y `sid`, o `cancelado`, `login_required`, `account_selection_required` o `interaction_required`. El contrato con `consent-and-grants` es la pregunta abierta OQ-014, que bloquea FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040; por eso la historia sigue en borrador. FR-119 solo se puede probar de extremo a extremo desde `consent-and-grants` con ese contrato.
+El servidor de autorización solo orquesta (BR-022): guarda la solicitud pendiente, delega la autenticación en `authentication` y el consentimiento en `consent-and-grants`, y luego concede los scopes. Respeta `prompt`, `max_age`, `acr_values` (ya filtrados en US-005), `login_hint` e `id_token_hint`. La solicitud pendiente vive 10 minutos (BR-026). El contrato con `authentication` está acordado ([SPEC de authentication](../../authentication/SPEC.md) v0.8.0, BR-019): el servidor de autorización redirige el navegador con el identificador opaco de la solicitud pendiente, `authentication` lee de ella `prompt`, `max_age`, `acr_values`, `login_hint` y el `sub` de `id_token_hint`, y devuelve `sub`, `auth_time`, `acr`, `amr` y `sid`, o `cancelado`, `login_required`, `account_selection_required` o `interaction_required`. El contrato con `consent-and-grants` también está acordado ([SPEC de consent-and-grants](../../consent-and-grants/SPEC.md) v0.2.0, BR-014; responde OQ-014): el servidor de autorización consulta de forma síncrona la decisión de consentimiento (`concedido`, `requerido` o `cliente_no_activo`); si es `requerido` y no hay `prompt=none`, redirige el navegador a la pantalla de consentimiento con el id opaco de la solicitud pendiente y, al volver, lee el resultado por ese id (`aceptado`, `rechazado`, `sin_decisión` o `no_encontrado`). El consentimiento es todo o nada (BR-001 de `consent-and-grants`): se conceden los scopes recortados que vienen en la respuesta. Con `sin_decisión` se muestra la página de error sin emitir el código (FR-134, respuesta a OQ-017). La historia sigue en borrador solo hasta que el usuario la re-apruebe.
 
 ## Criterios de aceptación
 
@@ -56,10 +56,10 @@ Característica: Inicio de sesión y consentimiento
 		Entonces se pide a "authentication" que el usuario elija la cuenta
 
 	@FR-036
-	Esquema del escenario: Se pide el consentimiento tras la autenticación
-		Dado que el usuario "u-1" quedó autenticado para una solicitud con "scope=openid profile" y "<prompt>"
+	Esquema del escenario: Se consulta la decisión de consentimiento tras la autenticación
+		Dado que el usuario "u-1" quedó autenticado para la solicitud pendiente "req-1" de "app-web" con "scope=openid profile" y "<prompt>"
 		Cuando el servidor de autorización continúa el flujo
-		Entonces pide a "consent-and-grants" el consentimiento de "openid profile" y de los claims pedidos
+		Entonces consulta a "consent-and-grants" la decisión de consentimiento con "sub" "u-1", "client_id" "app-web", los scopes "openid profile", los claims pedidos y el id "req-1"
 		Y le indica que la solicitud "<indicación>" "prompt=consent"
 
 		Ejemplos:
@@ -81,7 +81,7 @@ Característica: Inicio de sesión y consentimiento
 	@FR-038
 	Escenario: prompt=none cuando falta el consentimiento
 		Dado que el usuario "u-1" tiene una sesión válida
-		Y "consent-and-grants" indica que hace falta el consentimiento
+		Y la decisión de "consent-and-grants" es "requerido"
 		Cuando llega una solicitud válida con "prompt=none"
 		Entonces el navegador se redirige con "error=consent_required"
 
@@ -105,8 +105,8 @@ Característica: Inicio de sesión y consentimiento
 
 		Ejemplos:
 			| acción                         |
-			| cancela el inicio de sesión    |
-			| rechaza el consentimiento      |
+			| cancela el inicio de sesión                                    |
+			| rechaza el consentimiento y el resultado leído es "rechazado" |
 
 	@FR-041 @BR-016
 	Escenario: ACR esencial no obtenido
@@ -121,10 +121,61 @@ Característica: Inicio de sesión y consentimiento
 		Entonces el navegador se redirige con "error=account_selection_required"
 
 	@FR-042 @BR-009
-	Escenario: Se conceden solo los scopes recortados y consentidos
+	Esquema del escenario: Se conceden los scopes recortados que vienen en la respuesta (todo o nada)
 		Dado una solicitud cuyo recorte dejó "openid profile email"
-		Cuando "consent-and-grants" devuelve como consentidos "openid profile"
-		Entonces los scopes concedidos son "openid profile"
+		Cuando "consent-and-grants" <respuesta> con los scopes "openid profile email"
+		Entonces los scopes concedidos son "openid profile email"
+
+		Ejemplos:
+			| respuesta                                                              |
+			| responde la decisión "concedido"                                       |
+			| devuelve el resultado "aceptado" porque el usuario aceptó todo lo pedido |
+
+	@FR-042 @BR-009
+	Escenario: offline_access excluido por consent-and-grants no se concede
+		Dado una solicitud de un cliente tercero sin "prompt=consent" cuyo recorte dejó "openid offline_access"
+		Cuando la decisión de "consent-and-grants" es "concedido" con los scopes "openid"
+		Entonces los scopes concedidos son "openid"
+		Y no se concede "offline_access"
+
+	@FR-131 @BR-022
+	Escenario: Hace falta el consentimiento y no hay prompt=none
+		Dado que el usuario "u-1" quedó autenticado para la solicitud pendiente "req-1" sin "prompt=none"
+		Cuando la decisión de "consent-and-grants" es "requerido"
+		Entonces el navegador se redirige a la pantalla de consentimiento con el id opaco "req-1"
+
+	@FR-132
+	Esquema del escenario: Se lee el resultado al volver de la pantalla de consentimiento
+		Dado una solicitud pendiente "req-1" cuyo recorte dejó "openid profile email"
+		Cuando el navegador vuelve de "consent-and-grants" con el id "req-1"
+		Y el resultado leído para "req-1" es "<resultado>"
+		Entonces <efecto>
+
+		Ejemplos:
+			| resultado                                    | efecto                                                       |
+			| aceptado con los scopes "openid profile email" | los scopes concedidos son "openid profile email"             |
+			| rechazado                                    | el navegador se redirige con "error=access_denied"            |
+
+	@FR-133 @BR-026
+	Escenario: Resultado no encontrado
+		Cuando el navegador vuelve de "consent-and-grants" con el id "req-1"
+		Y el resultado leído para "req-1" es "no_encontrado"
+		Entonces se muestra la página de error
+		Y no se emite ningún código
+
+	@FR-134
+	Escenario: Resultado sin decisión
+		Cuando el navegador vuelve de "consent-and-grants" con el id "req-1"
+		Y el resultado leído para "req-1" es "sin_decisión"
+		Entonces se muestra la página de error
+		Y no se emite ningún código
+
+	@FR-135
+	Escenario: El cliente deja de estar activo antes de la decisión de consentimiento
+		Dado que el usuario "u-1" quedó autenticado para la solicitud pendiente "req-1" de "app-web"
+		Cuando la decisión de "consent-and-grants" es "cliente_no_activo"
+		Entonces se muestra la página de error con código 400
+		Y el navegador no se redirige
 
 	@FR-119 @BR-026
 	Esquema del escenario: La solicitud pendiente caducada o inexistente no emite código
@@ -172,33 +223,38 @@ Las pantallas de inicio de sesión, de elección de cuenta y de consentimiento s
 | Solicitud pendiente | identificador aleatorio (NFR-007); vive 10 minutos | Sección 12 del SPEC |
 | Redirección a `authentication` | identificador opaco de la solicitud pendiente; `authentication` lee `prompt`, `max_age`, `acr_values`, `login_hint`, `sub` de `id_token_hint` | BR-019 de `authentication` |
 | Resultado de `authentication` | `sub`, `auth_time`, `acr`, `amr`, `sid`; o `cancelado`, `login_required`, `account_selection_required`, `interaction_required` | FR-003 a FR-005 de `authentication` |
-| Petición y resultado de `consent-and-grants` | scopes y claims; indicación de `prompt=consent` / scopes y claims consentidos | Contrato en OQ-014 |
+| Decisión de `consent-and-grants` | entrada: `sub`, `client_id`, scopes recortados, claims pedidos, indicación de `prompt=consent`, id de la solicitud pendiente; salida: `concedido` con scopes y claims, `requerido`, `cliente_no_activo` o el error `temporarily_unavailable` | FR-001 y FR-046 de `consent-and-grants`; BR-014 de ese contexto |
+| Redirección a la pantalla de consentimiento | id opaco de la solicitud pendiente | FR-131; BR-014 de `consent-and-grants` |
+| Resultado de `consent-and-grants` | lectura por id de la solicitud pendiente: `aceptado` con scopes y claims, `rechazado`, `sin_decisión` o `no_encontrado` | FR-021 y FR-053 de `consent-and-grants`; BR-015 de ese contexto |
 
 ## Fuera del alcance de esta historia
 
 - Emitir el código tras autenticar y consentir → [US-007](US-007-authorization-code-issuance.md)
 - Mostrar o guardar el login y el consentimiento → contextos `authentication` y `consent-and-grants`
+- `consent-and-grants` que no responde o responde `temporarily_unavailable` → [US-022](US-022-fail-closed-dependencies.md)
+- Revocación de los tokens de un par al revocarse una concesión → [US-024](US-024-grant-revocation-notice.md)
 
 ## Preguntas abiertas
 
-- OQ-014: contrato con `consent-and-grants`; bloquea FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040. También deja sin definir el comportamiento cuando `consent-and-grants` no responde (sección 13 del SPEC). La parte de `authentication` de OQ-001 está respondida (2026-11-26).
+- Ninguna bloquea esta historia. OQ-017 respondida (2026-12-06): con `sin_decisión`, página de error sin código (FR-134).
+- OQ-014 respondida (2026-12-06) con el contrato de BR-014 de `consent-and-grants`. La parte de `authentication` de OQ-001 está respondida (2026-11-26).
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — el usuario autoriza con los pasos mínimos y controla lo que comparte.
-- [ ] **Estimable** — falta el contrato con `consent-and-grants` (OQ-014).
+- [x] **Estimable** — los contratos con `authentication` y `consent-and-grants` están acordados.
 - [x] **Pequeña** — cabe en una iteración.
-- [ ] **Comprobable** — FR-036, FR-038, FR-042 y la parte de consentimiento de FR-040 no se pueden verificar sin OQ-014.
+- [x] **Comprobable** — cada criterio tiene valores concretos.
 
 ## Definición de listo
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [ ] Ninguna pregunta abierta bloquea esta historia.
+- [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24; re-aprobada el 2026-12-06). Sigue en `draft` por OQ-014.
+- [ ] Aprobada por el usuario o responsable de producto (2026-11-24; re-aprobada el 2026-12-06). Pendiente de re-aprobación por el contrato con `consent-and-grants` (2026-12-06); sigue en `draft` solo por esa re-aprobación.
 
 ## Definición de terminado
 

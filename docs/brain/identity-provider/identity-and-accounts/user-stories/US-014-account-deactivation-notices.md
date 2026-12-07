@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `draft` (aprobada el 2026-12-06; FR-049 y BR-019 modificados el 2026-12-06 para incluir a `consent-and-grants`, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-049, FR-050, BR-019 |
 | Depende de | [US-013](US-013-account-data-for-authorization.md) |
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-`authentication` recibe el mismo aviso y cierra las sesiones (FR-058 de ese contexto). El aviso se suma a la consulta síncrona de [US-013](US-013-account-data-for-authorization.md).
+`authentication` recibe el mismo aviso y cierra las sesiones (FR-058 de ese contexto). `consent-and-grants` también lo recibe: con `borrada` elimina las concesiones de la cuenta y con `desactivada` o `en borrado` confirma sin cambiarlas ([SPEC de consent-and-grants](../../consent-and-grants/SPEC.md) v0.2.0, FR-038 y FR-039). El aviso se suma a la consulta síncrona de [US-013](US-013-account-data-for-authorization.md).
 
 ## Criterios de aceptación
 
@@ -24,9 +24,9 @@
 Característica: Avisos de baja
 
 	@FR-049 @BR-019
-	Esquema del escenario: Cada baja se avisa a los dos contextos
+	Esquema del escenario: Cada baja se avisa a los tres contextos
 		Cuando "u-42" pasa a "<estado>"
-		Entonces "authentication" y "authorization" reciben el aviso con su "sub"
+		Entonces "authentication", "authorization" y "consent-and-grants" reciben el aviso con su "sub"
 
 		Ejemplos:
 			| estado      |
@@ -45,6 +45,12 @@ Característica: Avisos de baja
 		Dado "authentication" confirmó el aviso y "authorization" no
 		Cuando llega el siguiente reintento
 		Entonces solo se avisa a "authorization"
+
+	@FR-050 @BR-019
+	Escenario: Reintentos a consent-and-grants
+		Dado "authentication" y "authorization" confirmaron el aviso de "u-42" y "consent-and-grants" no
+		Cuando pasa el tiempo
+		Entonces solo se reintenta el aviso a "consent-and-grants", a 1, 2, 4 y 8 segundos, y así hasta un intervalo máximo de 5 minutos
 ```
 
 ## Reglas de negocio aplicadas
@@ -64,6 +70,7 @@ N/A — interfaz interna sin pantalla.
 ## Fuera del alcance de esta historia
 
 - Cierre de sesiones → `authentication`, [US-008](../../authentication/user-stories/US-008-account-deactivation-closes-sessions.md)
+- Eliminación o conservación de concesiones → `consent-and-grants`, [US-008](../../consent-and-grants/user-stories/US-008-account-lifecycle-notices.md)
 
 ## Preguntas abiertas
 
@@ -84,7 +91,7 @@ N/A — interfaz interna sin pantalla.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
+- [ ] Aprobada por el usuario o responsable de producto (2026-12-06). Pendiente de re-aprobación por el cambio de FR-049 y BR-019 (2026-12-06).
 
 ## Definición de terminado
 

@@ -1,0 +1,72 @@
+# Yimall
+
+> **Paridad normativa**: `AGENTS.md` y `CLAUDE.md` mantienen simetría obligatoria para estandarizar el comportamiento de cualquier agente de IA (Codex, Gemini/Antigravity, Cursor, OpenCode, Copilot, Claude, etc.). Todo cambio en las reglas, convenciones o lineamientos arquitectónicos globales debe reflejarse en ambos archivos.
+
+## Estructura del repositorio y documentación como punto inicial
+
+| Ruta | Propósito |
+| --- | --- |
+| `docs/brain/<app>/<contexto>/` | Especificaciones normativas (*Spec-First*): requisitos EARS, reglas de negocio e historias de usuario en Gherkin. |
+| `docs/brand/` | Identidad visual, activos de marca y lineamientos gráficos corporativos. |
+| `docs/adr/` | Registros de Decisiones de Arquitectura (ADR) transversales y por aplicación. |
+| `docs/audit/` | Índice histórico e informes de trazabilidad de interventorías de arquitectura e ingeniería. |
+| `odd/tasks/` | Seguimiento operativo de tareas e implementación bajo *Organic Driven Development* (ODD). |
+| `apps/<app>/` | Código fuente, migraciones, pruebas y configuración específica de cada aplicación. |
+
+- **Regla de oro documental**: tanto las especificaciones en `docs/brain/` como el registro de decisiones en `docs/adr/README.md` son lectura inicial obligatoria antes de diseñar o escribir código. Ningún cambio funcional o estructural se implementa sin contrastar primero su especificación y los ADRs vigentes.
+- **Flujo de construcción obligatorio**: **Spec-First & ADR → ODD → TDD** (especificaciones normativas en `docs/brain/` y decisiones arquitectónicas en `docs/adr/`, trazabilidad operativa en `odd/tasks/` y verificación guiada por pruebas y contratos).
+
+## Gobernanza de Decisiones de Arquitectura (ADR)
+
+- **Consulta previa obligatoria**: antes de diseñar arquitectura, introducir dependencias o frameworks, alterar esquemas de persistencia o modificar límites entre contextos o aplicaciones, todo agente debe revisar `docs/adr/README.md` y los ADRs aplicables.
+- **Respeto estricto al ciclo de vida (`Propuesto`, `Aceptado`, `Rechazado`, `Sustituido por ADR-xxx`)**:
+	- Los ADRs en estado `Aceptado` son **inmutables y vinculantes**; sus reglas de *Cumplimiento* son obligatorias en implementación y revisión.
+	- Los ADRs en estado `Propuesto` reflejan decisiones arquitectónicas pendientes de revisión humana: los agentes deben considerarlos como lineamiento en evaluación, advertir cualquier contradicción antes de escribir código afectado y **nunca** cambiar su estado a `Aceptado` o `Rechazado` sin confirmación explícita del usuario.
+- **Evolución mediante nuevos ADRs (`adr-definition`)**: cualquier nueva decisión arquitectónica significativa o cambio sobre un ADR aceptado debe registrarse creando un nuevo ADR en `docs/adr/` (sustituyendo al anterior cuando aplique) y manteniendo sincronizado `docs/adr/README.md`.
+
+## Arquitectura de software (DDD + Arquitectura Hexagonal)
+
+Las aplicaciones de dominio complejo se estructuran mediante **Domain-Driven Design (DDD)** táctico y **Arquitectura Hexagonal (Ports & Adapters)**, respetando una dirección de dependencias estrictamente hacia adentro:
+
+`shared_kernel` ← `domain` ← `application` ← `infrastructure` / `interface`
+
+| Capa | Reglas obligatorias |
+| --- | --- |
+| `shared_kernel` | Solo tipos y utilidades transversales libres de reglas de un contexto específico (reloj/marcas de tiempo, envoltorios de secretos, primitivas de comparación segura, categorías base de error y contratos del `EventBus`). |
+| `domain` | Libre de frameworks, transporte HTTP, serialización externa, base de datos o E/S. Invariantes protegidas en **Agregados** y ***Value Objects*** inmutables (sin primitivas desnudas para conceptos del dominio ni *setters* públicos). |
+| `application` | Orquesta casos de uso y límites transaccionales (`UnitOfWork`). Separa escrituras y lecturas (**CQRS-lite**). |
+| `infrastructure` | Implementa puertos secundarios (persistencia, criptografía, clientes de red, mensajería) sin filtrar detalles técnicos al dominio. |
+| `interface` | Adaptadores primarios (HTTP, CLI, consumidores) encargados de validar formato de entrada y traducir errores del dominio al protocolo de salida. |
+
+- **Creación frente a rehidratación**: separar explícitamente los constructores de negocio (`register` / `validate`, que exigen políticas vigentes y registran eventos de dominio) de la reconstrucción desde persistencia (`restore` / `from_primitives`, que valida invariantes estructurales sin invalidar registros históricos ante cambios de política).
+- **CQRS-lite sin contención innecesaria**: los repositorios de escritura residen en `domain` y aplican bloqueo pesimista (`FOR UPDATE`) únicamente cuando el caso de uso muta estado; las lecturas y verificaciones sin mutación usan puertos de consulta y DTOs en `application` sin bloqueo de filas.
+- **Errores y seguridad por diseño**: el dominio expone categorías canónicas en `DomainError`, traducidas al protocolo únicamente en un adaptador de borde (`interface`). Está prohibido exponer secretos en claro, hashes, tokens o trazas internas en logs, respuestas de error o implementaciones `Debug`/`Display` (usar siempre redacción explícita `<redacted>`).
+
+## Comunicación entre Contextos Delimitados (`Bounded Contexts`) y `EventBus`
+
+- **Autonomía estricta por contexto**: cada *Bounded Context* es dueño exclusivo de su lenguaje ubicuo, agregados, migraciones y modelo de persistencia. En monolitos modulares sobre PostgreSQL, cada contexto aísla sus tablas y control de migraciones en su propio **esquema de base de datos**; está prohibido hacer consultas cruzadas (`JOIN`) entre esquemas o invocar repositorios de otro contexto.
+- **Integración asíncrona dirigida por eventos (`EventBus` + DDD)**: los contextos internos se comunican de forma desacoplada publicando **Eventos de Dominio** inmutables en el **`EventBus`**. Los agregados acumulan sus eventos durante la operación de negocio; la capa de aplicación los extrae (`pull_events`), persiste la traza de auditoría en la misma transacción local y publica los eventos en el `EventBus` tras confirmar la transacción (o mediante *Transactional Outbox* cuando la reacción entre contextos requiera entrega garantizada). Los contextos suscriptores reaccionan ejecutando sus propios casos de uso.
+- **Integración síncrona puntual (ACL)**: cuando un flujo requiera consulta o validación inmediata de otro contexto, debe realizarse exclusivamente mediante identificadores tipados a través de un puerto **Anti-Corruption Layer (ACL)** definido en el contexto consumidor, traduciendo siempre la respuesta a tipos propios.
+
+## Convenciones
+
+### UI/UX
+
+| Concepto | Uso |
+| --- | --- |
+| Stepper | ... |
+
+## Stack
+
+El stack se rige por las decisiones transversales en `docs/adr/` y por la definición específica de cada aplicación en `docs/brain/<app>/README.md`. Cada aplicación define qué lenguaje utilizar, qué librerías, versiones, etc., respetando los ADRs vigentes. Lo que queda definido en esta sección son los aspectos generales. Por ejemplo: base de datos
+
+| Componente | Valor | Versión |
+| --- | --- | --- |
+| Base de datos | Postgres | lts |
+
+**lts:** última versión estable.
+
+## Reglas no negociables
+
+- No realizar commits. Todo cambio en el código requiere revisión y aprobación humana.
+- El .gitignore global tiene prioridad. Cada aplicación en `apps/<app name>` tiene su propio .gitignore, pero este solo ignora lo específico de cada tecnología.

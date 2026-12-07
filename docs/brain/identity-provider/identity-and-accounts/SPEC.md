@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.7.0 |
+| Versión | 0.8.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2026-12-06 |
-| Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
+| Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0 |
 
 **Convenciones del documento.**
 
@@ -86,7 +86,8 @@ Los otros contextos del Identity Provider ya están especificados y dependen de 
 | Operador de despliegue | Persona que despliega el Identity Provider. | Definir el primer administrador y publicar versiones de los términos y de la política de datos. |
 | `authentication` (interno) | Contexto que inicia sesiones. | Verificar y guardar credenciales, y recibir avisos. |
 | `authorization` (interno) | Contexto que emite tokens. | Consultar claims y estado de la cuenta, y recibir avisos. |
-| Contextos con API de administración (internos) | `client-registry`, `key-management`, `authentication` y `authorization`. | Preguntar si quien llama es administrador. |
+| `consent-and-grants` (interno) | Contexto que guarda las concesiones de los usuarios a los clientes. | Recibir avisos de baja (FR-049). |
+| Contextos con API de administración (internos) | `client-registry`, `key-management`, `authentication`, `authorization` y `consent-and-grants` (FR-034 de ese contexto). | Preguntar si quien llama es administrador. |
 
 ## 7. Glosario
 
@@ -128,6 +129,7 @@ Los otros contextos del Identity Provider ya están especificados y dependen de 
 - **Dependencias:**
 	- `authentication`: inicia sesión, aplica `max_age`, inscribe factores y cierra sesiones. **Cambios aplicados allí (v0.6.0):** el identificador es solo el correo (BR-003, FR-015 y OQ-004), una causa de cierre «cambio de contraseña» (FR-052), el paso de re-aceptación de términos, el enlace «crear cuenta» y `prompt=create`, y delegar aquí la comprobación del TOTP.
 	- `authorization`: ejecuta el flujo para las páginas de cuenta y las API de administración. **Cambios aplicados allí (v0.6.0):** responder OQ-005 y la parte de cuentas de OQ-004, reconocer la causa de cierre nueva (FR-126), aceptar `prompt=create` y responder según RFC 9470 en su API de administración.
+	- `consent-and-grants`: recibe los avisos de baja con reintentos (FR-049, FR-050); con `borrada` elimina las concesiones de la cuenta y con `desactivada` o `en borrado` las conserva (FR-038 y FR-039 de [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0).
 	- `client-registry`: registro del cliente propio de las páginas de cuenta.
 	- `client-registry` y `key-management`: responder según RFC 9470 a un administrador sin `mfa` en sus API de administración (FR-090). Aplicado en `client-registry` v0.8.0 (FR-096) y `key-management` v0.7.0 (FR-039).
 	- Servidor SMTP, API de contraseñas filtradas y su lista local (OQ-002 de `authentication`).
@@ -248,7 +250,7 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | FR-046 | Cuando `authorization` consulta una cuenta por `sub`, el servicio de cuentas deberá devolver su estado y los claims de la sección 12 que tenga. | OQ-005 de `authorization`. | prueba |
 | FR-047 | El servicio de cuentas no deberá entregar el teléfono a `authorization`. | BR-016. | prueba |
 | FR-048 | Si `authorization` consulta un `sub` inexistente o de una cuenta borrada, entonces el servicio de cuentas deberá responder que no existe una cuenta activa, sin claims. | BR-014 de `authorization`. | prueba |
-| FR-049 | Cuando una cuenta pasa a `desactivada`, `en borrado` o `borrada`, el servicio de cuentas deberá avisar a `authentication` y a `authorization`. | BR-019; FR-058 de `authentication`; FR-107 de `authorization`. | prueba |
+| FR-049 | Cuando una cuenta pasa a `desactivada`, `en borrado` o `borrada`, el servicio de cuentas deberá avisar a `authentication`, a `authorization` y a `consent-and-grants`. | BR-019; FR-058 de `authentication`; FR-107 de `authorization`; FR-038 y FR-039 de `consent-and-grants` (Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)). | prueba |
 | FR-050 | Si un contexto no confirma un aviso, entonces el servicio de cuentas deberá reintentarlo a 1 segundo y duplicar el intervalo hasta un máximo de 5 minutos, sin límite de intentos, hasta que lo confirme. | BR-019. | prueba |
 
 ### 10.7 Alta por el administrador e invitación
@@ -340,7 +342,7 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | BR-016 | El teléfono es solo un dato de contacto en E.164: no se verifica, puede repetirse, no sirve para iniciar sesión y no se entrega a los clientes. | FR-014, FR-047 | Usuario, 2026-12-02 |
 | BR-017 | El `sub` es un UUID versión 4 opaco e inmutable que nunca se reutiliza. | FR-035, FR-045 | Usuario, 2026-12-02 |
 | BR-018 | Las páginas de cuenta son un cliente OpenID Connect propio. | FR-020, FR-021 | Usuario, 2026-12-02 |
-| BR-019 | Las bajas se avisan a `authentication` y a `authorization` con reintentos hasta que confirman. Además, `authorization` consulta el estado en cada emisión. | FR-046, FR-049, FR-050 | Usuario, 2026-12-02 |
+| BR-019 | Las bajas se avisan a `authentication`, a `authorization` y a `consent-and-grants` con reintentos hasta que confirman. Además, `authorization` consulta el estado en cada emisión. | FR-046, FR-049, FR-050 | Usuario, 2026-12-02; Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0) |
 | BR-020 | El enlace de alta es de un solo uso, vale 72 horas y verifica el correo. | FR-051 a FR-056 | Usuario, 2026-12-02 |
 | BR-021 | Un administrador es una cuenta con el rol `admin`. Las API de administración exigen un access token obtenido con `acr` `mfa`; si falta `mfa`, responden según RFC 9470. | FR-062 a FR-064, FR-090, FR-095 | Usuario, 2026-12-02 |
 | BR-022 | El primer administrador se define al desplegar. A los demás los nombran y retiran los administradores por la API. Solo se nombra administradora a una cuenta activa. | FR-065, FR-066, FR-103 | Usuario, 2026-12-02 |
@@ -487,7 +489,7 @@ sequenceDiagram
 | Límites | La solicitud pendiente caduca (10 minutos, BR-026 de `authorization`) durante el autorregistro | Al verificar, página de confirmación del alta; la persona vuelve a entrar desde la aplicación | FR-085 |
 | Límites | Envío 11 en una hora desde una IP | 429 con `Retry-After` | FR-012 |
 | Límites | Cancelación tras terminar la gracia | Página de error | FR-033 |
-| Fallo externo | `authentication` o `authorization` no confirman un aviso | Reintento; `authorization` consulta el estado en cada emisión | FR-046, FR-050 |
+| Fallo externo | `authentication`, `authorization` o `consent-and-grants` no confirman un aviso | Reintento; `authorization` consulta el estado en cada emisión | FR-046, FR-050 |
 | Fallo externo | Falla el correo | La operación sigue y se audita | FR-073, FR-081 |
 | Fallo externo | No responde la API de contraseñas filtradas | Lista local | FR-082 |
 
@@ -517,6 +519,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `authentication` | Credenciales, factores, términos, avisos de baja, cierre por cambio de contraseña y paso desde y hacia el autorregistro. | FR-028, FR-036 a FR-044, FR-096, FR-049, FR-058 a FR-061, FR-083, FR-084, FR-088, FR-089, FR-100 |
 | `authorization` | Claims, estado, avisos de baja y flujo de las páginas de cuenta. | FR-020, FR-045 a FR-050 |
+| `consent-and-grants` | Avisos de baja. | FR-049, FR-050; [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, FR-038 y FR-039 |
 | Comprobación de administrador | Para todas las API de administración. | FR-062, FR-095 |
 | API de administración de cuentas | Operaciones de las secciones 10.7, 10.9 y 10.10. | Rutas por definir en el diseño |
 | Servidor SMTP | Códigos, enlaces y avisos. | Configuración del despliegue |
@@ -737,3 +740,5 @@ sequenceDiagram
 | 0.5.0 | 2026-12-03 | Alineado el 401 de RFC 9470 (FR-090, BR-030) con los otros cuatro contextos y registrados los cambios ya aplicados en ellos | Usuario y Claude |
 | 0.6.0 | 2026-12-03 | Respondida OQ-016: añadidos FR-097 a FR-099; modificados FR-071 y BR-012. Confirmados por el usuario FR-095 y FR-096 | Usuario y Claude |
 | 0.7.0 | 2026-12-06 | Revisión interactiva de las historias (Usuario, 2026-12-06). Añadidos FR-100 (enlace «ya tengo cuenta / iniciar sesión»), FR-101 (correo nuevo ocupado al confirmar el código), FR-102 (el administrador solo edita, cambia el correo o quita factores en cuentas activas o desactivadas), FR-103 (rol `admin` solo a cuentas activas), FR-104 (el rol se conserva en cuentas desactivadas o en borrado) y FR-105 (eventos de auditoría sin persona: `sistema` o el contexto, sin IP ni navegador). Modificados FR-009 y FR-011 (solo se reemplaza la pendiente creada por autorregistro), FR-017 y FR-018 (2 MiB = 2.097.152 bytes), FR-034 (lista de lo que se elimina y lo que se conserva), FR-053 (alias y teléfono opcionales al completar el alta), FR-061 (referencia a la BR-031 de `authentication`), FR-074, FR-079 y FR-094 (la cuenta pendiente borrada pasa a `borrada`, conserva su `sub` y no se avisa), y BR-005, BR-010, BR-012, BR-014, BR-015, BR-022 a BR-025, BR-027 y BR-030. Añadidos el dato «origen del alta», los términos MiB y `sistema`, la restricción de los términos como configuración del despliegue y casos límite. Las 24 historias aprobadas (pasan a `ready`) Añadido FR-106 (enlace «ya tengo cuenta» sin solicitud pendiente lleva a «Mi cuenta»; Usuario, 2026-12-06). | Usuario y Claude |
+| 0.8.0 | 2026-12-06 | Cambio exigido por el SPEC de `consent-and-grants` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)): modificados FR-049 y BR-019 para avisar las bajas también a `consent-and-grants` (FR-038 y FR-039 de ese contexto); los reintentos de FR-050 también le aplican. Actualizados actores, dependencias, casos límite e interfaces. US-014 actualizada y pendiente de re-aprobación | Usuario y Claude |
+| 0.8.0 | 2026-12-06 | `consent-and-grants` añadido al actor «Contextos con API de administración» (usa FR-062 y FR-095; FR-034 de `consent-and-grants`; Usuario, 2026-12-06). Sin cambio de requisitos | Usuario y Claude |

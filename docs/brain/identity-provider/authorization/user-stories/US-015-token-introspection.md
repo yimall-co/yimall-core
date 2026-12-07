@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `draft` (era `ready`; BR-017, FR-095 y FR-097 modificados y FR-137 añadido el 2026-12-06, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-094, FR-095, FR-096, FR-097, BR-012, BR-013, BR-014, BR-017 |
+| Requisitos cubiertos | FR-094, FR-095, FR-096, FR-097, FR-137, BR-012, BR-013, BR-014, BR-017 |
 | Depende de | US-008, US-012 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Solo los resource-servers del catálogo pueden consultar la introspección, autenticados como clientes registrados igual que en el endpoint de token (BR-017). Un cliente autenticado que no es resource-server recibe 403 `unauthorized_client` (respuesta a OQ-011). Cualquier token que no deba aceptarse (inexistente, expirado, revocado, refresh token, de otra audiencia, de un cliente suspendido o revocado, o de una cuenta desactivada o borrada) se informa solo como `{"active": false}`, sin revelar el motivo.
+Solo los resource-servers del catálogo y los contextos internos del Identity Provider (por ejemplo `consent-and-grants`, FR-026 de ese contexto) pueden consultar la introspección, autenticados como clientes registrados igual que en el endpoint de token (BR-017). A un contexto interno no se le aplica la comprobación de `aud` (FR-137). Un cliente autenticado que no es resource-server ni contexto interno recibe 403 `unauthorized_client` (respuesta a OQ-011). Cualquier token que no deba aceptarse (inexistente, expirado, revocado, refresh token, de otra audiencia, de un cliente suspendido o revocado, o de una cuenta desactivada o borrada) se informa solo como `{"active": false}`, sin revelar el motivo.
 
 ## Criterios de aceptación
 
@@ -38,6 +38,13 @@ Característica: Introspección de tokens
 		Dado el cliente confidencial "app-web" autenticado correctamente
 		Cuando "app-web" consulta "at-1"
 		Entonces la respuesta tiene código 403 y el error "unauthorized_client"
+
+	@FR-137 @BR-017
+	Escenario: Un contexto interno consulta un token sin comprobar el aud
+		Dado "consent-and-grants" autenticado como contexto interno del Identity Provider
+		Cuando "consent-and-grants" consulta "at-1", cuyo "aud" no lo incluye
+		Entonces la respuesta tiene código 200 con "active" igual a true
+		Y incluye "scope", "client_id" igual a "app-web", "sub" igual a "u-1", "aud", "iss", "exp", "iat", "jti" y "token_type"
 
 	@FR-096 @BR-017
 	Escenario: Token activo dirigido al resource-server
@@ -69,7 +76,7 @@ Característica: Introspección de tokens
 - BR-012: los tokens de un cliente suspendido quedan revocados.
 - BR-013: un cliente revocado pierde el acceso desde ese momento.
 - BR-014: los tokens de una cuenta desactivada o borrada quedan revocados.
-- BR-017: solo los resource-servers del catálogo consultan, y solo ven activos los tokens dirigidos a ellos.
+- BR-017: solo los resource-servers del catálogo y los contextos internos consultan; los resource-servers solo ven activos los tokens dirigidos a ellos.
 
 ## Notas de UX/UI
 
@@ -108,7 +115,7 @@ N/A — es una API.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24).
+- [ ] Aprobada por el usuario o responsable de producto (2026-11-24). Pendiente de re-aprobación por el cambio de BR-017 (2026-12-06).
 
 ## Definición de terminado
 

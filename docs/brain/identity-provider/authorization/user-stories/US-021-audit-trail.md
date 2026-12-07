@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `draft` (aprobada el 2026-12-06; FR-116 modificado el 2026-12-06 con la causa «revocación de concesión», pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-115, FR-116, FR-117, FR-118, BR-023, NFR-004, NFR-008 |
 | Depende de | US-009, US-014, US-019, US-020 |
@@ -50,6 +50,7 @@ Característica: Auditoría
 			| recuperación de contraseña |
 			| cambio de contraseña      |
 			| expiración de la sesión   |
+			| revocación de concesión   |
 			| reuso de código           |
 			| reuso de refresh token    |
 
@@ -123,7 +124,7 @@ N/A — no hay pantalla; la consulta de la auditoría está fuera del MVP de est
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
+- [ ] Aprobada por el usuario o responsable de producto (2026-12-06). Pendiente de re-aprobación por el cambio de FR-116 (2026-12-06).
 
 ## Definición de terminado
 

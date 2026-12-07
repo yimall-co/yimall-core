@@ -83,7 +83,7 @@ N/A — es una redirección del navegador.
 
 ## Preguntas abiertas
 
-- Ninguna bloquea esta historia. Las pruebas de extremo a extremo requieren el flujo de US-006, cuyo consentimiento depende de OQ-014.
+- Ninguna bloquea esta historia. Las pruebas de extremo a extremo requieren el flujo de US-006; el contrato con `consent-and-grants` está acordado (OQ-014 y OQ-017 respondidas el 2026-12-06).
 
 ## Verificación INVEST
 
