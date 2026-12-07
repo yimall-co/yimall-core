@@ -6,7 +6,7 @@ Este directorio conserva el historial versionado y auditable de las interventor�
 
 | N.º Interventoría | Fecha | Alcance | Referencia Git | Dictamen | Estado de recomendaciones | Documento |
 | --- | --- | --- | --- | --- | --- | --- |
-| `AUDIT-001` | `2026-12-06` | Repositorio global y `apps/identity-provider` (`client-registry`) | `b44da2c` | Favorable en diseño táctico; condicionado en arquitectura macro y operación antes del 2.º Bounded Context | Abierta (`P0`/`P1`/`P2` pendientes) | [AUDIT-001-arquitectura-inicial.md](./AUDIT-001-arquitectura-inicial.md) |
+| `AUDIT-001` | `2026-12-06` | Repositorio global y `apps/identity-provider` (`client-registry`) | `b44da2c` | Favorable en diseño táctico; condicionado en arquitectura macro y operación antes del 2.º Bounded Context | Abierta (`ADR-001..003` aceptados el `2026-12-07`; `P0`/`P1`/`P2` pendientes en código) | [AUDIT-001-arquitectura-inicial.md](./AUDIT-001-arquitectura-inicial.md) |
 
 ## Convención de numeración y ciclo de vida
 

@@ -27,6 +27,14 @@ Reglas de dependencia (verificadas con `rg`, 0 hallazgos): `domain` no importa `
 
 Excepción documentada (D-1): el registro con token abre **una** transacción (`UnitOfWork`) que cubre cliente + initial access token + auditoría + intento de registro, porque el SPEC exige atomicidad (sección 13). Cada agregado sigue protegiendo sus propias invariantes.
 
+## Alineación pendiente con ADR-002 y ADR-003 (bloqueante antes del 2.º contexto)
+
+La implementación actual (`v0.3.1`) de `client_registry` —basada en el cliente síncrono `postgres` + `r2d2` con `spawn_blocking` y migraciones SQL en `migrations/` sobre el esquema por defecto— es anterior a la aceptación de [ADR-002](../../docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) y [ADR-003](../../docs/adr/ADR-003-use-seaorm-in-rust-backend-services.md). Antes de integrar el segundo *Bounded Context* del servicio, `client_registry` debe completar tres ajustes obligatorios:
+
+1. Migrar su persistencia PostgreSQL y migraciones desde `postgres` + `r2d2` (`spawn_blocking`) hacia **`SeaORM` (`sea-orm` + `sea-orm-migration`) asíncrono**, confinado estrictamente a `infrastructure` ([ADR-003](../../docs/adr/ADR-003-use-seaorm-in-rust-backend-services.md)).
+2. Aislar sus tablas y control de migraciones fuera de `public`, bajo el esquema dedicado **`idp_client_registry`** con rol SQL y `search_path` propios ([ADR-002](../../docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md)).
+3. Ejecutar las consultas y verificaciones sin mutación por puertos de lectura sin bloqueo `SELECT ... FOR UPDATE` ([ADR-002](../../docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md)).
+
 ## Ejecutar
 
 Variables de entorno (los valores secretos nunca se imprimen):

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Propuesto |
+| Estado | Aceptado |
 | Fecha | 2026-12-07 |
 | Propietario | `briancastro-bc` |
 | Interesados | — |
@@ -79,7 +79,7 @@ El `identity-provider` mantendrá encapsuladas sus tablas dentro de sus esquemas
 
 | Campo | Valor |
 | --- | --- |
-| Versión | 0.1 |
+| Versión | 0.2 |
 | Autor | `briancastro-bc` |
 
 ### Preguntas abiertas
@@ -95,3 +95,4 @@ El `identity-provider` mantendrá encapsuladas sus tablas dentro de sus esquemas
 | Versión | Fecha | Cambio |
 | --- | --- | --- |
 | 0.1 | 2026-12-07 | Propuesta inicial |
+| 0.2 | 2026-12-07 | Aceptación |

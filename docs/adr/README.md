@@ -4,16 +4,16 @@ Registro histórico de las decisiones arquitectónicas significativas del ecosis
 
 | ID | Título | Estado | Fecha | Sustituido por |
 | --- | --- | --- | --- | --- |
-| [ADR-001](ADR-001-use-rust-for-backend-services.md) | Adoptar Rust como lenguaje predominante para servicios backend | Propuesto | 2026-12-07 | — |
-| [ADR-002](ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) | Adoptar una base de datos PostgreSQL general aislada por esquemas de contexto con evolución a CQRS | Propuesto | 2026-12-07 | — |
-| [ADR-003](ADR-003-use-seaorm-in-rust-backend-services.md) | Estandarizar SeaORM en la capa de infraestructura de los servicios backend en Rust | Propuesto | 2026-12-07 | — |
+| [ADR-001](ADR-001-use-rust-for-backend-services.md) | Adoptar Rust como lenguaje predominante para servicios backend | Aceptado | 2026-12-07 | — |
+| [ADR-002](ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) | Adoptar una base de datos PostgreSQL general aislada por esquemas de contexto con evolución a CQRS | Aceptado | 2026-12-07 | — |
+| [ADR-003](ADR-003-use-seaorm-in-rust-backend-services.md) | Estandarizar SeaORM en la capa de infraestructura de los servicios backend en Rust | Aceptado | 2026-12-07 | — |
 
 ## Estados
 
 | Estado | Significado |
 | --- | --- |
 | Propuesto | Redactado y en revisión; sujeto a cambios. |
-| Aceptado | Aprobado por el equipo; inmutable; exigido en revisión de código. |
+| Aceptado | Aceptado por el equipo; inmutable; exigido en revisión de código. |
 | Rechazado | Descartado por el equipo con un motivo explícito; inmutable. |
 | Sustituido por ADR-xxx | Reemplazado por un ADR aceptado posterior; conservado como registro histórico. |
 

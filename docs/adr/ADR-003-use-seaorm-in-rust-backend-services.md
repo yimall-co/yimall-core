@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Propuesto |
+| Estado | Aceptado |
 | Fecha | 2026-12-07 |
 | Propietario | `briancastro-bc` |
 | Interesados | — |
@@ -75,7 +75,7 @@ Para evitar la coexistencia de dos pools de conexiones distintos (`r2d2` síncro
 
 | Campo | Valor |
 | --- | --- |
-| Versión | 0.1 |
+| Versión | 0.2 |
 | Autor | `briancastro-bc` |
 
 ### Preguntas abiertas
@@ -91,3 +91,4 @@ Para evitar la coexistencia de dos pools de conexiones distintos (`r2d2` síncro
 | Versión | Fecha | Cambio |
 | --- | --- | --- |
 | 0.1 | 2026-12-07 | Propuesta inicial |
+| 0.2 | 2026-12-07 | Aceptación |

@@ -38,29 +38,33 @@ El ámbito actual define la documentación específica para el desarrollo de un 
 
 ## Stack
 
-El stack tecnológico definido en la tabla a continuación únicamente hace parte del ámbito del ***identity-provider***. Cada aplicación o módulo perteneciente al proyecto general tiene definido su propio stack tecnológico (es decir, no hay stack global).
+El ***identity-provider*** adopta el stack backend transversal del ecosistema gobernado por [`docs/adr/`](../../adr/README.md).
 
 | Componente | Valor | Fuente |
-| -------- | ---- | --- |
-| Lenguaje de programación | Rust | ... |
-| Manejador de paquetes | Cargo | ... |
-| Object Relational Mapper (ORM) | SeaORM (Rust) | [Documentación](https://www.sea-ql.org/SeaORM/docs) |
+| --- | --- | --- |
+| Lenguaje de programación | Rust | [ADR-001](../../adr/ADR-001-use-rust-for-backend-services.md) |
+| Manejador de paquetes | Cargo | [ADR-001](../../adr/ADR-001-use-rust-for-backend-services.md) |
+| Base de datos | PostgreSQL LTS (esquemas `idp_<contexto>`) | [ADR-002](../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) |
+| Object Relational Mapper (ORM) y migraciones | SeaORM (`sea-orm` + `sea-orm-migration`) | [ADR-003](../../adr/ADR-003-use-seaorm-in-rust-backend-services.md) · [Documentación](https://www.sea-ql.org/SeaORM/docs) |
 
 ## Contextos delimitados (Bounded Contexts)
 
-| Contexto | Descripción | Fuente |
-| -------- | ----------- | ------ |
-| **Dynamic Client Registration** | Documentación asociada al registro dinámico de nuevos clientes para asociar al flujo de OAuth2.0 | `./client-registry` |
-| **Identity and Accounts** | Identidad y cuentas de los usuarios (o resource owners), son la fuente y dueños de la información persistida en el ***resource-server*** | `./identity-and-accounts` |
-| **Authentication** | Proceso de autenticación de usuarios finales | `./authentication` |
-| **Authorization** | Proceso de autorización de clientes por medio de los usuarios finales | `./authorization` |
-| **Consent and grants** | Proceso de consentimiento de usuarios y permisos | `./consent-and-grants/` |
-| **Key Management** | Generación, custodia, rotación y publicación (JWKS y descubrimiento) de las claves del Identity Provider. Firma RS256, ES256 y EdDSA; cifrado RSA-OAEP y RSA-OAEP-256 | `./key-management` |
+| Contexto | Descripción | Esquema PostgreSQL (ADR-002) | Fuente |
+| --- | --- | --- | --- |
+| **Dynamic Client Registration** | Documentación asociada al registro dinámico de nuevos clientes para asociar al flujo de OAuth2.0 | `idp_client_registry` | `./client-registry` |
+| **Identity and Accounts** | Identidad y cuentas de los usuarios (o resource owners), son la fuente y dueños de la información persistida en el ***resource-server*** | `idp_identity_and_accounts` | `./identity-and-accounts` |
+| **Authentication** | Proceso de autenticación de usuarios finales | `idp_authentication` | `./authentication` |
+| **Authorization** | Proceso de autorización de clientes por medio de los usuarios finales | `idp_authorization` | `./authorization` |
+| **Consent and grants** | Proceso de consentimiento de usuarios y permisos | `idp_consent_and_grants` | `./consent-and-grants/` |
+| **Key Management** | Generación, custodia, rotación y publicación (JWKS y descubrimiento) de las claves del Identity Provider. Firma RS256, ES256 y EdDSA; cifrado RSA-OAEP y RSA-OAEP-256 | `idp_key_management` | `./key-management` |
 
 ## Reglas generales de la aplicación
 
-...
+- **Frontera estricta OAuth 2.0 / OpenID Connect**: el servicio opera exclusivamente como servidor de autorización y proveedor OIDC propietario de sus tablas dentro de los esquemas `idp_*`; ningún otro proyecto o contexto vecino puede declarar `FOREIGN KEY`, vistas compartidas ni consultas `JOIN` contra sus esquemas, integrándose únicamente mediante identificadores estándar (`sub`, `client_id`), puertos ACL o eventos en el `EventBus` ([ADR-002](../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md)).
+- **Confinamiento del ORM en infraestructura**: el uso de `sea_orm` y `sea-orm-migration` se restringe exclusivamente a la capa `infrastructure`, quedando prohibida su importación en `shared_kernel`, `domain` o `application` ([ADR-003](../../adr/ADR-003-use-seaorm-in-rust-backend-services.md)).
+- **Separación CQRS-lite sin contención en lecturas**: las escrituras transaccionales y las consultas proyectadas a DTOs se separan en código; las lecturas y verificaciones sin mutación no deben adquirir bloqueos `SELECT ... FOR UPDATE` ([ADR-002](../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md)).
+- **Calidad y seguridad estática en Rust**: el código de producción prohíbe bloques `unsafe` y debe cumplir `rustfmt` y `clippy` sin advertencias ([ADR-001](../../adr/ADR-001-use-rust-for-backend-services.md)).
 
 ## Convenciones
 
-...
+- **Aislamiento de persistencia por contexto**: cada *Bounded Context* emplea su esquema PostgreSQL `idp_<contexto_snake_case>` fuera de `public`, con rol SQL dedicado de privilegios mínimos, `search_path` restringido a su propio esquema y su propia tabla de control de migraciones gestionada con `sea-orm-migration` ([ADR-002](../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md), [ADR-003](../../adr/ADR-003-use-seaorm-in-rust-backend-services.md)).

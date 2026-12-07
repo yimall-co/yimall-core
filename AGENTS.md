@@ -35,7 +35,7 @@ Las aplicaciones de dominio complejo se estructuran mediante **Domain-Driven Des
 | `shared_kernel` | Solo tipos y utilidades transversales libres de reglas de un contexto específico (reloj/marcas de tiempo, envoltorios de secretos, primitivas de comparación segura, categorías base de error y contratos del `EventBus`). |
 | `domain` | Libre de frameworks, transporte HTTP, serialización externa, base de datos o E/S. Invariantes protegidas en **Agregados** y ***Value Objects*** inmutables (sin primitivas desnudas para conceptos del dominio ni *setters* públicos). |
 | `application` | Orquesta casos de uso y límites transaccionales (`UnitOfWork`). Separa escrituras y lecturas (**CQRS-lite**). |
-| `infrastructure` | Implementa puertos secundarios (persistencia, criptografía, clientes de red, mensajería) sin filtrar detalles técnicos al dominio. |
+| `infrastructure` | Implementa puertos secundarios (persistencia, criptografía, clientes de red, mensajería) sin filtrar detalles técnicos al dominio. En servicios backend en Rust, la persistencia PostgreSQL emplea `SeaORM` (`sea-orm` + `sea-orm-migration`) confinado exclusivamente a `infrastructure` (prohibido importar `sea_orm` en `shared_kernel`, `domain` o `application`, [ADR-003](docs/adr/ADR-003-use-seaorm-in-rust-backend-services.md)), y el código de producción prohíbe `unsafe` y exige `rustfmt` y `clippy` sin advertencias ([ADR-001](docs/adr/ADR-001-use-rust-for-backend-services.md)). |
 | `interface` | Adaptadores primarios (HTTP, CLI, consumidores) encargados de validar formato de entrada y traducir errores del dominio al protocolo de salida. |
 
 - **Creación frente a rehidratación**: separar explícitamente los constructores de negocio (`register` / `validate`, que exigen políticas vigentes y registran eventos de dominio) de la reconstrucción desde persistencia (`restore` / `from_primitives`, que valida invariantes estructurales sin invalidar registros históricos ante cambios de política).
@@ -44,7 +44,7 @@ Las aplicaciones de dominio complejo se estructuran mediante **Domain-Driven Des
 
 ## Comunicación entre Contextos Delimitados (`Bounded Contexts`) y `EventBus`
 
-- **Autonomía estricta por contexto**: cada *Bounded Context* es dueño exclusivo de su lenguaje ubicuo, agregados, migraciones y modelo de persistencia. En monolitos modulares sobre PostgreSQL, cada contexto aísla sus tablas y control de migraciones en su propio **esquema de base de datos**; está prohibido hacer consultas cruzadas (`JOIN`) entre esquemas o invocar repositorios de otro contexto.
+- **Autonomía estricta por contexto**: cada *Bounded Context* es dueño exclusivo de su lenguaje ubicuo, agregados, migraciones y modelo de persistencia. Conforme a [ADR-002](docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md), en el MVP se opera sobre una instancia y base lógica PostgreSQL LTS general donde cada *Bounded Context* aísla sus tablas e historial de migraciones en su propio esquema bajo la convención **`<app>_<contexto>`** (p. ej. `idp_client_registry`, `idp_key_management`), con rol SQL dedicado y `search_path` restringido; está prohibido crear tablas de negocio o de migraciones en el esquema `public`, así como definir `FOREIGN KEY`, vistas compartidas o consultas `JOIN` entre esquemas distintos o invocar repositorios de otro contexto.
 - **Integración asíncrona dirigida por eventos (`EventBus` + DDD)**: los contextos internos se comunican de forma desacoplada publicando **Eventos de Dominio** inmutables en el **`EventBus`**. Los agregados acumulan sus eventos durante la operación de negocio; la capa de aplicación los extrae (`pull_events`), persiste la traza de auditoría en la misma transacción local y publica los eventos en el `EventBus` tras confirmar la transacción (o mediante *Transactional Outbox* cuando la reacción entre contextos requiera entrega garantizada). Los contextos suscriptores reaccionan ejecutando sus propios casos de uso.
 - **Integración síncrona puntual (ACL)**: cuando un flujo requiera consulta o validación inmediata de otro contexto, debe realizarse exclusivamente mediante identificadores tipados a través de un puerto **Anti-Corruption Layer (ACL)** definido en el contexto consumidor, traduciendo siempre la respuesta a tipos propios.
 
@@ -58,11 +58,13 @@ Las aplicaciones de dominio complejo se estructuran mediante **Domain-Driven Des
 
 ## Stack
 
-El stack se rige por las decisiones transversales en `docs/adr/` y por la definición específica de cada aplicación en `docs/brain/<app>/README.md`. Cada aplicación define qué lenguaje utilizar, qué librerías, versiones, etc., respetando los ADRs vigentes. Lo que queda definido en esta sección son los aspectos generales. Por ejemplo: base de datos
+Todo servicio backend hereda el estándar transversal definido en `docs/adr/` (cualquier excepción requiere un nuevo ADR aceptado), mientras que `docs/brain/<app>/README.md` documenta las particularidades funcionales, frontends o detalles propios de cada aplicación.
 
-| Componente | Valor | Versión |
-| --- | --- | --- |
-| Base de datos | Postgres | lts |
+| Componente | Valor | Versión / Regla | Referencia |
+| --- | --- | --- | --- |
+| Lenguaje backend | Rust (Cargo) | Estándar predominante (sin `unsafe` en producción; excepciones requieren ADR) | [ADR-001](docs/adr/ADR-001-use-rust-for-backend-services.md) |
+| Base de datos | PostgreSQL | `lts` (instancia/base general aislada por esquemas `<app>_<contexto>` + evolución CQRS) | [ADR-002](docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) |
+| ORM y migraciones (Rust) | SeaORM (`sea-orm` + `sea-orm-migration`) | Confinado exclusivamente a `infrastructure` | [ADR-003](docs/adr/ADR-003-use-seaorm-in-rust-backend-services.md) |
 
 **lts:** última versión estable.
 
