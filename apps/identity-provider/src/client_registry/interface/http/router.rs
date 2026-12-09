@@ -9,10 +9,12 @@ use axum::routing::{delete, get, post};
 
 use super::state::AppState;
 use super::{admin, registration};
+use crate::shared_kernel::security_headers as common;
 
-/// Arma el router. El límite de cuerpo (D-16) y `Cache-Control: no-store`
-/// con `Pragma: no-cache` (RFC 7591/7592) valen para todas las respuestas,
-/// incluidas las de enrutado y las de error.
+/// Arma el router. El límite de cuerpo (D-16), `Cache-Control: no-store` con
+/// `Pragma: no-cache` (RFC 7591/7592) y las cabeceras de seguridad comunes de
+/// `audit-and-security` (FR-030 a FR-033, BR-010; FR-043 de key-management)
+/// valen para todas las respuestas, incluidas las de enrutado y las de error.
 pub fn build_router(state: AppState) -> Router {
 	let max_body_bytes = state.max_body_bytes;
 	Router::new()
@@ -45,6 +47,7 @@ pub fn build_router(state: AppState) -> Router {
 		.route("/admin/audit-events", get(admin::audit_events))
 		.layer(DefaultBodyLimit::max(max_body_bytes))
 		.layer(middleware::map_response(no_store))
+		.layer(middleware::map_response(security_headers))
 		.with_state(state)
 }
 
@@ -52,5 +55,26 @@ async fn no_store(mut response: Response) -> Response {
 	let headers = response.headers_mut();
 	headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
 	headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+	response
+}
+
+async fn security_headers(mut response: Response) -> Response {
+	let headers = response.headers_mut();
+	headers.insert(
+		header::STRICT_TRANSPORT_SECURITY,
+		HeaderValue::from_static(common::STRICT_TRANSPORT_SECURITY),
+	);
+	headers.insert(
+		header::X_CONTENT_TYPE_OPTIONS,
+		HeaderValue::from_static(common::X_CONTENT_TYPE_OPTIONS),
+	);
+	headers.insert(
+		header::REFERRER_POLICY,
+		HeaderValue::from_static(common::REFERRER_POLICY),
+	);
+	headers.insert(
+		header::CONTENT_SECURITY_POLICY,
+		HeaderValue::from_static(common::CONTENT_SECURITY_POLICY),
+	);
 	response
 }

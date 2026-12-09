@@ -17,6 +17,7 @@ use identity_provider::client_registry::application::ports::{
 use identity_provider::client_registry::application::queries::ClientQueries;
 use identity_provider::client_registry::infrastructure::config::AppConfig;
 use identity_provider::client_registry::infrastructure::crypto::Sha256SecretHasher;
+use identity_provider::client_registry::infrastructure::key_management_acl::InProcessAlgorithmCatalog;
 use identity_provider::client_registry::infrastructure::memory::{
 	InMemoryEventPublisher, InMemoryStore, ManualClock,
 };
@@ -85,6 +86,7 @@ impl HttpFixture {
 				jwks_fetcher: jwks_port,
 				publisher: publisher_port,
 				admin_authenticator,
+				algorithm_catalog: Arc::new(InProcessAlgorithmCatalog::default()),
 			},
 		);
 		Self {

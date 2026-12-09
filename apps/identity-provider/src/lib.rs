@@ -6,4 +6,6 @@
 
 pub mod app;
 pub mod client_registry;
+pub mod key_management;
+pub mod outbox;
 pub mod shared_kernel;

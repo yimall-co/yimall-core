@@ -118,18 +118,20 @@ impl ClientMetadata {
 		// FR-029…FR-034 (BR-016)
 		let redirect_uris =
 			parse_redirect_uris(redirect_uris.as_deref(), &grant_types, application_type)?;
-		// FR-027, FR-028 (BR-014): ausente = se aceptan RS256 y ES256
+		// FR-027, FR-028 (BR-014): ausente = se aceptan todos los del catálogo
 		let token_endpoint_auth_signing_alg = token_endpoint_auth_signing_alg
 			.as_deref()
-			.map(SigningAlg::parse)
+			.map(|raw| resolve_signing("token_endpoint_auth_signing_alg", raw, policy))
 			.transpose()?;
 		// FR-025, FR-026, FR-052
 		let jwks_source = parse_jwks_source(jwks, jwks_uri.as_deref(), token_endpoint_auth_method)?;
 		// FR-037…FR-039 (BR-006, BR-021, D-7, D-24)
 		let scope = effective_scope(scope.as_deref(), ctx)?;
 		// FR-041…FR-044 (BR-013, BR-014)
-		let id_token_signed_response_alg =
-			parse_or_default(id_token_signed_response_alg.as_deref(), SigningAlg::parse)?;
+		let id_token_signed_response_alg = match id_token_signed_response_alg.as_deref() {
+			Some(raw) => resolve_signing("id_token_signed_response_alg", raw, policy)?,
+			None => SigningAlg::default(),
+		};
 		let subject_type = parse_or_default(subject_type.as_deref(), SubjectType::parse)?;
 		// FR-045…FR-048 (D-3)
 		let id_token_encryption = resolve_encryption(
@@ -695,7 +697,23 @@ fn resolve_encryption(
 	Ok(Some(EncryptionAlgorithms::new(alg, enc)))
 }
 
-/// FR-049: `none`, RS256 y ES256 según la política.
+/// FR-028, FR-042: firma real (RS256, ES256, EdDSA) según la política, que
+/// sale del catálogo de `key-management`.
+fn resolve_signing(
+	name: &str,
+	raw: &str,
+	policy: &AlgorithmPolicy,
+) -> Result<SigningAlg, DomainError> {
+	let alg = SigningAlg::parse(raw)?;
+	if !policy.allows_signing_alg(alg) {
+		return Err(DomainError::invalid_client_metadata(format!(
+			"FR-042: {name} no admitido: {raw:?}"
+		)));
+	}
+	Ok(alg)
+}
+
+/// FR-049: `none`, RS256, ES256 y EdDSA según la política.
 fn resolve_optional_signing(
 	name: &str,
 	raw: Option<&str>,
@@ -714,7 +732,7 @@ fn resolve_optional_signing(
 }
 
 /// FR-050: URL absoluta; `https` salvo que el request object esté firmado de
-/// forma verificable (RS256 o ES256).
+/// forma verificable (cualquier firma distinta de `none`).
 fn parse_request_uris(
 	raws: Option<&[String]>,
 	request_object_signing_alg: Option<OptionalSigningAlg>,
@@ -729,7 +747,7 @@ fn parse_request_uris(
 	let verifiable_signature = request_object_signing_alg.is_some_and(|alg| alg.is_signed());
 	if !verifiable_signature && uris.iter().any(|uri| !uri.is_https()) {
 		return Err(invalid(
-			"FR-050: request_uris exige https salvo con request object firmado (RS256 o ES256)",
+			"FR-050: request_uris exige https salvo con request object firmado (no `none`)",
 		));
 	}
 	Ok(uris)
@@ -1176,6 +1194,70 @@ mod tests {
 					"{alg}"
 				),
 			}
+		}
+	}
+
+	fn catalog_policy() -> AlgorithmPolicy {
+		let strings = |values: &[&str]| values.iter().map(|v| (*v).to_owned()).collect();
+		AlgorithmPolicy::from_catalog(&crate::client_registry::domain::AlgorithmCatalog {
+			id_token_and_client_auth_signing_algs: strings(&["RS256", "ES256", "EdDSA"]),
+			userinfo_and_request_object_signing_algs: strings(&["none", "RS256", "ES256", "EdDSA"]),
+			encryption_algs: strings(&["RSA-OAEP", "RSA-OAEP-256"]),
+			encryption_encs: strings(&["A128CBC-HS256", "A256GCM"]),
+		})
+	}
+
+	fn eddsa_draft() -> ClientMetadataDraft {
+		ClientMetadataDraft {
+			token_endpoint_auth_method: Some("private_key_jwt".to_owned()),
+			jwks: Some(rsa_jwks()),
+			token_endpoint_auth_signing_alg: Some("EdDSA".to_owned()),
+			id_token_signed_response_alg: Some("EdDSA".to_owned()),
+			userinfo_signed_response_alg: Some("EdDSA".to_owned()),
+			request_object_signing_alg: Some("EdDSA".to_owned()),
+			..valid_draft()
+		}
+	}
+
+	// FR-030 (key-management): con la política del catálogo EdDSA se admite
+	// en las cuatro firmas; con la política por defecto, no
+	#[test]
+	fn fr030_eddsa_is_admitted_only_when_the_policy_lists_it() {
+		let from_catalog = Env::mvp().with_policy(catalog_policy());
+		let metadata = from_catalog
+			.validate(eddsa_draft(), RegistrationOrigin::Open)
+			.expect("el catálogo admite EdDSA");
+		assert_eq!(
+			metadata.token_endpoint_auth_signing_alg(),
+			Some(SigningAlg::EdDsa)
+		);
+		assert_eq!(metadata.id_token_signed_response_alg(), SigningAlg::EdDsa);
+		let error = validate(eddsa_draft()).expect_err("la política por defecto no lo admite");
+		assert_eq!(
+			error.argument_kind(),
+			Some(ArgumentKind::InvalidClientMetadata)
+		);
+	}
+
+	// FR-030: cada campo de firma se comprueba contra la política
+	#[test]
+	fn fr030_each_signing_field_is_checked_against_the_policy() {
+		for field in [
+			"token_endpoint_auth_signing_alg",
+			"id_token_signed_response_alg",
+		] {
+			let mut draft = ClientMetadataDraft {
+				token_endpoint_auth_method: Some("private_key_jwt".to_owned()),
+				jwks: Some(rsa_jwks()),
+				..valid_draft()
+			};
+			match field {
+				"token_endpoint_auth_signing_alg" => {
+					draft.token_endpoint_auth_signing_alg = Some("EdDSA".to_owned());
+				}
+				_ => draft.id_token_signed_response_alg = Some("EdDSA".to_owned()),
+			}
+			assert!(validate(draft).is_err(), "{field}");
 		}
 	}
 

@@ -105,3 +105,69 @@ async fn nfr003_audit_and_events_hold_no_plaintext_credentials() {
 		assert!(!published.contains(value.as_str()), "{published}");
 	}
 }
+
+// FR-043 de key-management / FR-030..033 y BR-010 de audit-and-security:
+// toda respuesta del router de client-registry (éxito, 4xx, 404, 405, 413)
+// lleva las cabeceras de seguridad comunes y conserva no-store / Pragma
+#[tokio::test]
+async fn fr043_every_client_registry_response_carries_the_common_security_headers() {
+	let fx = HttpFixture::with_max_body(512);
+	let (client_id, token) = fx.registered(IP_A, &native_body()).await;
+	let oversized = json!({"client_name": "z".repeat(2048)});
+	let responses = [
+		(
+			"201 registro",
+			fx.register(common::IP_B, None, &native_body()).await,
+		),
+		(
+			"200 lectura",
+			fx.get(&format!("/register/{client_id}"))
+				.bearer(&token)
+				.send()
+				.await,
+		),
+		(
+			"400 cuerpo inválido",
+			fx.post("/register").raw_body("no es json").send().await,
+		),
+		("401 sin token", fx.get("/admin/clients").send().await),
+		(
+			"404 ruta desconocida",
+			fx.get("/ruta-que-no-existe").send().await,
+		),
+		(
+			"405 método no permitido",
+			fx.request("PATCH", "/register").send().await,
+		),
+		(
+			"413 cuerpo excesivo",
+			fx.post("/register").json(&oversized).send().await,
+		),
+	];
+	for (label, response) in &responses {
+		assert_eq!(
+			response.header("strict-transport-security"),
+			Some("max-age=31536000; includeSubDomains"),
+			"{label}"
+		);
+		assert_eq!(
+			response.header("x-content-type-options"),
+			Some("nosniff"),
+			"{label}"
+		);
+		assert_eq!(
+			response.header("referrer-policy"),
+			Some("no-referrer"),
+			"{label}"
+		);
+		assert_eq!(
+			response.header("content-security-policy"),
+			Some("frame-ancestors 'none'"),
+			"{label}"
+		);
+		// RFC 7591/7592 se conserva
+		response.assert_not_cacheable();
+	}
+	let statuses: Vec<u16> = responses.iter().map(|(_, r)| r.status.as_u16()).collect();
+	assert_eq!(statuses, [201, 200, 400, 401, 404, 405, 413]);
+}

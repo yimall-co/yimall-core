@@ -15,7 +15,7 @@ Hacer que el código de `apps/identity-provider` cumpla los ADR vigentes: ADR-00
 
 - ADR-003: persistencia con `postgres` + `r2d2` síncronos y migrador SQL propio (`infrastructure/postgres/`); puertos y casos de uso síncronos; `spawn_blocking` en `app.rs`.
 - ADR-002: tablas y `schema_migrations` en `public`; sin `search_path` restringido.
-- ADR-004 está `Propuesto`: **fuera de alcance** (no se implementa el outbox; `NoopEventPublisher` se conserva).
+- ADR-004 estaba `Propuesto` en esta iteración: fuera de alcance (no se implementó el outbox; `NoopEventPublisher` se conserva). Hoy está `Aceptado` (2026-12-09); su adopción en `client-registry` queda para una iteración posterior y no se hizo aquí.
 
 ## Decisiones del usuario (2026-12-09)
 
@@ -32,6 +32,17 @@ Hacer que el código de `apps/identity-provider` cumpla los ADR vigentes: ADR-00
 | T-02 | Fase 2: adaptador SeaORM (entidades, traductores, transacciones, consultas sin bloqueo) y migraciones `sea-orm-migration` en `idp_client_registry`; retirar `postgres`, `r2d2`, `r2d2_postgres` y el migrador propio | delegado (Writer trigger) | pruebas de contrato contra PostgreSQL real; `grep sea_orm` solo en `infrastructure` | pendiente |
 | T-03 | Documentación (`README.md`, `.env.example`, DDL de rol/`search_path`) | delegado (junto a T-02) | readback estructural | hecho. `README.md` (sección de persistencia, esquema `idp_client_registry`, `seaql_migrations` en él, DDL de ejemplo del rol dedicado como responsabilidad de operación) y `.env.example` actualizados; `Dockerfile` sin el bind de `migrations/`. DDL del rol verificado contra PostgreSQL 17 (migración con rol sin CREATE sobre la base). |
 
-## Verificación y siguiente paso
+## Verificación (2026-12-09)
 
-T-01, T-02 y T-03 hechos (sin commits). Siguiente paso: revisión humana y borrado de los archivos obsoletos listados en T-02.
+T-01, T-02 y T-03 hechos. `cargo fmt --check` OK; `cargo clippy --all-targets -- -D warnings` OK; la suite completa del crate pasa en verde (la cifra actual incluye las pruebas de `key-management`: 1095, 0 fallos). Los archivos obsoletos (`migrations/*.sql`, `migrations.rs`, `tests/tmp_role.rs`) ya fueron borrados por el usuario.
+
+## Pendiente de revisión humana
+
+- Revisar y commitear los cambios (regla del proyecto: sin commits del agente).
+- Pérdida de la verificación de checksums de migraciones (`sea-orm-migration` no la ofrece) y migraciones en una sola transacción (si falla la 0002 se revierte también la 0001).
+- Sin TLS hacia la base (igual que antes; pregunta abierta en el README).
+- Un pánico en un handler ya no devuelve 503 (sin capa `CatchPanic`).
+- Cambio de API pública en `infrastructure::postgres` (`PgPool` es un struct; desaparecen `connect_pool`, `MIGRATIONS` y `MigrationError`).
+- `TEST_DATABASE_URL` requiere un usuario que pueda crear y borrar esquemas; `.env.local` define su propio valor, que `dotenvy` carga en las pruebas.
+- Adopción de ADR-004 (outbox) en `client-registry`: sin planificar.
+- Espejo Engram `odd/identity-provider-client-registry-adr-alignment/tasks`: pendiente.

@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | borrador |
-| Versión | 0.2.2 |
+| Versión | 0.2.4 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-08 |
+| Última actualización | 2026-12-09 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md) v0.10.1, [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md) v0.9.0, [SPEC de authentication](../authentication/SPEC.md) v0.10.1, [SPEC de authorization](../authorization/SPEC.md) v0.8.1, [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.3.0, [SPEC de key-management](../key-management/SPEC.md) v0.8.1, [ADR-002](../../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md), [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), [RFC 8417](https://www.rfc-editor.org/rfc/rfc8417), [RFC 8935](https://www.rfc-editor.org/rfc/rfc8935), [RFC 8936](https://www.rfc-editor.org/rfc/rfc8936), [RFC 9493](https://www.rfc-editor.org/rfc/rfc9493), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Shared Signals Framework 1.0](https://openid.net/specs/openid-sharedsignals-framework-1_0.html), [OpenID CAEP 1.0](https://openid.net/specs/openid-caep-1_0.html), [OpenID RISC Profile 1.0](https://openid.net/specs/openid-risc-1_0.html) |
 
 **Convenciones del documento.**
@@ -156,7 +156,7 @@ El usuario final no es actor de este contexto en el MVP; su vista de actividad e
 	- Conservación indefinida e inmutable de la auditoría propia (como los demás contextos).
 	- Umbrales, ventanas y duraciones fijos (BR-004, BR-009).
 - **Dependencias** (cada una exige cambios en el otro contexto, listados en la sección 16):
-	- **[ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto) de `EventBus` + Transactional Outbox**: la ingesta (FR-001, FR-002) y los avisos de `client-registry` (FR-063 a FR-066) dependen de él. Hoy no existe un ADR de `EventBus` ni de outbox (hallazgos P1.3 y P2.2 de `docs/audit/AUDIT-001`).
+	- **[ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado) de `EventBus` + Transactional Outbox**: la ingesta (FR-001, FR-002) y los avisos de `client-registry` (FR-063 a FR-066) dependen de él. Hoy no existe un ADR de `EventBus` ni de outbox (hallazgos P1.3 y P2.2 de `docs/audit/AUDIT-001`).
 	- Los seis contextos de origen: publicar los tipos de BR-001 por el `EventBus` con outbox.
 	- `authorization`: introspección para contextos internos (FR-137 de `authorization`); consulta de pertenencia (tokens activos por `sub`); `client_id` afectados en los eventos de revocación; indicar en la causa «baja de la cuenta» el estado alcanzado (`desactivada`, `en borrado` o `borrada`).
 	- `consent-and-grants`: consulta de pertenencia (concesiones por `sub`).
@@ -543,7 +543,7 @@ El servicio de seguridad crea las alertas, los bloqueos, los SETs y los eventos 
 
 | Interfaz / recurso | Propósito | Enlace / contrato |
 | --- | --- | --- |
-| `EventBus` (entrada) | Eventos de seguridad de los seis contextos; avisos de `client-registry` | FR-001 a FR-003, FR-063 a FR-067; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto) de `EventBus` + Transactional Outbox |
+| `EventBus` (entrada) | Eventos de seguridad de los seis contextos; avisos de `client-registry` | FR-001 a FR-003, FR-063 a FR-067; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado) de `EventBus` + Transactional Outbox |
 | API de administración | Copia central, alertas, bloqueos de IP, streams, auditoría propia | FR-006 a FR-008, FR-017, FR-026, FR-027, FR-047, FR-048, FR-083, FR-085; BR-019 de `authorization`; RFC 9470 |
 | «¿IP bloqueada?» (entrada síncrona) | `bloqueada` con segundos restantes / `no_bloqueada` | FR-025; BR-009 |
 | Webhook de alertas (salida) | POST JSON firmado con HMAC-SHA256 | FR-018 a FR-021, FR-074 a FR-076; BR-021; RFC 2104; RFC 3339 |
@@ -584,7 +584,7 @@ Normas de referencia para este contexto:
 ## 16. Consideraciones de entrega
 
 - **Migración:** no hay datos previos; es un contexto nuevo.
-- **Dependencia de arquitectura:** el ADR de `EventBus` + Transactional Outbox está redactado como [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto, 2026-12-07); su aceptación sigue pendiente de decisión del usuario (sección 8).
+- **Dependencia de arquitectura:** el ADR de `EventBus` + Transactional Outbox está registrado como [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado, 2026-12-09).
 - **Cambios exigidos en otros contextos** (aplicados el 2026-12-07 en `client-registry` v0.10.0, `identity-and-accounts` v0.9.0, `authentication` v0.10.0, `authorization` v0.8.0, `consent-and-grants` v0.3.0 y `key-management` v0.8.0; el 2026-12-08 se respondieron OQ-035 de `client-registry` (v0.10.1, FR-101 y FR-107; FR-145 de `authorization`), OQ-016 de `authentication` (v0.10.1, FR-107), OQ-018 de `authorization` (v0.8.1, FR-140) y OQ-016 de `key-management` (v0.8.1, FR-041)):
 	- Los seis contextos de origen: publicar por el `EventBus` con Transactional Outbox los tipos de evento de BR-001, cada uno con un identificador del evento de origen único. — aplicado: FR-102 de `client-registry`, FR-107 de `identity-and-accounts`, FR-106 de `authentication`, FR-138 de `authorization`, FR-054 de `consent-and-grants` y FR-042 de `key-management`
 	- `authorization`: incluir en sus eventos de revocación los `client_id` afectados, con su `sub` (FR-052); indicar en la causa «baja de la cuenta» el estado alcanzado: `desactivada`, `en borrado` o `borrada` (FR-054, FR-055, FR-080; BR-023). — aplicado en `authorization` v0.8.0: FR-139 y FR-140 (la causa «baja de la cuenta» originada por un cierre de sesión de `authentication` no lleva estado; OQ-018 respondida en v0.8.1)
@@ -668,3 +668,5 @@ Normas de referencia para este contexto:
 | 0.2.0 | 2026-12-07 | Respondidas las OQ-001 a OQ-011 (Usuario, 2026-12-07). Añadidos FR-070 a FR-086 y BR-020 a BR-028; modificados FR-018 a FR-021, FR-026, FR-037, FR-038, FR-044, FR-051, FR-053 a FR-055, FR-057, FR-061, FR-064, FR-065 y FR-068; casos límite de la sección 13 definidos; nuevos cambios pendientes en `client-registry`, `authorization` e `identity-and-accounts` (sección 16). Desbloqueadas US-007, US-009, US-012, US-015, US-016, US-018 y US-020. | Usuario y Claude |
 | 0.2.1 | 2026-12-07 | Sección 16: registrados los cambios aplicados en `client-registry` v0.10.0, `identity-and-accounts` v0.9.0, `authentication` v0.10.0, `authorization` v0.8.0, `consent-and-grants` v0.3.0 y `key-management` v0.8.0, y las preguntas abiertas que quedan en esos contextos. El ADR pendiente de `EventBus` + Transactional Outbox se enlaza como [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto) en el encabezado y las secciones 8, 15 y 16. Sin cambios de comportamiento. | Usuario y Claude |
 | 0.2.2 | 2026-12-08 | Respuesta a OQ-018 de `authorization` (Usuario, 2026-12-08): aclarados FR-054, FR-055, FR-080 y BR-023 (un evento con causa «baja de la cuenta» sin estado, originado por un cierre de sesión de `authentication`, no genera señales RISC `account-*`) y añadido el caso límite de la sección 13. Sección 16 y encabezado actualizados con `client-registry` v0.10.1, `authentication` v0.10.1, `authorization` v0.8.1 y `key-management` v0.8.1 y las cuatro preguntas respondidas. US-016 de este contexto pendiente de revisar la aclaración. | Usuario y Claude |
+| 0.2.3 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
+| 0.2.4 | 2026-12-09 | Sección 16: ADR-004 figura como Aceptado (2026-12-09) y se retira la frase de aceptación pendiente (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |

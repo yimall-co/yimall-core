@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Propuesto |
-| Fecha | 2026-12-07 |
+| Estado | Aceptado |
+| Fecha | 2026-12-09 |
 | Propietario | `briancastro-bc` |
 | Interesados | — |
 | Sustituye a | — |
@@ -62,6 +62,11 @@ Adoptaremos el patrón *Transactional Outbox* con una tabla *outbox* en el esque
 - La entrega es al menos una vez: cada suscriptor descarta los duplicados por el identificador del evento (idempotencia).
 - Los eventos de un mismo agregado se entregan en el orden en que se confirmaron.
 - Una fila del *outbox* se elimina cuando todos sus suscriptores han confirmado su recepción.
+- Reintentos: cuando un suscriptor falla o no confirma, el relay reintenta con la misma política de los avisos síncronos de los SPEC (primer reintento a 1 segundo, duplicando el intervalo hasta un máximo de 5 minutos), sin límite de intentos para los errores transitorios.
+- Evento envenenado: el suscriptor distingue un error transitorio de uno permanente. Un error permanente declara el evento no procesable por ese suscriptor y el relay lo aparta a una tabla de eventos fallidos y continúa con los eventos posteriores del mismo agregado, de modo que un evento envenenado no los bloquea. El orden por agregado se garantiza entre los eventos entregados, no para un evento apartado.
+- Suscriptores: se registran de forma estática en código, al arranque del binario, por tipo de evento. Una fila pendiente se entrega a los suscriptores vigentes en el momento de la entrega; un suscriptor nuevo recibe también las filas aún pendientes y uno retirado deja de ser requerido para eliminarlas.
+- Confirmación e idempotencia: la confirmación de cada suscriptor se registra en el esquema del contexto que publica y los identificadores de eventos ya procesados se registran en el esquema del contexto suscriptor, sin cruzar esquemas (ADR-002).
+- Versionado: cada evento lleva un campo de versión; dentro de una versión solo se permiten cambios aditivos y un cambio incompatible crea una versión nueva, que los suscriptores deben soportar.
 - Los avisos síncronos entre contextos con reintentos ya definidos en los SPEC no cambian.
 - La publicación en un broker externo (Opción 2) queda como ruta de evolución, no adoptada en esta decisión.
 
@@ -82,7 +87,8 @@ Adoptaremos el patrón *Transactional Outbox* con una tabla *outbox* en el esque
 
 ### Riesgos
 
-- Un suscriptor que nunca confirma impide eliminar las filas del *outbox* y, con el orden por agregado, puede retener los eventos posteriores de ese agregado → sin mitigación decidida (preguntas abiertas).
+- Un suscriptor que nunca confirma impide eliminar las filas del *outbox* → los errores permanentes se apartan a la tabla de eventos fallidos y no bloquean los eventos posteriores del agregado; un error transitorio sostenido se reintenta sin límite → sin mitigación decidida (sin mecanismo de alerta definido).
+- Un evento apartado rompe el orden por agregado para ese evento → aceptado como compromiso de esta decisión.
 - Un suscriptor que no descarta duplicados procesa dos veces un mismo evento → sin mitigación decidida más allá de la regla de cumplimiento de idempotencia.
 
 ## Cumplimiento
@@ -90,25 +96,24 @@ Adoptaremos el patrón *Transactional Outbox* con una tabla *outbox* en el esque
 - La tabla *outbox* de un contexto reside en el esquema propio de ese contexto (`<app>_<contexto>`); no se crea en `public` ni en el esquema de otro contexto.
 - La inserción en el *outbox* ocurre en la misma transacción local que el cambio del agregado y la auditoría local.
 - Cada suscriptor descarta los eventos duplicados por el identificador del evento.
-- Los eventos de un mismo agregado se entregan en el orden en que se confirmaron.
+- Los eventos de un mismo agregado se entregan en el orden en que se confirmaron, salvo un evento apartado por error permanente.
+- Un evento que un suscriptor declara no procesable se aparta a la tabla de eventos fallidos y no bloquea los eventos posteriores del agregado.
+- Los suscriptores se registran de forma estática en código, por tipo de evento.
+- Cada evento lleva un campo de versión y dentro de una versión solo se permiten cambios aditivos.
 - Ninguna tabla *outbox* declara `FOREIGN KEY`, vistas compartidas o consultas `JOIN` con otro esquema.
 - Una fila del *outbox* se elimina solo cuando todos sus suscriptores han confirmado la recepción.
+- La verificación del cumplimiento es la revisión humana obligatoria de cambios y PRs antes de su aprobación.
 
 ## Notas
 
 | Campo | Valor |
 | --- | --- |
-| Versión | 0.2 |
+| Versión | 0.4 |
 | Autor | `briancastro-bc` |
 
 ### Preguntas abiertas
 
-- ¿Qué política de reintentos aplica el relay cuando un suscriptor falla o no confirma (intervalo inicial, crecimiento, máximo y límite de intentos o de tiempo)?
-- ¿Qué se hace con un evento que un suscriptor no puede procesar nunca (evento envenenado): se reintenta indefinidamente, se aparta, se descarta o se alerta? ¿Debe bloquear los eventos posteriores del mismo agregado para conservar el orden?
-- ¿Cómo se registran los suscriptores de cada tipo de evento y qué ocurre con las filas pendientes del *outbox* cuando se añade o se retira un suscriptor?
-- ¿Dónde se registra la confirmación de cada suscriptor y los identificadores ya procesados para descartar duplicados, respetando el aislamiento por esquema de ADR-002?
-- ¿Cómo se versiona el contrato de un evento publicado cuando cambian sus campos?
-- ¿Con qué mecanismo se verifica el cumplimiento de las reglas de este ADR?
+- Ninguna.
 
 ### Puntos de acción
 
@@ -120,3 +125,5 @@ Adoptaremos el patrón *Transactional Outbox* con una tabla *outbox* en el esque
 | --- | --- | --- |
 | 0.1 | 2026-12-07 | Propuesta inicial |
 | 0.2 | 2026-12-08 | Añadido el status quo (publicar después de confirmar con `NoopEventPublisher`) como Opción 3, descartada por no cumplir la entrega garantizada (Usuario, 2026-12-08) |
+| 0.3 | 2026-12-09 | Respondidas las seis preguntas abiertas: política de reintentos, evento envenenado, registro de suscriptores, ubicación de la confirmación e idempotencia, versionado del contrato y verificación del cumplimiento (Usuario, 2026-12-09) |
+| 0.4 | 2026-12-09 | Aceptación |

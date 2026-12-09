@@ -4,20 +4,29 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+aes = "0.9.4"
+aes-gcm = { version = "0.11.1", features = ["zeroize"] }
 async-trait = "0.1.92"
 axum = "0.8.9"
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-ring"] }
 base64 = "0.23.1"
+cbc = { version = "0.2.1", features = ["alloc"] }
 dotenvy = "0.15.7"
-getrandom = "0.4.3"
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "zeroize", "pkcs8", "rand_core"] }
+getrandom = { version = "0.4.3", features = ["sys_rng"] }
+hmac = "0.13.0"
+p256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "pkcs8", "std"] }
+rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 sea-orm = { version = "2.0.4", default-features = false, features = ["macros", "runtime-tokio", "sqlx-postgres", "with-chrono", "with-json"] }
 sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio", "sqlx-postgres"] }
 serde_json = "1.0.154"
+sha1 = "0.11.0"
 sha2 = "0.11.1"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2.5.9"
+zeroize = "1.9.2"
 
 [dev-dependencies]
 http-body-util = "0.1.5"

@@ -3,6 +3,7 @@
 mod bearer;
 mod constant_time;
 mod error;
+pub mod security_headers;
 mod timestamp;
 
 pub use bearer::bearer_token;

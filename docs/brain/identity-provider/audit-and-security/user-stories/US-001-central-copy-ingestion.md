@@ -5,7 +5,7 @@
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-001, FR-002, FR-003, FR-004, FR-005, BR-001, BR-002, BR-028 |
-| Depende de | ninguna (depende de [ADR-004](../../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto), sección 8 del SPEC) |
+| Depende de | ninguna (depende de [ADR-004](../../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado), sección 8 del SPEC) |
 
 ## Historia
 

@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.3.0 |
+| Versión | 0.3.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-07 |
+| Última actualización | 2026-12-09 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md) v0.6.1, [SPEC de authentication](../authentication/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 9396](https://www.rfc-editor.org/rfc/rfc9396), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
@@ -120,7 +120,7 @@ Objetivos de este trabajo:
 | Introspección | Consulta a `authorization` sobre si un access token está activo y de quién es (RFC 7662). | — |
 | Fallar cerrado | Ante una dependencia que no responde, no conceder, no guardar y no revocar nada. | — |
 | `sub` | Identificador del usuario final (UUID v4, nunca se reutiliza; FR-035 de `identity-and-accounts`). | — |
-| Transactional Outbox | Patrón en el que el servicio de consentimiento guarda el evento en su propio esquema, en la misma transacción que el cambio, y lo entrega después al menos una vez ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto). | — |
+| Transactional Outbox | Patrón en el que el servicio de consentimiento guarda el evento en su propio esquema, en la misma transacción que el cambio, y lo entrega después al menos una vez ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Aceptado). | — |
 | Consulta de pertenencia | Consulta síncrona de `audit-and-security` de los `client_id` con una concesión para un `sub` (glosario de `audit-and-security`). | — |
 | Cabeceras de seguridad comunes | Cabeceras HTTP que toda respuesta del Identity Provider incluye (BR-010 de `audit-and-security`). | `X-Content-Type-Options: nosniff` |
 
@@ -138,7 +138,7 @@ Objetivos de este trabajo:
 	- `authentication`: responde si la sesión del navegador es válida y su `sub` (FR-012).
 	- `client-registry`: consulta síncrona del cliente (FR-085 de ese contexto) y avisos de revocación y de cambio de nivel de confianza (FR-040, FR-042).
 	- `identity-and-accounts`: avisos de cambio de estado de cuenta (FR-049 de ese contexto), estado de la cuenta y comprobación de administrador con `mfa` (FR-062 y FR-095 de ese contexto).
-	- `audit-and-security` ([SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0): recibe por el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto) los eventos de seguridad de este contexto (FR-054; BR-001 de ese contexto), consulta los `client_id` con concesión de un `sub` (FR-055; BR-015 de ese contexto) y define las cabeceras HTTP de seguridad comunes (FR-056). No exige cambios en `audit-and-security`.
+	- `audit-and-security` ([SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0): recibe por el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Aceptado) los eventos de seguridad de este contexto (FR-054; BR-001 de ese contexto), consulta los `client_id` con concesión de un `sub` (FR-055; BR-015 de ese contexto) y define las cabeceras HTTP de seguridad comunes (FR-056). No exige cambios en `audit-and-security`.
 
 ## 9. Visión general de la solución
 
@@ -272,7 +272,7 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA, sin 
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-054 | Cuando el servicio de consentimiento guarde un evento de auditoría de revocación de una concesión, de recorte por cambio de confianza o de eliminación de concesiones por cuenta borrada, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. | BR-017; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto). | prueba |
+| FR-054 | Cuando el servicio de consentimiento guarde un evento de auditoría de revocación de una concesión, de recorte por cambio de confianza o de eliminación de concesiones por cuenta borrada, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. | BR-017; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado). | prueba |
 | FR-055 | Cuando `audit-and-security` consulte los `client_id` con una concesión de un `sub`, el servicio de consentimiento deberá devolver en ese momento el `client_id` de cada concesión vigente de ese `sub`. | BR-018; consulta de pertenencia de BR-015 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
 | FR-056 | El servicio de consentimiento deberá incluir en todas sus respuestas HTTP, incluidas las pantallas, las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-019; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); NFR-008 ya cumple FR-033 de ese contexto en las pantallas. | prueba |
 
@@ -298,7 +298,7 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA, sin 
 | BR-014 | Contrato con `authorization`: (1) consulta síncrona de la decisión; (2) si es `requerido` y no hay `prompt=none`, `authorization` redirige el navegador a la pantalla con el id opaco de la solicitud pendiente (mismo patrón que BR-019 de `authentication`); (3) la pantalla redirige de vuelta a `authorization` con el id; (4) `authorization` lee el resultado por el id. | FR-001, FR-010, FR-019 a FR-021 | Usuario, 2026-12-06 (responde la OQ-014 de `authorization`) |
 | BR-015 | El resultado de consentimiento está ligado al id de la solicitud pendiente, se puede leer varias veces hasta que la solicitud expire (10 minutos, BR-026 de `authorization`) y la primera decisión del usuario es definitiva. Una solicitud expirada o inexistente no tiene resultado (`no_encontrado`). | FR-019 a FR-021, FR-023, FR-053 | Usuario, 2026-12-06 |
 | BR-016 | La auditoría registra otorgamientos, ampliaciones, rechazos, revocaciones (con causa), recortes, eliminaciones por cuenta borrada y consultas del administrador; se conserva indefinidamente y es inmutable. | FR-048 a FR-050, NFR-009 | Usuario, 2026-12-06 |
-| BR-017 | Los eventos de auditoría de revocación de una concesión, de recorte por cambio de confianza y de eliminación de concesiones por cuenta borrada se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. La auditoría local sigue siendo la fuente de verdad. Los avisos a `authorization` de BR-011 no cambian. | FR-054 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001 y BR-002 de `audit-and-security` |
+| BR-017 | Los eventos de auditoría de revocación de una concesión, de recorte por cambio de confianza y de eliminación de concesiones por cuenta borrada se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Aceptado): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. La auditoría local sigue siendo la fuente de verdad. Los avisos a `authorization` de BR-011 no cambian. | FR-054 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001 y BR-002 de `audit-and-security` |
 | BR-018 | Consulta de pertenencia: `audit-and-security` pregunta de forma síncrona qué `client_id` tienen una concesión vigente para un `sub`, para calcular los destinatarios de sus señales. | FR-055 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-015 de `audit-and-security` |
 | BR-019 | Todas las respuestas HTTP del servicio de consentimiento, incluidas las pantallas, incluyen las cabeceras de seguridad comunes de BR-010 de `audit-and-security`; una pantalla puede endurecer su `Content-Security-Policy`, nunca relajarla. NFR-008 se conserva. | FR-056 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-010 de `audit-and-security` |
 
@@ -472,7 +472,7 @@ El servicio de consentimiento solo lee la solicitud pendiente.
 | `authentication` (salida) | ¿Sesión válida del navegador y su `sub`? | FR-012; cambio en la sección 16 |
 | `client-registry` | Consulta síncrona del cliente (estado, nivel, metadatos, scopes registrados); avisos de revocación y cambio de confianza | FR-085 de `client-registry`; FR-040 a FR-042, FR-044 |
 | `identity-and-accounts` | Avisos de estado de cuenta; cuenta activa; administrador con `mfa` | FR-049, FR-050, FR-062 y FR-095 de `identity-and-accounts` |
-| `EventBus` (salida, Transactional Outbox) | Eventos de seguridad para `audit-and-security` | FR-054; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto); BR-001 de [audit-and-security](../audit-and-security/SPEC.md) |
+| `EventBus` (salida, Transactional Outbox) | Eventos de seguridad para `audit-and-security` | FR-054; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado); BR-001 de [audit-and-security](../audit-and-security/SPEC.md) |
 | Consulta de pertenencia (entrada síncrona) | `client_id` con concesión de un `sub` | FR-055; BR-015 de `audit-and-security` |
 | Cabeceras de seguridad comunes | Cabeceras de toda respuesta HTTP | FR-056; FR-030 a FR-035 de `audit-and-security` |
 
@@ -501,7 +501,7 @@ Normas de referencia para este contexto:
 	- `client-registry`: avisar a `consent-and-grants` la revocación y el cambio de nivel de confianza de un cliente, con reintentos hasta confirmarse (FR-040 a FR-042).
 	- `identity-and-accounts`: incluir a `consent-and-grants` en los avisos de FR-049 y BR-019 de ese contexto.
 - **Despliegue:** la configuración debe incluir la descripción en español de cada scope del catálogo y de cada claim estándar de OpenID Connect Core (sección 5.1) que pueda pedirse (FR-014).
-- **Dependencia de arquitectura:** FR-054 depende de [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto).
+- **Dependencia de arquitectura:** FR-054 depende de [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado).
 - **Rollback:** sin este contexto `authorization` no puede emitir códigos (falla cerrado); revertir una versión conserva las concesiones guardadas. Los avisos de revocación pendientes se reintentan al volver.
 
 ## 17. Preguntas abiertas
@@ -552,3 +552,4 @@ Normas de referencia para este contexto:
 | 0.2.0 | 2026-12-06 | Revisión al redactar las historias (Usuario, 2026-12-06): FR-018 une la concesión vigente con todo lo pedido; FR-026 paginado (100, más reciente primero); FR-042 no recorta claims; FR-047 acotado a la validación del token y la cuenta; añadidos FR-051 (cliente pasa a propio: se conservan), FR-052 (concesión sin scopes tras el recorte: se elimina) y FR-053 (`no_encontrado` para solicitud expirada o inexistente). | Usuario y Claude |
 | 0.2.1 | 2026-12-06 | Sección 16: registrados los cambios aplicados en `authorization` v0.7.0, `authentication` v0.9.0, `client-registry` v0.9.0 e `identity-and-accounts` v0.8.0. Sin cambios de comportamiento. | Usuario y Claude |
 | 0.3.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-054 (publicación de los eventos de revocación, recorte por cambio de confianza y eliminación por cuenta borrada por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-055 (consulta de pertenencia), FR-056 (cabeceras de seguridad comunes, compatibles con NFR-008) y BR-017 a BR-019. `audit-and-security` añadido como actor y dependencia. Actualizados glosario, casos límite, interfaces, entrega y trazabilidad; añadida US-013 | Usuario y Claude |
+| 0.3.1 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |

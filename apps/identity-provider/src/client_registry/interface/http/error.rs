@@ -123,6 +123,8 @@ fn argument_code(kind: ArgumentKind) -> &'static str {
 		ArgumentKind::InvalidClientMetadata => "invalid_client_metadata",
 		ArgumentKind::InvalidRedirectUri => "invalid_redirect_uri",
 		ArgumentKind::InvalidSoftwareStatement => "invalid_software_statement",
+		// Solo lo produce `key-management`; aquí no es alcanzable.
+		ArgumentKind::InvalidKey => "invalid_client_metadata",
 	}
 }
 

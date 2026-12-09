@@ -5,6 +5,7 @@ pub mod admin_auth;
 pub mod config;
 pub mod crypto;
 pub mod jwks_http;
+pub mod key_management_acl;
 pub mod memory;
 mod noop_event_publisher;
 pub mod postgres;

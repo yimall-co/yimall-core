@@ -1,5 +1,6 @@
 //! Configuración inyectada en los casos de uso del registro.
 
+use super::ports::AlgorithmCatalogPort;
 use crate::client_registry::domain::{
 	AlgorithmPolicy, ClientId, RegistrationRateLimit, ScopeCatalog,
 };
@@ -31,6 +32,13 @@ impl RegistryConfig {
 
 	pub fn with_scope_catalog(mut self, scope_catalog: ScopeCatalog) -> Self {
 		self.scope_catalog = scope_catalog;
+		self
+	}
+
+	/// La política de algoritmos sale del catálogo de `key-management` por el
+	/// puerto ACL (FR-030): es la fuente única de los algoritmos admitidos.
+	pub fn with_algorithm_catalog(mut self, catalog: &dyn AlgorithmCatalogPort) -> Self {
+		self.algorithm_policy = AlgorithmPolicy::from_catalog(&catalog.catalog());
 		self
 	}
 

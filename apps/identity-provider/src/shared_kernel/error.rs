@@ -12,6 +12,9 @@ pub enum ArgumentKind {
 	InvalidClientMetadata,
 	InvalidRedirectUri,
 	InvalidSoftwareStatement,
+	/// Una clave criptográfica, su `kid` o su algoritmo no son válidos
+	/// (contexto `key-management`).
+	InvalidKey,
 }
 
 /// Categorías de error de dominio.
@@ -51,6 +54,10 @@ impl DomainError {
 
 	pub fn invalid_software_statement(detail: impl Into<String>) -> Self {
 		Self::invalid_argument(ArgumentKind::InvalidSoftwareStatement, detail)
+	}
+
+	pub fn invalid_key(detail: impl Into<String>) -> Self {
+		Self::invalid_argument(ArgumentKind::InvalidKey, detail)
 	}
 
 	pub fn invalid_argument(kind: ArgumentKind, detail: impl Into<String>) -> Self {
@@ -128,6 +135,10 @@ mod tests {
 		assert_eq!(
 			DomainError::invalid_client_metadata("x").argument_kind(),
 			Some(ArgumentKind::InvalidClientMetadata)
+		);
+		assert_eq!(
+			DomainError::invalid_key("x").argument_kind(),
+			Some(ArgumentKind::InvalidKey)
 		);
 	}
 

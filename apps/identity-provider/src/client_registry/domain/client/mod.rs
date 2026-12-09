@@ -48,7 +48,7 @@ mod trust_level;
 pub use absolute_url::AbsoluteUrl;
 pub use actor::Actor;
 pub use aggregate::{Client, ClientSnapshot, RegistrationData};
-pub use algorithm_policy::AlgorithmPolicy;
+pub use algorithm_policy::{AlgorithmCatalog, AlgorithmPolicy};
 pub use application_type::ApplicationType;
 pub use client_id::ClientId;
 pub use client_secret_hash::ClientSecretHash;

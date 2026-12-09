@@ -1,8 +1,11 @@
 # identity-provider
 
-Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate implementa por ahora el bounded context **`client-registry`** (registro dinámico de clientes OAuth 2.0 / OIDC: RFC 7591, RFC 7592 y OIDC Dynamic Client Registration 1.0).
+Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate implementa por ahora dos bounded contexts:
 
-Fuente de verdad: `docs/brain/identity-provider/client-registry/SPEC.md` (v0.3.1) y sus historias `US-001…US-022`. El plan, las decisiones técnicas (D-1…D-59) y la evidencia de cada tarea están en `odd/tasks/identity-provider-client-registry.md`.
+- **`client-registry`**: registro dinámico de clientes OAuth 2.0 / OIDC (RFC 7591, RFC 7592 y OIDC Dynamic Client Registration 1.0).
+- **`key-management`**: generación, custodia cifrada, publicación (JWKS y descubrimiento), rotación y revocación de las claves del Identity Provider (MVP salvo US-014 y US-015; ver "Estado frente al SPEC").
+
+Fuente de verdad: `docs/brain/identity-provider/client-registry/SPEC.md` (v0.3.1) y sus historias `US-001…US-022`; `docs/brain/identity-provider/key-management/SPEC.md` y sus historias. El plan, las decisiones técnicas y la evidencia de cada tarea están en `odd/tasks/identity-provider-client-registry.md` (D-1…D-59) y `odd/tasks/identity-provider-key-management.md` (decisiones 1…29).
 
 ## Arquitectura (DDD hexagonal)
 
@@ -19,6 +22,12 @@ src/
     application/                  # casos de uso, DTOs, puertos (UnitOfWork, Clock, JwksFetcher, …), consultas
     infrastructure/               # memory/, postgres/ (SeaORM: entity/, migration/), crypto/, jwks_http/, admin_auth/, config/
     interface/http/               # axum: /register, /register/{id}, /admin/...; un único mapeo de errores
+  key_management/
+    domain/                       # agregado Key (estados e invariantes), eventos de auditoría, VOs
+    application/                  # casos de uso (publicar JWKS, firmar, descifrar, rotar, revocar, descubrimiento), programador, puertos
+    infrastructure/               # postgres/ y memory/, crypto/ (RustCrypto + JOSE mínimo), config/, admin_auth/, scheduler.rs
+    interface/http/               # axum: /jwks.json, /.well-known/*, /admin/keys*, /admin/key-events
+  outbox/                         # Transactional Outbox transversal (ADR-004): puertos, relay en proceso, MemoryOutbox
 tests/                            # aceptación (US-xxx), HTTP, contrato de almacenamiento
 ```
 
@@ -60,6 +69,34 @@ ALTER ROLE idp_client_registry_app IN DATABASE <base> SET search_path = idp_clie
 
 `IDP_DATABASE_URL` debe usar ese rol: `postgres://idp_client_registry_app:<clave>@<host>:5432/<base>`. Si prefieres separar quién migra de quién opera, usa un rol propietario para las migraciones y otro con solo `USAGE` en el esquema y `SELECT, INSERT, UPDATE, DELETE` sobre las tablas (más `USAGE` sobre sus secuencias) para el tiempo de ejecución; el servicio hoy aplica las migraciones con el rol de `IDP_DATABASE_URL`.
 
+### `key-management`: esquema, migraciones y rol
+
+Mismo patrón que `client-registry` (SeaORM, `search_path` fijo por conexión, migraciones con candado consultivo, lecturas sin bloqueo y `SELECT … FOR UPDATE` solo al mutar):
+
+- **Esquema aislado `idp_key_management`**, con sus tablas (`keys`, `audit_events` append-only con triggers, `outbox`, `outbox_confirmations`, `outbox_failed_events`), sus índices y su propia tabla de migraciones `seaql_migrations`. Nada en `public` ni claves foráneas hacia otros esquemas.
+- **Concurrencia entre instancias**: índices únicos parciales `keys_one_active_per_alg` y `keys_one_next_per_alg` garantizan como mucho una clave activa y una siguiente por algoritmo.
+- **Migraciones** (`key_management/infrastructure/postgres/migration/`): `m20261209_000001` (claves), `…_000002` (auditoría), `…_000003` (outbox). Se aplican al arrancar.
+- **Misma `IDP_DATABASE_URL`**: hoy ambos contextos usan la misma URL, cada uno con su pool y su esquema. Si el esquema `idp_key_management` no existe, el servicio intenta crearlo (requiere `CREATE` sobre la base); con el esquema ya aprovisionado no lo necesita.
+
+#### Aprovisionamiento del rol dedicado de `key-management` (operación)
+
+DDL análogo al de `client-registry`, a ejecutar **una vez, como administrador de la base** (no forma parte de las migraciones):
+
+```sql
+CREATE ROLE idp_key_management_app LOGIN PASSWORD '<definir-fuera-del-repositorio>'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+
+CREATE SCHEMA IF NOT EXISTS idp_key_management AUTHORIZATION idp_key_management_app;
+
+REVOKE ALL ON DATABASE <base> FROM PUBLIC;
+GRANT CONNECT ON DATABASE <base> TO idp_key_management_app;
+REVOKE ALL ON SCHEMA public FROM idp_key_management_app;
+
+ALTER ROLE idp_key_management_app IN DATABASE <base> SET search_path = idp_key_management;
+```
+
+Como el servicio abre ambos esquemas con **una sola** `IDP_DATABASE_URL`, el rol de esa URL debe poder operar en los dos esquemas. Mientras no exista una URL por contexto, aprovisiona un único rol y hazlo dueño de ambos esquemas (`ALTER SCHEMA idp_client_registry OWNER TO <rol>; ALTER SCHEMA idp_key_management OWNER TO <rol>;`) o ejecuta los dos bloques de DDL con el mismo rol. El `search_path` de cada conexión lo fija la aplicación por contexto.
+
 ## Ejecutar
 
 Variables de entorno (los valores secretos nunca se imprimen). `TEST_DATABASE_URL` apunta a una base de **pruebas**: cada prueba crea y borra su propio esquema temporal (`idp_test_<hex>`), así que el usuario necesita permiso para crear y borrar esquemas.
@@ -71,9 +108,11 @@ En desarrollo se pueden definir en `.env.local` (ver `.env.example`; está en `.
 | `IDP_TLS_CERT_PATH`, `IDP_TLS_KEY_PATH` | sí | Certificado y clave PEM. Sin ellas el binario no arranca: solo se sirve con TLS (NFR-004). |
 | `IDP_REGISTRATION_ENDPOINT` | sí | URL pública `https` de `/register` (base de `registration_client_uri`). |
 | `IDP_BIND_ADDR` | no | Por defecto `0.0.0.0:8443`. |
-| `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*` (hasta que exista `identity-and-accounts`). Sin él, la administración deniega todo. |
+| `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*` de ambos contextos (hasta que exista `identity-and-accounts`). Sin él, la administración deniega todo. |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
-| `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo) con aviso en stderr. Con ella se abre el pool con `search_path = idp_client_registry` y se ejecutan las migraciones al arrancar. |
+| `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |
+| `IDP_ISSUER` | sí | URL pública `https` del Identity Provider, sin consulta ni fragmento (p. ej. `https://idp.yimall.co`). Es el `issuer` del descubrimiento y de ella sale el `jwks_uri` (`<IDP_ISSUER>/jwks.json`). Ausente o inválida: el binario no arranca. |
+| `IDP_KEY_MASTER_KEY` | no (ver modo degradado) | Clave maestra de 32 bytes en base64 (`openssl rand -base64 32`) con la que se cifra el material privado (AES-256-GCM). Ausente o inválida: **modo degradado** (ver abajo), no error de arranque. Nunca se imprime. |
 
 ```bash
 cargo run
@@ -81,9 +120,69 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 TEST_DATABASE_URL=postgres://… cargo test   # incluye storage_contract contra Postgres real
 ```
 
+## `key-management`
+
+### Qué hace
+
+Genera, custodia, publica y rota las claves del Identity Provider: RS256, ES256 y EdDSA (firma) y RSA-OAEP / RSA-OAEP-256 (cifrado de request objects), con JOSE (JWS/JWE/JWK) mínimo propio sobre RustCrypto (sin OpenSSL). El `kid` es la huella RFC 7638 (SHA-256 del JWK público canónico) en base64url. La firma y el descifrado son casos de uso internos para `authorization` (sin ruta HTTP).
+
+### Custodia y modo degradado (FR-031, FR-033)
+
+El material privado se guarda cifrado con AES-256-GCM (PKCS#8 DER, nonce aleatorio de 96 bits, AAD = `kid` + versión de formato) con la clave de `IDP_KEY_MASTER_KEY` (sin KDF). Si la clave maestra falta, no es base64 de 32 bytes o no descifra una muestra del material guardado, el servicio **arranca en modo degradado** (se informa por stdout con la causa, sin secretos):
+
+- publica el JWKS y el descubrimiento con las claves ya guardadas;
+- no genera, activa ni rota nada (el programador ni arranca) y firmar y descifrar se rechazan;
+- la API de administración consulta, pero rotar o revocar una clave activa o siguiente responde 503 `temporarily_unavailable`; revocar una clave retirada se permite (no genera nada).
+
+En el primer arranque con custodia disponible se genera una clave por algoritmo (si un algoritmo ya tiene claves pero ninguna activa, lo recupera el programador).
+
+### Rutas públicas
+
+| Ruta | Respuesta |
+|---|---|
+| `GET /jwks.json` | 200 con el JWKS (activas, siguientes y retiradas) y `Cache-Control: max-age=3600` (FR-027). Sin material privado. |
+| `GET /.well-known/openid-configuration` | 200 con el documento compuesto con los campos que aporta cada contexto (hoy solo `client-registry`) y el `jwks_uri` propio. 503 `temporarily_unavailable` si un contexto requerido nunca entregó sus campos (FR-038). Usa los últimos campos entregados si un contexto deja de entregarlos. |
+| `GET /.well-known/ssf-configuration` | 200 con los metadatos del transmisor SSF si algún contexto los aporta; **404 `not_found` mientras ningún contexto aporte campos SSF** (decisión 28; hoy ninguno lo hace, así que responde 404 hasta que exista `audit-and-security`). |
+
+Cada contexto aporta sus campos mediante el puerto `DiscoveryContributor`; solo `client-registry` lo implementa hoy y es el único contexto requerido para el descubrimiento (cada contexto nuevo pasa a requerido al implementarse).
+
+### API de administración
+
+Todas las rutas exigen `Authorization: Bearer <IDP_ADMIN_TOKEN>`, devuelven `Cache-Control: no-store` y las fechas van en segundos Unix. Los errores tienen el cuerpo `{"error", "error_description"}` común con `client-registry` (BR-014).
+
+| Ruta | Éxito | Rechazos |
+|---|---|---|
+| `GET /admin/keys` | 200 `{"keys": [{kid, alg, use, status, generated_at, published_at?, activated_at?, retired_at?, expired_at?, revoked_at?, discarded_at?}]}` | 401 `unauthenticated` |
+| `POST /admin/keys/rotate/{alg}` | 201 `{"key": {…}}` (la clave siguiente publicada; se activa 24 h después) | 400 `unsupported_algorithm`, 409 `rotation_in_progress`, 503 en modo degradado |
+| `POST /admin/keys/{kid}/revoke` | 200 `{"revoked": {…}, "discarded"?: {…}, "replacement"?: {…}}` (`discarded` si se revocó la activa y había siguiente; `replacement` si se generó otra clave) | 404 `not_found` (incluido un `kid` mal formado), 409 `key_not_revocable` (expirada, revocada o descartada), 503 si es la activa o la siguiente en modo degradado |
+| `GET /admin/key-events` | 200 `{"events": [{event_type, kid, alg, occurred_at, actor_kind, administrator_id?}]}` | 401 `unauthenticated` |
+
+Cualquier fallo interno responde 503 `temporarily_unavailable` con un mensaje genérico. El actor de toda la cadena de una revocación (descarte, generación y activación del reemplazo) es el administrador.
+
+**Autenticación provisional y desviación de FR-039.** Hasta que exista `identity-and-accounts`, el adaptador de autenticación admite solo el token estático `IDP_ADMIN_TOKEN` (actor `static-admin-token`). Por eso **no se cumple FR-039**: no hay `acr`/MFA real, nunca se responde 403 `forbidden` ni 401 `insufficient_user_authentication` (el puerto y la respuesta HTTP están modelados, listos para el adaptador definitivo). Desviación aceptada por el usuario (decisión 7) y registrada en la SPEC.
+
+### Programador de rotación
+
+Una tarea tokio por instancia sondea cada 60 s (fijo en código, sin configuración). Los plazos también son constantes de código: la siguiente se publica 24 h antes de los 90 días de la activa; se activa 24 h después de publicada (también si fue una rotación manual o el reemplazo de una siguiente revocada, sin esperar los 90 días de la activa); la retirada expira a los 24 h + 15 min (vida máxima de token de 15 min + 24 h); la activa que llega a 97 días sin rotar pasa a retirada con el evento `disabled_by_limit` y se restablece. Un intento fallido guarda `rotation_failed` y reintenta con espera exponencial de 1 min a 1 h (en memoria, por instancia). Con varias instancias, las transiciones usan `FOR UPDATE` y los índices únicos parciales: quien pierde la carrera no falla ni duplica.
+
+### Outbox y relay (ADR-004, FR-042)
+
+Las revocaciones de clave, los fallos de rotación y las deshabilitaciones por límite se guardan además en la tabla `outbox` de `idp_key_management`, **en la misma transacción** que el agregado y la auditoría (tipo, `kid`, `alg`, `occurred_at`, actor y `schema_version`; agregado `key`/`kid`; identificador de evento UUID único). El módulo transversal `src/outbox/` aporta el relay en proceso, una tarea por instancia que sondea cada 1 s, entrega por orden de agregado con reclamo `FOR UPDATE … SKIP LOCKED`, reintenta con backoff de 1 s a 5 min y aparta los errores permanentes en `outbox_failed_events`.
+
+Notas de implementación:
+
+- **Sin suscriptores, las filas quedan pendientes** (decisión 26): el registro estático de suscriptores (`SubscriberRegistry`) está vacío por ahora, así que las filas permanecen en `outbox` hasta que exista un suscriptor del tipo de evento (el ADR no cambia). Una fila solo se elimina cuando todos los suscriptores vigentes confirmaron.
+- **El apartado es por suscriptor** (decisión 27): un evento envenenado para un suscriptor se aparta solo para él; los demás siguen recibiéndolo.
+- La entrega es al menos una vez: los suscriptores deben ser idempotentes por identificador de evento.
+
+### Cabeceras de seguridad comunes (FR-043)
+
+Todas las respuestas de ambos routers (éxito, errores, 404, 405 y 413) llevan las cabeceras de FR-030 a FR-033 de `audit-and-security`: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Content-Security-Policy: frame-ancestors 'none'`. Los valores viven en `shared_kernel::security_headers` (solo texto, sin HTTP) y cada `interface` los aplica con su capa axum. `client-registry` conserva `Cache-Control: no-store` y `Pragma: no-cache` en todas sus respuestas; `key-management` añade `no-store` solo a la API de administración y el JWKS conserva su `max-age=3600`.
+
 ## Estado frente al SPEC
 
 - **Implementado y probado** (a nivel de caso de uso y HTTP): US-001…US-006, US-008…US-012, US-014…US-021. Cada FR/BR/NFR con prueba se cita por ID en el nombre o comentario de la prueba; solo **FR-064, NFR-001, NFR-006 y NFR-008** no tienen referencia en el código (bloqueados u ocupan infraestructura de medición).
+- **`key-management`**: implementado el MVP salvo **US-014** y **US-015**; de esta última solo entra la parte productora de FR-042 (outbox y relay), porque el suscriptor de `audit-and-security` no existe todavía. El descubrimiento OpenID/SSF queda a la espera de `authorization` y `audit-and-security` (ver rutas públicas).
 - **Parcial / bloqueado por preguntas abiertas:**
   - US-007: FR-045/FR-047 (OQ-003) y FR-049 (OQ-004) con política configurable (conjuntos de cifrado vacíos por defecto → todo cifrado se rechaza); FR-093 (OQ-030) rechaza `http` por defecto.
   - US-013 / FR-064 (OQ-007): no se expone la rotación del secreto por el cliente; el comportamiento de dominio existe y lo usa el administrador (US-019).

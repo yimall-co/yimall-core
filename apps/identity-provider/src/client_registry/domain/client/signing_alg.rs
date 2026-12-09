@@ -2,14 +2,17 @@
 
 use crate::shared_kernel::DomainError;
 
-/// Firma real: RS256 o ES256. Se usa en `id_token_signed_response_alg` y
-/// `token_endpoint_auth_signing_alg`.
+/// Firma real: RS256, ES256 o EdDSA. Se usa en `id_token_signed_response_alg`
+/// y `token_endpoint_auth_signing_alg`. Cuáles se admiten **no** lo decide
+/// este tipo sino la `AlgorithmPolicy`, que sale del catálogo de
+/// `key-management`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SigningAlg {
 	/// Valor por defecto del ID token (FR-041).
 	#[default]
 	Rs256,
 	Es256,
+	EdDsa,
 }
 
 impl SigningAlg {
@@ -17,8 +20,9 @@ impl SigningAlg {
 		match raw {
 			"RS256" => Ok(Self::Rs256),
 			"ES256" => Ok(Self::Es256),
+			"EdDSA" => Ok(Self::EdDsa),
 			other => Err(DomainError::invalid_client_metadata(format!(
-				"algoritmo de firma no admitido: {other:?} (solo RS256 o ES256)"
+				"algoritmo de firma no admitido: {other:?} (solo RS256, ES256 o EdDSA)"
 			))),
 		}
 	}
@@ -27,6 +31,7 @@ impl SigningAlg {
 		match self {
 			Self::Rs256 => "RS256",
 			Self::Es256 => "ES256",
+			Self::EdDsa => "EdDSA",
 		}
 	}
 }
@@ -45,7 +50,7 @@ impl OptionalSigningAlg {
 			"none" => Ok(Self::None),
 			other => SigningAlg::parse(other).map(Self::Signed).map_err(|_| {
 				DomainError::invalid_client_metadata(format!(
-					"algoritmo no admitido: {other:?} (solo none, RS256 o ES256)"
+					"algoritmo no admitido: {other:?} (solo none, RS256, ES256 o EdDSA)"
 				))
 			}),
 		}
@@ -69,16 +74,18 @@ mod tests {
 	use super::*;
 	use crate::shared_kernel::ArgumentKind;
 
-	// FR-028, FR-042, BR-014
+	// FR-028, FR-042, BR-014; catálogo de key-management (FR-030)
 	#[test]
-	fn signing_alg_accepts_rs256_and_es256() {
+	fn signing_alg_knows_rs256_es256_and_eddsa() {
 		assert_eq!(SigningAlg::parse("RS256").unwrap(), SigningAlg::Rs256);
 		assert_eq!(SigningAlg::parse("ES256").unwrap(), SigningAlg::Es256);
+		assert_eq!(SigningAlg::parse("EdDSA").unwrap(), SigningAlg::EdDsa);
+		assert_eq!(SigningAlg::EdDsa.as_str(), "EdDSA");
 	}
 
 	#[test]
 	fn signing_alg_rejects_everything_else_including_none() {
-		for bad in ["none", "HS256", "PS256", "RS512", "rs256", ""] {
+		for bad in ["none", "HS256", "PS256", "RS512", "rs256", "eddsa", ""] {
 			let error = SigningAlg::parse(bad).expect_err(bad);
 			assert_eq!(
 				error.argument_kind(),

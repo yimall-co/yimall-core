@@ -6,6 +6,7 @@
 //! agrupa (`UnitOfWork`, D-1).
 
 mod admin_authenticator;
+mod algorithm_catalog;
 mod clock;
 mod event_publisher;
 mod jwks_fetcher;
@@ -15,6 +16,7 @@ mod secret_hasher;
 mod unit_of_work;
 
 pub use admin_authenticator::AdminAuthenticator;
+pub use algorithm_catalog::AlgorithmCatalogPort;
 pub use clock::Clock;
 pub use event_publisher::{DomainEvent, EventPublisher};
 pub use jwks_fetcher::JwksFetcher;

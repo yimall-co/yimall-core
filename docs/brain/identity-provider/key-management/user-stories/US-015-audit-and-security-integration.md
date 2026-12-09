@@ -19,7 +19,7 @@
 
 `audit-and-security` aporta sus metadatos de transmisor SSF (`issuer`, `jwks_uri`, `delivery_methods_supported`, `configuration_endpoint`, `status_endpoint` y `verification_endpoint`; FR-036 de ese contexto) y el gestor de claves los publica en `/.well-known/ssf-configuration` con el mismo criterio de FR-029: cada contexto es dueño de sus campos (FR-041). Si `audit-and-security` no los entrega, se usan los últimos que entregó y, si nunca los entregó, se responde 503, como en FR-038 (respuesta a OQ-016, Usuario, 2026-12-08).
 
-El gestor de claves publica en el `EventBus` con Transactional Outbox los eventos de auditoría de revocación de una clave, de fallo de rotación y de deshabilitación por límite, que `audit-and-security` usa para la detección «fallos operativos» (FR-042, BR-016; FR-013 de ese contexto; [ADR-004](../../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto). Todas las respuestas HTTP llevan las cabeceras comunes de FR-030 a FR-035 de `audit-and-security`; FR-027 no cambia (FR-043, BR-017).
+El gestor de claves publica en el `EventBus` con Transactional Outbox los eventos de auditoría de revocación de una clave, de fallo de rotación y de deshabilitación por límite, que `audit-and-security` usa para la detección «fallos operativos» (FR-042, BR-016; FR-013 de ese contexto; [ADR-004](../../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Aceptado). Todas las respuestas HTTP llevan las cabeceras comunes de FR-030 a FR-035 de `audit-and-security`; FR-027 no cambia (FR-043, BR-017).
 
 ## Criterios de aceptación
 
