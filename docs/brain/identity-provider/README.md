@@ -38,7 +38,7 @@ El ámbito actual define la documentación específica para el desarrollo de un 
 
 ## Stack
 
-El ***identity-provider*** adopta el stack backend transversal del ecosistema gobernado por [`docs/adr/`](../../adr/README.md).
+El ***identity-provider*** adopta el stack backend transversal del ecosistema gobernado por las [ADR globales](../../adr/README.md). Sus decisiones propias (`IDP-ADR-NNN`) se registran en [`docs/adr/identity-provider/`](../../adr/identity-provider/README.md).
 
 | Componente | Valor | Fuente |
 | --- | --- | --- |

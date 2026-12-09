@@ -2,12 +2,35 @@
 
 Registro histórico de las decisiones arquitectónicas significativas del ecosistema **Yimall**. Consulta los títulos para obtener contexto general y abre cada ADR para revisar su justificación, opciones evaluadas y consecuencias.
 
+## Jerarquía
+
+Las ADR se organizan en dos niveles:
+
+| Nivel | Ubicación | ID | Alcance |
+| --- | --- | --- | --- |
+| Global | `docs/adr/` | `ADR-NNN` | Todo el ecosistema: toda aplicación las hereda. |
+| Aplicación | `docs/adr/<app>/` | `<PREFIJO>-ADR-NNN` | Solo la aplicación `<app>`. |
+
+- **Herencia**: una aplicación hereda todas las ADR globales vigentes. Su carpeta solo registra las decisiones propias de la aplicación.
+- **Precedencia**: dentro de su aplicación, una ADR de aplicación `Aceptada` prevalece sobre la ADR global que contradiga o ajuste. Debe declararlo en su campo `Prevalece sobre` (p. ej. `ADR-002`) y justificar la excepción en su contexto. La ADR global no cambia de estado: sigue vigente para el resto del ecosistema.
+- **Sustitución**: `Sustituido por` solo enlaza ADR del mismo nivel. Una ADR de aplicación nunca sustituye una global; si una decisión de aplicación debe valer para todo el ecosistema, se registra como una nueva ADR global.
+- **Numeración**: cada nivel numera por separado desde `001`, sin reutilizar IDs. El prefijo distingue el nivel en cualquier referencia (`ADR-001` es global; `IDP-ADR-001` es de `identity-provider`).
+- **Índices**: cada carpeta de aplicación mantiene su propio `README.md`, enlazado en la tabla de aplicaciones de este índice.
+
+## ADR globales
+
 | ID | Título | Estado | Fecha | Sustituido por |
 | --- | --- | --- | --- | --- |
 | [ADR-001](ADR-001-use-rust-for-backend-services.md) | Adoptar Rust como lenguaje predominante para servicios backend | Aceptado | 2026-12-07 | — |
 | [ADR-002](ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) | Adoptar una base de datos PostgreSQL general aislada por esquemas de contexto con evolución a CQRS | Aceptado | 2026-12-07 | — |
 | [ADR-003](ADR-003-use-seaorm-in-rust-backend-services.md) | Estandarizar SeaORM en la capa de infraestructura de los servicios backend en Rust | Aceptado | 2026-12-07 | — |
 | [ADR-004](ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) | Adoptar Transactional Outbox por contexto con relay en proceso para la integración entre contextos con entrega garantizada | Propuesto | 2026-12-07 | — |
+
+## ADR por aplicación
+
+| Aplicación | Prefijo | Índice |
+| --- | --- | --- |
+| `identity-provider` | `IDP` | [docs/adr/identity-provider/](identity-provider/README.md) |
 
 ## Estados
 

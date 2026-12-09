@@ -8,21 +8,23 @@
 | --- | --- |
 | `docs/brain/<app>/<contexto>/` | Especificaciones normativas (*Spec-First*): requisitos EARS, reglas de negocio e historias de usuario en Gherkin. |
 | `docs/brand/` | Identidad visual, activos de marca y lineamientos gráficos corporativos. |
-| `docs/adr/` | Registros de Decisiones de Arquitectura (ADR) transversales y por aplicación. |
+| `docs/adr/` | Registros de Decisiones de Arquitectura (ADR) globales (`ADR-NNN`) e índice de la jerarquía. |
+| `docs/adr/<app>/` | ADR propias de cada aplicación (`<PREFIJO>-ADR-NNN`, p. ej. `IDP-ADR-001`), con su propio índice `README.md`. |
 | `docs/audit/` | Índice histórico e informes de trazabilidad de interventorías de arquitectura e ingeniería. |
 | `odd/tasks/` | Seguimiento operativo de tareas e implementación bajo *Organic Driven Development* (ODD). |
 | `apps/<app>/` | Código fuente, migraciones, pruebas y configuración específica de cada aplicación. |
 
-- **Regla de oro documental**: tanto las especificaciones en `docs/brain/` como el registro de decisiones en `docs/adr/README.md` son lectura inicial obligatoria antes de diseñar o escribir código. Ningún cambio funcional o estructural se implementa sin contrastar primero su especificación y los ADRs vigentes.
+- **Regla de oro documental**: tanto las especificaciones en `docs/brain/` como el registro de decisiones en `docs/adr/README.md` son lectura inicial obligatoria antes de diseñar o escribir código, junto con `docs/adr/<app>/README.md` de la aplicación afectada. Ningún cambio funcional o estructural se implementa sin contrastar primero su especificación y los ADRs vigentes.
 - **Flujo de construcción obligatorio**: **Spec-First & ADR → ODD → TDD** (especificaciones normativas en `docs/brain/` y decisiones arquitectónicas en `docs/adr/`, trazabilidad operativa en `odd/tasks/` y verificación guiada por pruebas y contratos).
 
 ## Gobernanza de Decisiones de Arquitectura (ADR)
 
-- **Consulta previa obligatoria**: antes de diseñar arquitectura, introducir dependencias o frameworks, alterar esquemas de persistencia o modificar límites entre contextos o aplicaciones, todo agente debe revisar `docs/adr/README.md` y los ADRs aplicables.
+- **Consulta previa obligatoria**: antes de diseñar arquitectura, introducir dependencias o frameworks, alterar esquemas de persistencia o modificar límites entre contextos o aplicaciones, todo agente debe revisar `docs/adr/README.md`, el índice `docs/adr/<app>/README.md` de la aplicación afectada y los ADRs aplicables.
+- **Jerarquía de ADRs (global → aplicación)**: las ADR globales (`docs/adr/`, `ADR-NNN`) rigen todo el ecosistema y toda aplicación las hereda. Las ADR de aplicación (`docs/adr/<app>/`, `<PREFIJO>-ADR-NNN`) solo rigen su aplicación y, cuando están `Aceptadas`, prevalecen dentro de ella sobre la ADR global que declaren en su campo `Prevalece sobre`; la ADR global sigue vigente para el resto del ecosistema. Una decisión que deba valer para todo el ecosistema se registra como ADR global, nunca en la carpeta de una aplicación. Las reglas completas están en la sección *Jerarquía* de `docs/adr/README.md`.
 - **Respeto estricto al ciclo de vida (`Propuesto`, `Aceptado`, `Rechazado`, `Sustituido por ADR-xxx`)**:
 	- Los ADRs en estado `Aceptado` son **inmutables y vinculantes**; sus reglas de *Cumplimiento* son obligatorias en implementación y revisión.
 	- Los ADRs en estado `Propuesto` reflejan decisiones arquitectónicas pendientes de revisión humana: los agentes deben considerarlos como lineamiento en evaluación, advertir cualquier contradicción antes de escribir código afectado y **nunca** cambiar su estado a `Aceptado` o `Rechazado` sin confirmación explícita del usuario.
-- **Evolución mediante nuevos ADRs (`adr-definition`)**: cualquier nueva decisión arquitectónica significativa o cambio sobre un ADR aceptado debe registrarse creando un nuevo ADR en `docs/adr/` (sustituyendo al anterior cuando aplique) y manteniendo sincronizado `docs/adr/README.md`.
+- **Evolución mediante nuevos ADRs (`adr-definition`)**: cualquier nueva decisión arquitectónica significativa o cambio sobre un ADR aceptado debe registrarse creando un nuevo ADR en el nivel que corresponda (`docs/adr/` si es global, `docs/adr/<app>/` si es de una aplicación), sustituyendo al anterior del mismo nivel cuando aplique y manteniendo sincronizado el `README.md` de ese nivel.
 
 ## Arquitectura de software (DDD + Arquitectura Hexagonal)
 
@@ -58,7 +60,7 @@ Las aplicaciones de dominio complejo se estructuran mediante **Domain-Driven Des
 
 ## Stack
 
-Todo servicio backend hereda el estándar transversal definido en `docs/adr/` (cualquier excepción requiere un nuevo ADR aceptado), mientras que `docs/brain/<app>/README.md` documenta las particularidades funcionales, frontends o detalles propios de cada aplicación.
+Todo servicio backend hereda el estándar transversal definido en las ADR globales de `docs/adr/` (cualquier excepción requiere una ADR de aplicación aceptada en `docs/adr/<app>/` que declare `Prevalece sobre`), mientras que `docs/brain/<app>/README.md` documenta las particularidades funcionales, frontends o detalles propios de cada aplicación.
 
 | Componente | Valor | Versión / Regla | Referencia |
 | --- | --- | --- | --- |

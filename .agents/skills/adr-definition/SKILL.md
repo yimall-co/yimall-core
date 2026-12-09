@@ -4,7 +4,7 @@ description: "Trigger: ADR, architecture decision record, architectural decision
 license: MIT
 metadata:
   author: "briancastro-bc"
-  version: "1.0"
+  version: "1.1"
 ---
 
 # ADR Definition
@@ -21,9 +21,10 @@ Flow: **Proposed → review → Accepted | Rejected**, later **Superseded by ADR
 - Exactly 4 states: `Proposed`, `Accepted`, `Rejected`, `Superseded by ADR-xxx`. Every new ADR starts `Proposed`.
 - The agent drafts and maintains; only the user/team decides. Never set `Accepted` or `Rejected` without explicit user confirmation; record who decided and when.
 - Accepted and Rejected ADRs are immutable. Any change → a new ADR that supersedes the old one (`references/evolution.md`). Allowed edits on an immutable ADR: the status line / superseded-by link only. Never delete or renumber an ADR.
-- Stable IDs: `ADR-` + 3 digits (`ADR-001`). Next ID = highest existing + 1; never reused. File name: `ADR-001-<kebab-slug>.md`.
+- Stable IDs: `ADR-` + 3 digits (`ADR-001`). Next ID = highest existing + 1 within the same level; never reused. File name: `ADR-001-<kebab-slug>.md`.
 - Output path: `docs/adr/` by default. Monorepo with several contexts/apps → ask the user where to store ADRs; never infer. If the folder exists, continue its numbering and index.
-- The index `README.md` in the ADR folder is updated on every create and every status change.
+- Hierarchical layout (when the root index declares it, or the user asks for it): global ADRs in `docs/adr/` (`ADR-NNN`); app ADRs in `docs/adr/<app>/` with an app prefix (`<PREFIX>-ADR-NNN`, e.g. `IDP-ADR-001`), numbered separately. Apps inherit every global ADR. An Accepted app ADR prevails over a global one only inside its app, and only when its `Overrides` field names that global ADR; the global ADR keeps its status. `Superseded by` links only ADRs of the same level. A decision meant for the whole ecosystem is always global. Which level a new ADR belongs to → ask; never infer.
+- The index `README.md` in the ADR folder is updated on every create and every status change; in a hierarchical layout, the root index also lists every app index.
 - Generated ADRs and index are written in the user's conversation language. Translate template headings and state names consistently (e.g. Spanish: `Propuesto`, `Aceptado`, `Rechazado`, `Sustituido por ADR-xxx`). IDs, ID prefixes and file names stay in English, kebab-case.
 - Documentation only: never generate code. Optional `Related` metadata may link `spec-definition` IDs (`FR-`/`NFR-`/`BR-`/`US-`/`PROP-`) or `ddd-modeling` bounded contexts; reuse their ubiquitous language when present. Never required.
 
@@ -37,6 +38,7 @@ Flow: **Proposed → review → Accepted | Rejected**, later **Superseded by ADR
 | Edit to a Proposed ADR | Edit in place, changelog + version bump, owner approves (`references/evolution.md`) |
 | Review outcome | Accepted, stays Proposed with action points (each with an owner), or Rejected with reason (`references/adr-process.md`) |
 | Monorepo with several contexts/apps | Ask where to store ADRs; never infer |
+| Hierarchical layout, new ADR | Ask whether it is global or app-level; app-level ADR that contradicts a global one → fill `Overrides` and justify it in Context |
 | User cannot answer a question | Open question in Notes; ADR stays Proposed |
 | Existing project code | Read it to ask informed questions, never to infer answers |
 | SPEC or domain glossary/canvas exists | Reuse its IDs in `Related` and its ubiquitous language |
@@ -60,6 +62,17 @@ Flow: **Proposed → review → Accepted | Rejected**, later **Superseded by ADR
 docs/adr/
 ├── README.md
 └── ADR-001-<slug>.md
+```
+
+Hierarchical layout:
+
+```
+docs/adr/
+├── README.md                  # hierarchy rules + global index + app index table
+├── ADR-001-<slug>.md          # global
+└── <app>/
+    ├── README.md              # app index (prefix, Overrides column)
+    └── <PREFIX>-ADR-001-<slug>.md
 ```
 
 ## Output Contract

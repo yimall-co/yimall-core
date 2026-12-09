@@ -15,6 +15,7 @@ Never invent content: every field comes from the user; unknowns go to "Open ques
 | Owner | <ADR owner / author> |
 | Stakeholders | <filled on acceptance> |
 | Supersedes | [ADR-xxx](ADR-xxx-<slug>.md) \| — |
+| Overrides | [ADR-xxx](../ADR-xxx-<slug>.md) \| — (hierarchical layout, app-level ADRs only: global ADR this one prevails over inside its app) |
 | Superseded by | [ADR-xxx](ADR-xxx-<slug>.md) \| — |
 | Related | FR-xxx, NFR-xxx, US-xxx, PROP-xxx, <bounded context> \| — |
 
