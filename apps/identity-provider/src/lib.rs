@@ -5,6 +5,7 @@
 //! `app` es el composition root: cablea adaptadores, casos de uso y router.
 
 pub mod app;
+pub mod audit_and_security;
 pub mod client_registry;
 pub mod key_management;
 pub mod outbox;

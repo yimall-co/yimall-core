@@ -1,0 +1,19 @@
+//! Interfaz HTTP (axum) de `audit-and-security`.
+//!
+//! Mismos patrones que la de `key-management`: borde delgado, errores
+//! `{error, error_description}` traducidos en un único módulo, límite de
+//! cuerpo y servida solo con TLS (lo exige `app::serve`, NFR-004).
+//! [`security_headers`] es el middleware de las cabeceras comunes (FR-030 a
+//! FR-035) que cada contexto puede aplicar en su propio router.
+
+mod admin;
+mod blocked_ip;
+mod error;
+mod router;
+pub mod security_headers;
+mod state;
+mod views;
+
+pub use blocked_ip::{BLOCK_QUERY_TIMEOUT, reject_blocked_ip};
+pub use router::build_router;
+pub use state::AuditHttpState;

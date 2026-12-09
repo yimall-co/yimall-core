@@ -1,0 +1,92 @@
+//! Contexto de origen de un evento de la copia central (BR-001).
+
+use super::InvalidValue;
+
+/// Los seis contextos que publican eventos de seguridad (BR-001). Los
+/// nombres son los de la SPEC, también en la API y en la persistencia.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OriginContext {
+	ClientRegistry,
+	IdentityAndAccounts,
+	Authentication,
+	Authorization,
+	ConsentAndGrants,
+	KeyManagement,
+}
+
+impl OriginContext {
+	pub const ALL: [OriginContext; 6] = [
+		Self::ClientRegistry,
+		Self::IdentityAndAccounts,
+		Self::Authentication,
+		Self::Authorization,
+		Self::ConsentAndGrants,
+		Self::KeyManagement,
+	];
+
+	/// Nombre estable para la API y la persistencia.
+	pub fn as_str(&self) -> &'static str {
+		match self {
+			Self::ClientRegistry => "client-registry",
+			Self::IdentityAndAccounts => "identity-and-accounts",
+			Self::Authentication => "authentication",
+			Self::Authorization => "authorization",
+			Self::ConsentAndGrants => "consent-and-grants",
+			Self::KeyManagement => "key-management",
+		}
+	}
+
+	pub fn parse(raw: &str) -> Result<Self, InvalidValue> {
+		Self::ALL
+			.into_iter()
+			.find(|context| context.as_str() == raw)
+			.ok_or_else(|| InvalidValue::new("source_context"))
+	}
+
+	/// Tipos de evento aprobados (BR-001) con el nombre literal con que el
+	/// origen los publica en su outbox (decisión 5). Hoy solo
+	/// `key-management` publica: `key_revoked` (revocación de clave),
+	/// `rotation_failed` (fallo de rotación) y `disabled_by_limit`
+	/// (deshabilitación por límite). Los demás orígenes no existen todavía
+	/// y devuelven una lista vacía: sus nombres literales los fijará cada
+	/// contexto al publicar.
+	pub fn documented_event_types(&self) -> &'static [&'static str] {
+		match self {
+			Self::KeyManagement => &["key_revoked", "rotation_failed", "disabled_by_limit"],
+			_ => &[],
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn names_round_trip_for_the_six_contexts() {
+		assert_eq!(OriginContext::ALL.len(), 6);
+		for context in OriginContext::ALL {
+			assert_eq!(OriginContext::parse(context.as_str()), Ok(context));
+		}
+	}
+
+	#[test]
+	fn unknown_names_are_rejected() {
+		for bad in ["", "key_management", "Authentication", "audit-and-security"] {
+			assert!(OriginContext::parse(bad).is_err(), "{bad}");
+		}
+	}
+
+	#[test]
+	fn only_key_management_has_documented_types() {
+		assert_eq!(
+			OriginContext::KeyManagement.documented_event_types(),
+			["key_revoked", "rotation_failed", "disabled_by_limit"]
+		);
+		assert!(
+			OriginContext::Authentication
+				.documented_event_types()
+				.is_empty()
+		);
+	}
+}
