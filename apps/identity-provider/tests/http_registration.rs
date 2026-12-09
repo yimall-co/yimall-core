@@ -264,5 +264,5 @@ async fn fr067_a_non_bearer_authorization_is_not_an_open_registration() {
 		assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{header}");
 		assert_eq!(response.json()["error"], "invalid_token");
 	}
-	assert_eq!(fx.store_client_count(), 0);
+	assert_eq!(fx.store_client_count().await, 0);
 }

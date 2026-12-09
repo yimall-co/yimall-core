@@ -1,13 +1,21 @@
-//! `ClientQueries` sobre PostgreSQL.
+//! `ClientQueries` sobre PostgreSQL (SeaORM).
 
-use super::codec::{CLIENT_COLUMNS, CLIENT_NAME_KEY, client_from_row};
-use super::error::{corrupt_data, pool_unavailable, storage_error};
-use super::pool::{PgConnection, PgPool};
+use async_trait::async_trait;
+use sea_orm::sea_query::Expr;
+use sea_orm::{
+	DatabaseConnection, EntityTrait, FromQueryResult, Order, QueryOrder, QuerySelect,
+	prelude::DateTimeUtc,
+};
+
+use super::codec::{CLIENT_NAME_KEY, client_from_model, to_timestamp};
+use super::entity::{audit_event, client};
+use super::error::{corrupt_data, storage_error};
+use super::pool::PgPool;
 use crate::client_registry::application::queries::{
 	AuditEventView, ClientDetail, ClientQueries, ClientSummary,
 };
 use crate::client_registry::domain::{ClientId, ClientStatus, RegistrationOrigin, TrustLevel};
-use crate::shared_kernel::{DomainError, Timestamp};
+use crate::shared_kernel::DomainError;
 
 /// Consultas de la API de administración.
 ///
@@ -24,84 +32,86 @@ impl PostgresClientQueries {
 		Self { pool }
 	}
 
-	fn connection(&self) -> Result<PgConnection, DomainError> {
-		self.pool.get().map_err(|_| pool_unavailable())
+	fn db(&self) -> &DatabaseConnection {
+		self.pool.db()
 	}
 }
 
-fn read<T>(result: Result<T, postgres::Error>) -> Result<T, DomainError> {
-	result.map_err(|error| storage_error(&error))
+/// Columnas del listado: no se leen hashes ni se rehidrata el agregado.
+#[derive(FromQueryResult)]
+struct SummaryRow {
+	client_id: String,
+	client_name: Option<String>,
+	status: String,
+	trust_level: String,
+	registration_origin: String,
+	issued_at: DateTimeUtc,
 }
 
+#[async_trait]
 impl ClientQueries for PostgresClientQueries {
-	fn list_clients(&self) -> Result<Vec<ClientSummary>, DomainError> {
-		let mut conn = self.connection()?;
+	async fn list_clients(&self) -> Result<Vec<ClientSummary>, DomainError> {
 		// `COLLATE "C"` replica el orden por bytes del adaptador en memoria.
-		let rows = read(conn.query(
-			"SELECT client_id, metadata ->> $1::text AS client_name, status, trust_level, \
-			 registration_origin, EXTRACT(EPOCH FROM issued_at)::bigint AS issued_at \
-			 FROM clients ORDER BY issued_at, client_id COLLATE \"C\"",
-			&[&CLIENT_NAME_KEY],
-		))?;
-		rows.iter()
+		let rows = client::Entity::find()
+			.select_only()
+			.column(client::Column::ClientId)
+			.column_as(
+				Expr::cust(format!("metadata ->> '{CLIENT_NAME_KEY}'")),
+				"client_name",
+			)
+			.column(client::Column::Status)
+			.column(client::Column::TrustLevel)
+			.column(client::Column::RegistrationOrigin)
+			.column(client::Column::IssuedAt)
+			.order_by(client::Column::IssuedAt, Order::Asc)
+			.order_by(Expr::cust("client_id COLLATE \"C\""), Order::Asc)
+			.into_model::<SummaryRow>()
+			.all(self.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		rows.into_iter()
 			.map(|row| {
-				let text =
-					|column: &str| row.try_get::<_, String>(column).map_err(|_| corrupt_data());
 				Ok(ClientSummary {
-					client_id: ClientId::parse(&text("client_id")?).map_err(|_| corrupt_data())?,
-					client_name: row
-						.try_get::<_, Option<String>>("client_name")
+					client_id: ClientId::parse(&row.client_id).map_err(|_| corrupt_data())?,
+					client_name: row.client_name,
+					status: ClientStatus::parse(&row.status).map_err(|_| corrupt_data())?,
+					trust_level: TrustLevel::parse(&row.trust_level).map_err(|_| corrupt_data())?,
+					origin: RegistrationOrigin::parse(&row.registration_origin)
 						.map_err(|_| corrupt_data())?,
-					status: ClientStatus::parse(&text("status")?).map_err(|_| corrupt_data())?,
-					trust_level: TrustLevel::parse(&text("trust_level")?)
-						.map_err(|_| corrupt_data())?,
-					origin: RegistrationOrigin::parse(&text("registration_origin")?)
-						.map_err(|_| corrupt_data())?,
-					registered_at: Timestamp::from_epoch_secs(
-						row.try_get::<_, i64>("issued_at")
-							.map_err(|_| corrupt_data())?,
-					),
+					registered_at: to_timestamp(row.issued_at),
 				})
 			})
 			.collect()
 	}
 
-	fn get_client(&self, id: &ClientId) -> Result<Option<ClientDetail>, DomainError> {
-		let mut conn = self.connection()?;
-		let sql = format!("SELECT {CLIENT_COLUMNS} FROM clients WHERE client_id = $1");
-		let row = read(conn.query_opt(sql.as_str(), &[&id.as_str()]))?;
-		row.as_ref()
-			.map(|row| client_from_row(row).map(|client| ClientDetail::from_client(&client)))
+	async fn get_client(&self, id: &ClientId) -> Result<Option<ClientDetail>, DomainError> {
+		let model = client::Entity::find_by_id(id.as_str())
+			.one(self.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		model
+			.map(|model| client_from_model(model).map(|client| ClientDetail::from_client(&client)))
 			.transpose()
 	}
 
-	fn list_audit_events(&self) -> Result<Vec<AuditEventView>, DomainError> {
-		let mut conn = self.connection()?;
+	async fn list_audit_events(&self) -> Result<Vec<AuditEventView>, DomainError> {
 		// A igual instante, el orden de inserción (D-17).
-		let rows = read(conn.query(
-			"SELECT event_type, EXTRACT(EPOCH FROM occurred_at)::bigint AS occurred_at, \
-			 actor_kind, actor_client_id, subject_kind, subject_id \
-			 FROM audit_events ORDER BY occurred_at, id",
-			&[],
-		))?;
-		rows.iter()
-			.map(|row| {
-				let text =
-					|column: &str| row.try_get::<_, String>(column).map_err(|_| corrupt_data());
-				Ok(AuditEventView {
-					event_type: text("event_type")?,
-					occurred_at: Timestamp::from_epoch_secs(
-						row.try_get::<_, i64>("occurred_at")
-							.map_err(|_| corrupt_data())?,
-					),
-					actor_kind: text("actor_kind")?,
-					actor_client_id: row
-						.try_get::<_, Option<String>>("actor_client_id")
-						.map_err(|_| corrupt_data())?,
-					subject_kind: text("subject_kind")?,
-					subject_id: text("subject_id")?,
-				})
+		let rows = audit_event::Entity::find()
+			.order_by_asc(audit_event::Column::OccurredAt)
+			.order_by_asc(audit_event::Column::Id)
+			.all(self.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		Ok(rows
+			.into_iter()
+			.map(|row| AuditEventView {
+				event_type: row.event_type,
+				occurred_at: to_timestamp(row.occurred_at),
+				actor_kind: row.actor_kind,
+				actor_client_id: row.actor_client_id,
+				subject_kind: row.subject_kind,
+				subject_id: row.subject_id,
 			})
-			.collect()
+			.collect())
 	}
 }

@@ -2,23 +2,18 @@
 //! `Authorization` a los casos de uso, que autentican antes de cualquier
 //! efecto (FR-070).
 
-use std::sync::Arc;
-
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::error::{ApiError, Surface};
-use super::request::{blocking, raw_authorization};
+use super::request::{api_error, raw_authorization};
 use super::state::AppState;
 use super::views;
 use crate::client_registry::application::queries::ClientSummary;
-use crate::client_registry::application::{
-	AdminClientCommand, DemoteClient, PromoteClient, ReactivateClient, RevokeClient,
-	RevokeInitialAccessTokenCommand, RotateClientSecretByAdmin, RotatedClientSecret, SuspendClient,
-};
+use crate::client_registry::application::{AdminClientCommand, RevokeInitialAccessTokenCommand};
 use crate::shared_kernel::DomainError;
 
 /// `POST /admin/initial-access-tokens` → 201.
@@ -27,17 +22,16 @@ pub(super) async fn issue_token(
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
 	let authorization = raw_authorization(&headers);
-	let handler = state.issue_initial_token.clone();
-	let json = blocking(Surface::Admin, move || {
-		handler.handle(authorization.as_deref()).map(|issued| {
-			json!({
-				"id": issued.id().as_str(),
-				"initial_access_token": issued.value().expose(),
-				"expires_at": issued.expires_at().epoch_secs(),
-			})
-		})
-	})
-	.await?;
+	let issued = state
+		.issue_initial_token
+		.handle(authorization.as_deref())
+		.await
+		.map_err(api_error(Surface::Admin))?;
+	let json = json!({
+		"id": issued.id().as_str(),
+		"initial_access_token": issued.value().expose(),
+		"expires_at": issued.expires_at().epoch_secs(),
+	});
 	Ok((StatusCode::CREATED, Json(json)).into_response())
 }
 
@@ -48,14 +42,14 @@ pub(super) async fn revoke_token(
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
 	let authorization = raw_authorization(&headers);
-	let handler = state.revoke_initial_token.clone();
-	blocking(Surface::Admin, move || {
-		handler.handle(RevokeInitialAccessTokenCommand {
+	state
+		.revoke_initial_token
+		.handle(RevokeInitialAccessTokenCommand {
 			authorization_header: authorization.as_deref(),
 			token_id: &token_id,
 		})
-	})
-	.await?;
+		.await
+		.map_err(api_error(Surface::Admin))?;
 	Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -65,13 +59,12 @@ pub(super) async fn list_clients(
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
 	let authorization = raw_authorization(&headers);
-	let handler = state.list_clients.clone();
-	let json = blocking(Surface::Admin, move || {
-		handler.handle(authorization.as_deref()).map(
-			|clients| json!({ "clients": clients.iter().map(views::summary).collect::<Vec<_>>() }),
-		)
-	})
-	.await?;
+	let clients = state
+		.list_clients
+		.handle(authorization.as_deref())
+		.await
+		.map_err(api_error(Surface::Admin))?;
+	let json = json!({ "clients": clients.iter().map(views::summary).collect::<Vec<_>>() });
 	Ok(Json(json).into_response())
 }
 
@@ -81,14 +74,13 @@ pub(super) async fn client_detail(
 	Path(client_id): Path<String>,
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-	let json = run_on_client(
-		state.get_client_detail.clone(),
-		&headers,
-		client_id,
-		|handler, command| handler.handle(command).map(|detail| views::detail(&detail)),
-	)
-	.await?;
-	Ok(Json(json).into_response())
+	let authorization = raw_authorization(&headers);
+	let detail = state
+		.get_client_detail
+		.handle(admin_command(&authorization, &client_id))
+		.await
+		.map_err(api_error(Surface::Admin))?;
+	Ok(Json(views::detail(&detail)).into_response())
 }
 
 /// `GET /admin/audit-events` → 200 `{"audit_events": [...]}`.
@@ -97,13 +89,12 @@ pub(super) async fn audit_events(
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
 	let authorization = raw_authorization(&headers);
-	let handler = state.list_audit_events.clone();
-	let json = blocking(Surface::Admin, move || {
-		handler.handle(authorization.as_deref()).map(
-			|events| json!({ "audit_events": events.iter().map(views::audit_event).collect::<Vec<_>>() }),
-		)
-	})
-	.await?;
+	let events = state
+		.list_audit_events
+		.handle(authorization.as_deref())
+		.await
+		.map_err(api_error(Surface::Admin))?;
+	let json = json!({ "audit_events": events.iter().map(views::audit_event).collect::<Vec<_>>() });
 	Ok(Json(json).into_response())
 }
 
@@ -113,10 +104,12 @@ pub(super) async fn suspend(
 	Path(client_id): Path<String>,
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-	summary_action::<SuspendClient>(state.suspend_client.clone(), &headers, client_id, |h, c| {
-		h.handle(c)
-	})
-	.await
+	let authorization = raw_authorization(&headers);
+	let result = state
+		.suspend_client
+		.handle(admin_command(&authorization, &client_id))
+		.await;
+	summary_response(result)
 }
 
 /// `POST /admin/clients/{client_id}/reactivate`.
@@ -125,13 +118,12 @@ pub(super) async fn reactivate(
 	Path(client_id): Path<String>,
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-	summary_action::<ReactivateClient>(
-		state.reactivate_client.clone(),
-		&headers,
-		client_id,
-		|h, c| h.handle(c),
-	)
-	.await
+	let authorization = raw_authorization(&headers);
+	let result = state
+		.reactivate_client
+		.handle(admin_command(&authorization, &client_id))
+		.await;
+	summary_response(result)
 }
 
 /// `POST /admin/clients/{client_id}/revoke`.
@@ -140,10 +132,12 @@ pub(super) async fn revoke(
 	Path(client_id): Path<String>,
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-	summary_action::<RevokeClient>(state.revoke_client.clone(), &headers, client_id, |h, c| {
-		h.handle(c)
-	})
-	.await
+	let authorization = raw_authorization(&headers);
+	let result = state
+		.revoke_client
+		.handle(admin_command(&authorization, &client_id))
+		.await;
+	summary_response(result)
 }
 
 /// `POST /admin/clients/{client_id}/promote`.
@@ -152,10 +146,12 @@ pub(super) async fn promote(
 	Path(client_id): Path<String>,
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-	summary_action::<PromoteClient>(state.promote_client.clone(), &headers, client_id, |h, c| {
-		h.handle(c)
-	})
-	.await
+	let authorization = raw_authorization(&headers);
+	let result = state
+		.promote_client
+		.handle(admin_command(&authorization, &client_id))
+		.await;
+	summary_response(result)
 }
 
 /// `POST /admin/clients/{client_id}/demote`.
@@ -164,10 +160,12 @@ pub(super) async fn demote(
 	Path(client_id): Path<String>,
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-	summary_action::<DemoteClient>(state.demote_client.clone(), &headers, client_id, |h, c| {
-		h.handle(c)
-	})
-	.await
+	let authorization = raw_authorization(&headers);
+	let result = state
+		.demote_client
+		.handle(admin_command(&authorization, &client_id))
+		.await;
+	summary_response(result)
 }
 
 /// `POST /admin/clients/{client_id}/rotate-secret` → 200 con el secreto nuevo
@@ -177,61 +175,35 @@ pub(super) async fn rotate_secret(
 	Path(client_id): Path<String>,
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-	let json = run_on_client(
-		state.rotate_secret.clone(),
-		&headers,
+	let authorization = raw_authorization(&headers);
+	let rotated = state
+		.rotate_secret
+		.handle(admin_command(&authorization, &client_id))
+		.await
+		.map_err(api_error(Surface::Admin))?;
+	let json = json!({
+		"client_id": rotated.client_id().as_str(),
+		"client_secret": rotated.client_secret().expose(),
+		"client_secret_expires_at": 0,
+	});
+	Ok(Json(json).into_response())
+}
+
+/// Comando de administración armado con la cabecera cruda y el `client_id`
+/// de la ruta.
+fn admin_command<'a>(
+	authorization: &'a Option<String>,
+	client_id: &'a str,
+) -> AdminClientCommand<'a> {
+	AdminClientCommand {
+		authorization_header: authorization.as_deref(),
 		client_id,
-		|handler: &RotateClientSecretByAdmin, command| {
-			handler.handle(command).map(|rotated: RotatedClientSecret| {
-				json!({
-					"client_id": rotated.client_id().as_str(),
-					"client_secret": rotated.client_secret().expose(),
-					"client_secret_expires_at": 0,
-				})
-			})
-		},
-	)
-	.await?;
-	Ok(Json(json).into_response())
+	}
 }
 
-/// Acción de administración que devuelve el resumen del cliente.
-async fn summary_action<H>(
-	handler: Arc<H>,
-	headers: &HeaderMap,
-	client_id: String,
-	run: fn(&H, AdminClientCommand<'_>) -> Result<ClientSummary, DomainError>,
-) -> Result<Response, ApiError>
-where
-	H: Send + Sync + 'static,
-{
-	let json = run_on_client(handler, headers, client_id, move |handler, command| {
-		run(handler, command).map(|summary| views::summary(&summary))
-	})
-	.await?;
-	Ok(Json(json).into_response())
-}
-
-/// Ejecuta `run` sobre `handler` con el comando de administración armado con
-/// la cabecera cruda y el `client_id` de la ruta.
-async fn run_on_client<H>(
-	handler: Arc<H>,
-	headers: &HeaderMap,
-	client_id: String,
-	run: impl FnOnce(&H, AdminClientCommand<'_>) -> Result<Value, DomainError> + Send + 'static,
-) -> Result<Value, ApiError>
-where
-	H: Send + Sync + 'static,
-{
-	let authorization = raw_authorization(headers);
-	blocking(Surface::Admin, move || {
-		run(
-			&handler,
-			AdminClientCommand {
-				authorization_header: authorization.as_deref(),
-				client_id: &client_id,
-			},
-		)
-	})
-	.await
+/// Respuesta de una acción de administración que devuelve el resumen del
+/// cliente.
+fn summary_response(result: Result<ClientSummary, DomainError>) -> Result<Response, ApiError> {
+	let summary = result.map_err(api_error(Surface::Admin))?;
+	Ok(Json(views::summary(&summary)).into_response())
 }

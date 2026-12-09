@@ -19,18 +19,20 @@ fn config(database_url: Option<&str>) -> AppConfig {
 }
 
 // sin IDP_DATABASE_URL: adaptador en memoria, funcional
-#[test]
-fn without_a_database_url_the_storage_is_in_memory() {
-	let adapters = Adapters::from_config(&config(None)).expect("en memoria no falla");
-	let tx = adapters.unit_of_work.begin().expect("transacción");
+#[tokio::test]
+async fn without_a_database_url_the_storage_is_in_memory() {
+	let adapters = Adapters::from_config(&config(None))
+		.await
+		.expect("en memoria no falla");
+	let tx = adapters.unit_of_work.begin().await.expect("transacción");
 	drop(tx);
-	assert!(adapters.queries.list_clients().unwrap().is_empty());
+	assert!(adapters.queries.list_clients().await.unwrap().is_empty());
 }
 
 // con IDP_DATABASE_URL inalcanzable el arranque falla (no cae a memoria en
 // silencio) y el error no filtra la contraseña (NFR-003)
-#[test]
-fn an_unreachable_database_fails_the_startup_without_leaking_the_password() {
+#[tokio::test]
+async fn an_unreachable_database_fails_the_startup_without_leaking_the_password() {
 	let settings = PoolSettings {
 		max_size: 1,
 		connection_timeout: Duration::from_millis(300),
@@ -38,7 +40,8 @@ fn an_unreachable_database_fails_the_startup_without_leaking_the_password() {
 	let result = Adapters::from_config_with(
 		&config(Some("postgres://idp:clave-secreta@127.0.0.1:1/idp")),
 		settings,
-	);
+	)
+	.await;
 	let Err(error) = result else {
 		panic!("debía fallar el arranque");
 	};
@@ -46,8 +49,8 @@ fn an_unreachable_database_fails_the_startup_without_leaking_the_password() {
 	assert!(!error.to_string().contains("clave-secreta"));
 }
 
-#[test]
-fn an_invalid_database_url_fails_the_startup() {
-	let result = Adapters::from_config(&config(Some("postgres://[no-valida")));
+#[tokio::test]
+async fn an_invalid_database_url_fails_the_startup() {
+	let result = Adapters::from_config(&config(Some("postgres://[no-valida"))).await;
 	assert!(matches!(result, Err(StorageInitError::InvalidUrl)));
 }

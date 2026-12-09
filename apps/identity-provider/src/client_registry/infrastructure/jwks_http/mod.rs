@@ -18,6 +18,7 @@ mod resolver;
 
 use std::time::Duration;
 
+use async_trait::async_trait;
 use ureq::Agent;
 use ureq::config::Config;
 use ureq::unversioned::transport::DefaultConnector;
@@ -76,34 +77,40 @@ impl HttpJwksFetcher {
 		let agent = Agent::with_parts(agent_config, DefaultConnector::default(), resolver);
 		Self { agent, config }
 	}
-
-	fn download(&self, uri: &AbsoluteUrl) -> Result<String, ureq::Error> {
-		let mut response = self
-			.agent
-			.get(uri.as_str())
-			.header("Accept", "application/json")
-			.call()?;
-		if response.status().as_u16() != 200 {
-			return Err(ureq::Error::StatusCode(response.status().as_u16()));
-		}
-		response
-			.body_mut()
-			.with_config()
-			.limit(self.config.max_bytes)
-			.read_to_string()
-	}
 }
 
+/// Descarga bloqueante del documento (corre dentro de `spawn_blocking`).
+fn download(agent: &Agent, url: &str, max_bytes: u64) -> Result<String, ureq::Error> {
+	let mut response = agent.get(url).header("Accept", "application/json").call()?;
+	if response.status().as_u16() != 200 {
+		return Err(ureq::Error::StatusCode(response.status().as_u16()));
+	}
+	response
+		.body_mut()
+		.with_config()
+		.limit(max_bytes)
+		.read_to_string()
+}
+
+#[async_trait]
 impl JwksFetcher for HttpJwksFetcher {
-	fn fetch(&self, uri: &AbsoluteUrl) -> Result<Jwks, DomainError> {
+	/// `ureq` es bloqueante: la descarga corre en `spawn_blocking` para no
+	/// detener el ejecutor asíncrono.
+	async fn fetch(&self, uri: &AbsoluteUrl) -> Result<Jwks, DomainError> {
 		if self.config.require_https && !uri.is_https() {
 			return Err(DomainError::invalid_client_metadata(
 				"FR-092: el jwks_uri debe usar https",
 			));
 		}
-		let document = self.download(uri).map_err(|_| {
-			DomainError::invalid_client_metadata("FR-092: el jwks_uri no es accesible")
-		})?;
+		let inaccessible =
+			|| DomainError::invalid_client_metadata("FR-092: el jwks_uri no es accesible");
+		let agent = self.agent.clone();
+		let url = uri.as_str().to_owned();
+		let max_bytes = self.config.max_bytes;
+		let document = tokio::task::spawn_blocking(move || download(&agent, &url, max_bytes))
+			.await
+			.map_err(|_| inaccessible())?
+			.map_err(|_| inaccessible())?;
 		Jwks::parse(&document)
 	}
 }

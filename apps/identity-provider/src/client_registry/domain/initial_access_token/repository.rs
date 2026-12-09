@@ -3,6 +3,7 @@
 use super::{InitialAccessToken, InitialAccessTokenId};
 use crate::client_registry::domain::client::TokenHash;
 use crate::shared_kernel::DomainError;
+use async_trait::async_trait;
 
 /// Persistencia del agregado `InitialAccessToken`. Habla solo con tipos de
 /// dominio.
@@ -13,21 +14,28 @@ use crate::shared_kernel::DomainError;
 /// aunque haya solicitudes concurrentes (FR-009, FR-010).
 ///
 /// El repositorio guarda el **estado** del token, no sus eventos pendientes.
+#[async_trait]
 pub trait InitialAccessTokenRepository: Send + Sync {
 	/// El token con ese id, o `None` si no existe.
-	fn get(&self, id: &InitialAccessTokenId) -> Result<Option<InitialAccessToken>, DomainError>;
+	async fn get(
+		&self,
+		id: &InitialAccessTokenId,
+	) -> Result<Option<InitialAccessToken>, DomainError>;
 
 	/// El token cuyo hash coincide, o `None`. Es el camino de un registro
 	/// con token: quien presenta el valor lo hashea con `SecretHasher`.
-	fn find_by_hash(&self, hash: &TokenHash) -> Result<Option<InitialAccessToken>, DomainError>;
+	async fn find_by_hash(
+		&self,
+		hash: &TokenHash,
+	) -> Result<Option<InitialAccessToken>, DomainError>;
 
 	/// Guarda un token nuevo. `DomainError::Conflict` si el id (o el hash)
 	/// ya existe.
-	fn insert(&mut self, token: &InitialAccessToken) -> Result<(), DomainError>;
+	async fn insert(&mut self, token: &InitialAccessToken) -> Result<(), DomainError>;
 
 	/// Reemplaza el estado de un token existente. `DomainError::NotFound`
 	/// si no existe; para crear usa `insert`.
-	fn save(&mut self, token: &InitialAccessToken) -> Result<(), DomainError>;
+	async fn save(&mut self, token: &InitialAccessToken) -> Result<(), DomainError>;
 }
 
 #[cfg(test)]
@@ -48,15 +56,16 @@ mod tests {
 		tokens: HashMap<String, InitialAccessToken>,
 	}
 
+	#[async_trait]
 	impl InitialAccessTokenRepository for FakeRepository {
-		fn get(
+		async fn get(
 			&self,
 			id: &InitialAccessTokenId,
 		) -> Result<Option<InitialAccessToken>, DomainError> {
 			Ok(self.tokens.get(id.as_str()).cloned())
 		}
 
-		fn find_by_hash(
+		async fn find_by_hash(
 			&self,
 			hash: &TokenHash,
 		) -> Result<Option<InitialAccessToken>, DomainError> {
@@ -67,7 +76,7 @@ mod tests {
 				.cloned())
 		}
 
-		fn insert(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
+		async fn insert(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
 			if self.tokens.contains_key(token.id().as_str()) {
 				return Err(DomainError::conflict("id ya existe"));
 			}
@@ -76,7 +85,7 @@ mod tests {
 			Ok(())
 		}
 
-		fn save(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
+		async fn save(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
 			match self.tokens.get_mut(token.id().as_str()) {
 				Some(slot) => {
 					*slot = token.clone();
@@ -97,33 +106,33 @@ mod tests {
 
 	fn assert_object_safe_and_thread_safe(_: &dyn InitialAccessTokenRepository) {}
 
-	#[test]
-	fn the_port_is_object_safe_and_usable_behind_a_trait_object() {
+	#[tokio::test]
+	async fn the_port_is_object_safe_and_usable_behind_a_trait_object() {
 		let mut repository = FakeRepository::default();
 		assert_object_safe_and_thread_safe(&repository);
 		let boxed: &mut dyn InitialAccessTokenRepository = &mut repository;
 		let token = token();
-		boxed.insert(&token).unwrap();
-		assert!(boxed.get(token.id()).unwrap().is_some());
-		assert!(boxed.find_by_hash(&token_hash(9)).unwrap().is_some());
-		assert!(boxed.find_by_hash(&token_hash(8)).unwrap().is_none());
+		boxed.insert(&token).await.unwrap();
+		assert!(boxed.get(token.id()).await.unwrap().is_some());
+		assert!(boxed.find_by_hash(&token_hash(9)).await.unwrap().is_some());
+		assert!(boxed.find_by_hash(&token_hash(8)).await.unwrap().is_none());
 	}
 
-	#[test]
-	fn insert_conflicts_when_the_id_already_exists() {
+	#[tokio::test]
+	async fn insert_conflicts_when_the_id_already_exists() {
 		let mut repository = FakeRepository::default();
-		repository.insert(&token()).unwrap();
+		repository.insert(&token()).await.unwrap();
 		assert!(matches!(
-			repository.insert(&token()),
+			repository.insert(&token()).await,
 			Err(DomainError::Conflict { .. })
 		));
 	}
 
-	#[test]
-	fn save_of_an_unknown_token_is_not_found() {
+	#[tokio::test]
+	async fn save_of_an_unknown_token_is_not_found() {
 		let mut repository = FakeRepository::default();
 		assert!(matches!(
-			repository.save(&token()),
+			repository.save(&token()).await,
 			Err(DomainError::NotFound { .. })
 		));
 	}

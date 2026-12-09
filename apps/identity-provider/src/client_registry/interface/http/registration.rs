@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use super::error::{ApiError, Surface};
-use super::request::{blocking, client_ip, registration_bearer};
+use super::request::{api_error, client_ip, registration_bearer};
 use super::state::AppState;
 use crate::client_registry::application::{
 	DeleteClientRegistrationCommand, GetClientConfigurationQuery, RegisterClientCommand,
@@ -29,17 +29,16 @@ pub(super) async fn register(
 	let body = body.map_err(|rejection| ApiError::body(&rejection))?;
 	let bearer = registration_bearer(&headers);
 	let ip = client_ip(addr);
-	let handler = state.register.clone();
-	let json = blocking(Surface::Registration, move || {
-		handler
-			.handle(RegisterClientCommand {
-				body: &body,
-				bearer_token: bearer.as_deref(),
-				client_ip: ip,
-			})
-			.map(|info| info.to_json())
-	})
-	.await?;
+	let json = state
+		.register
+		.handle(RegisterClientCommand {
+			body: &body,
+			bearer_token: bearer.as_deref(),
+			client_ip: ip,
+		})
+		.await
+		.map(|info| info.to_json())
+		.map_err(api_error(Surface::Registration))?;
 	Ok((StatusCode::CREATED, Json(json)).into_response())
 }
 
@@ -50,16 +49,15 @@ pub(super) async fn read(
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
 	let bearer = registration_bearer(&headers);
-	let handler = state.get_configuration.clone();
-	let json = blocking(Surface::Registration, move || {
-		handler
-			.handle(GetClientConfigurationQuery {
-				client_id: &client_id,
-				bearer_token: bearer.as_deref(),
-			})
-			.map(|info| info.to_json())
-	})
-	.await?;
+	let json = state
+		.get_configuration
+		.handle(GetClientConfigurationQuery {
+			client_id: &client_id,
+			bearer_token: bearer.as_deref(),
+		})
+		.await
+		.map(|info| info.to_json())
+		.map_err(api_error(Surface::Registration))?;
 	Ok(Json(json).into_response())
 }
 
@@ -72,17 +70,16 @@ pub(super) async fn update(
 ) -> Result<Response, ApiError> {
 	let body = body.map_err(|rejection| ApiError::body(&rejection))?;
 	let bearer = registration_bearer(&headers);
-	let handler = state.update_configuration.clone();
-	let json = blocking(Surface::Registration, move || {
-		handler
-			.handle(UpdateClientConfigurationCommand {
-				client_id: &client_id,
-				bearer_token: bearer.as_deref(),
-				body: &body,
-			})
-			.map(|info| info.to_json())
-	})
-	.await?;
+	let json = state
+		.update_configuration
+		.handle(UpdateClientConfigurationCommand {
+			client_id: &client_id,
+			bearer_token: bearer.as_deref(),
+			body: &body,
+		})
+		.await
+		.map(|info| info.to_json())
+		.map_err(api_error(Surface::Registration))?;
 	Ok(Json(json).into_response())
 }
 
@@ -93,13 +90,13 @@ pub(super) async fn delete(
 	headers: HeaderMap,
 ) -> Result<Response, ApiError> {
 	let bearer = registration_bearer(&headers);
-	let handler = state.delete_registration.clone();
-	blocking(Surface::Registration, move || {
-		handler.handle(DeleteClientRegistrationCommand {
+	state
+		.delete_registration
+		.handle(DeleteClientRegistrationCommand {
 			client_id: &client_id,
 			bearer_token: bearer.as_deref(),
 		})
-	})
-	.await?;
+		.await
+		.map_err(api_error(Surface::Registration))?;
 	Ok(StatusCode::NO_CONTENT.into_response())
 }

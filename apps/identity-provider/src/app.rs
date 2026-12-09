@@ -74,21 +74,19 @@ impl Adapters {
 	/// si no puede, devuelve el error y el arranque falla (no se cae a
 	/// memoria en silencio). Sin ella usa memoria y lo avisa por stderr.
 	///
-	/// Es bloqueante: el cliente `postgres` síncrono no debe llamarse desde
-	/// un hilo de ejecución asíncrona (usa `spawn_blocking`, como `serve`).
-	pub fn from_config(config: &AppConfig) -> Result<Self, StorageInitError> {
-		Self::from_config_with(config, PoolSettings::default())
+	pub async fn from_config(config: &AppConfig) -> Result<Self, StorageInitError> {
+		Self::from_config_with(config, PoolSettings::default()).await
 	}
 
 	/// Como [`Adapters::from_config`] con los parámetros del pool dados.
-	pub fn from_config_with(
+	pub async fn from_config_with(
 		config: &AppConfig,
 		settings: PoolSettings,
 	) -> Result<Self, StorageInitError> {
 		match config.database_url.as_deref() {
 			Some(url) => {
-				let pool = connect_pool_from_url(url, settings)?;
-				migrate(&pool)?;
+				let pool = connect_pool_from_url(url, settings).await?;
+				migrate(&pool).await?;
 				Ok(Self::postgres(config, pool))
 			}
 			None => {
@@ -246,9 +244,6 @@ pub enum ServeError {
 	/// No se pudo preparar el almacenamiento (conexión o migraciones).
 	#[error("no se pudo preparar el almacenamiento: {0}")]
 	Storage(#[source] StorageInitError),
-	/// La tarea de arranque del almacenamiento se interrumpió.
-	#[error("la preparación del almacenamiento se interrumpió")]
-	StorageInterrupted,
 }
 
 /// Sirve la aplicación **solo con TLS** (NFR-004, D-22): rustls con el
@@ -258,12 +253,9 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	let tls = RustlsConfig::from_pem_file(&config.tls_cert_path, &config.tls_key_path)
 		.await
 		.map_err(ServeError::Tls)?;
-	// El cliente de PostgreSQL es síncrono: se prepara fuera del hilo
-	// asíncrono. Si la base no responde o las migraciones fallan, no arranca.
-	let storage_config = config.clone();
-	let adapters = tokio::task::spawn_blocking(move || Adapters::from_config(&storage_config))
+	// Si la base no responde o las migraciones fallan, no arranca.
+	let adapters = Adapters::from_config(&config)
 		.await
-		.map_err(|_| ServeError::StorageInterrupted)?
 		.map_err(ServeError::Storage)?;
 	let app = build_app_with(&config, adapters);
 	println!(

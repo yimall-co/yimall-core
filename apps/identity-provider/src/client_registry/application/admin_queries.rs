@@ -28,12 +28,12 @@ impl ListClients {
 		}
 	}
 
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		authorization_header: Option<&str>,
 	) -> Result<Vec<ClientSummary>, DomainError> {
 		self.authenticator.authenticate(authorization_header)?;
-		self.queries.list_clients()
+		self.queries.list_clients().await
 	}
 }
 
@@ -55,12 +55,16 @@ impl GetClientDetail {
 		}
 	}
 
-	pub fn handle(&self, command: AdminClientCommand<'_>) -> Result<ClientDetail, DomainError> {
+	pub async fn handle(
+		&self,
+		command: AdminClientCommand<'_>,
+	) -> Result<ClientDetail, DomainError> {
 		self.authenticator
 			.authenticate(command.authorization_header)?;
 		let id = parse_client_id(command.client_id)?;
 		self.queries
-			.get_client(&id)?
+			.get_client(&id)
+			.await?
 			.ok_or_else(|| DomainError::not_found("el cliente no existe"))
 	}
 }
@@ -83,11 +87,11 @@ impl ListAuditEvents {
 		}
 	}
 
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		authorization_header: Option<&str>,
 	) -> Result<Vec<AuditEventView>, DomainError> {
 		self.authenticator.authenticate(authorization_header)?;
-		self.queries.list_audit_events()
+		self.queries.list_audit_events().await
 	}
 }

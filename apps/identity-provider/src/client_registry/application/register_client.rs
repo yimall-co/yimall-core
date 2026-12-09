@@ -90,28 +90,31 @@ impl RegisterClient {
 		}
 	}
 
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		command: RegisterClientCommand<'_>,
 	) -> Result<ClientInformation, DomainError> {
-		let token_hash = self.authenticate(&command)?;
+		let token_hash = self.authenticate(&command).await?;
 		let origin = if token_hash.is_some() {
 			RegistrationOrigin::Token
 		} else {
 			RegistrationOrigin::Open
 		};
-		let metadata = match self.validate(command.body, origin) {
+		let metadata = match self.validate(command.body, origin).await {
 			Ok(metadata) => metadata,
 			Err(error) => {
-				return Err(self.fail_validation(error, token_hash.as_ref(), command.client_ip));
+				return Err(self
+					.fail_validation(error, token_hash.as_ref(), command.client_ip)
+					.await);
 			}
 		};
 		self.create(metadata, origin, token_hash, command.client_ip)
+			.await
 	}
 
 	/// Pasos 1 y 2: límite por IP y, si hay Bearer, que el token sea válido.
 	/// Es una lectura: no deja efectos.
-	fn authenticate(
+	async fn authenticate(
 		&self,
 		command: &RegisterClientCommand<'_>,
 	) -> Result<Option<TokenHash>, DomainError> {
@@ -120,14 +123,15 @@ impl RegisterClient {
 			.bearer_token
 			.map(|token| self.hasher.hash_token(token))
 			.transpose()?;
-		let mut tx = self.uow.begin()?;
-		check_rate_limit(&mut *tx, &self.config.rate_limit, command.client_ip, now)?;
+		let mut tx = self.uow.begin().await?;
+		check_rate_limit(&mut *tx, &self.config.rate_limit, command.client_ip, now).await?;
 		if let Some(hash) = &token_hash {
 			// Se consume una copia que no se guarda: solo sirve para decidir
 			// si el token vale ahora (existe, vigente, sin usar, sin revocar).
 			let mut token = tx
 				.initial_access_tokens()
-				.find_by_hash(hash)?
+				.find_by_hash(hash)
+				.await?
 				.ok_or_else(invalid_token)?;
 			token.consume(now)?;
 		}
@@ -136,7 +140,7 @@ impl RegisterClient {
 
 	/// Paso 3: interpretar, validar y comprobar el `jwks_uri` (FR-092), que
 	/// solo se consulta tras autenticar el token y comprobar el límite.
-	fn validate(
+	async fn validate(
 		&self,
 		body: &[u8],
 		origin: RegistrationOrigin,
@@ -149,14 +153,14 @@ impl RegisterClient {
 			algorithm_policy: &self.config.algorithm_policy,
 		};
 		let metadata = ClientMetadata::validate(request.into_draft(), &context)?;
-		verify_jwks_uri(self.jwks_fetcher.as_ref(), &metadata)?;
+		verify_jwks_uri(self.jwks_fetcher.as_ref(), &metadata).await?;
 		Ok(metadata)
 	}
 
 	/// Una validación fallida con token válido lo consume (FR-011, D-13) y
 	/// devuelve el error original. Si el token ya no vale, o falla el
 	/// almacenamiento, devuelve ese error en su lugar.
-	fn fail_validation(
+	async fn fail_validation(
 		&self,
 		error: DomainError,
 		token_hash: Option<&TokenHash>,
@@ -165,7 +169,7 @@ impl RegisterClient {
 		let Some(hash) = token_hash else {
 			return error;
 		};
-		match self.burn_token(hash, ip) {
+		match self.burn_token(hash, ip).await {
 			Ok(()) => error,
 			Err(burn_error) => burn_error,
 		}
@@ -173,19 +177,19 @@ impl RegisterClient {
 
 	/// Transacción aparte que consume el token de un intento fallido y
 	/// audita su uso. Vuelve a comprobar el límite (D-15: un 429 no consume).
-	fn burn_token(&self, hash: &TokenHash, ip: IpAddr) -> Result<(), DomainError> {
-		let mut tx = self.uow.begin()?;
+	async fn burn_token(&self, hash: &TokenHash, ip: IpAddr) -> Result<(), DomainError> {
+		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
-		check_rate_limit(&mut *tx, &self.config.rate_limit, ip, now)?;
-		let events = consume_token(&mut *tx, hash, now)?;
-		record_audit(&mut *tx, &events)?;
-		tx.commit()?;
+		check_rate_limit(&mut *tx, &self.config.rate_limit, ip, now).await?;
+		let events = consume_token(&mut *tx, hash, now).await?;
+		record_audit(&mut *tx, &events).await?;
+		tx.commit().await?;
 		publish_after_commit(self.publisher.as_ref(), &events);
 		Ok(())
 	}
 
 	/// Paso 4: transacción final autoritativa (D-37).
-	fn create(
+	async fn create(
 		&self,
 		metadata: ClientMetadata,
 		origin: RegistrationOrigin,
@@ -205,28 +209,30 @@ impl RegisterClient {
 		let registration_token = self.generator.registration_access_token()?;
 		let registration_token_hash = self.hasher.hash_token(registration_token.expose())?;
 
-		let mut tx = self.uow.begin()?;
+		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
-		check_rate_limit(&mut *tx, &self.config.rate_limit, ip, now)?;
+		check_rate_limit(&mut *tx, &self.config.rate_limit, ip, now).await?;
 		let mut events: Vec<DomainEvent> = Vec::new();
-		let client = self.insert_client(
-			&mut *tx,
-			NewClient {
-				metadata: &metadata,
-				origin,
-				secret_hash,
-				registration_token_hash,
-				issued_at: now,
-			},
-			&mut events,
-		)?;
+		let client = self
+			.insert_client(
+				&mut *tx,
+				NewClient {
+					metadata: &metadata,
+					origin,
+					secret_hash,
+					registration_token_hash,
+					issued_at: now,
+				},
+				&mut events,
+			)
+			.await?;
 		if let Some(hash) = &token_hash {
-			events.extend(consume_token(&mut *tx, hash, now)?);
+			events.extend(consume_token(&mut *tx, hash, now).await?);
 		}
 		// FR-054: todo registro completado cuenta para el límite.
-		tx.registration_attempts().record_completed(ip, now)?;
-		record_audit(&mut *tx, &events)?;
-		tx.commit()?;
+		tx.registration_attempts().record_completed(ip, now).await?;
+		record_audit(&mut *tx, &events).await?;
+		tx.commit().await?;
 		publish_after_commit(self.publisher.as_ref(), &events);
 		Ok(ClientInformation::new(
 			&client,
@@ -238,7 +244,7 @@ impl RegisterClient {
 
 	/// Crea y guarda el cliente con un `client_id` nuevo; si choca con uno
 	/// existente (también revocado, BR-010) genera otro.
-	fn insert_client(
+	async fn insert_client(
 		&self,
 		tx: &mut dyn Transaction,
 		new: NewClient<'_>,
@@ -254,7 +260,7 @@ impl RegisterClient {
 				issued_at: new.issued_at,
 			})?;
 			let client_events = client.pull_events();
-			match tx.clients().insert(&client) {
+			match tx.clients().insert(&client).await {
 				Ok(()) => {
 					events.extend(client_events.into_iter().map(DomainEvent::from));
 					return Ok(client);
@@ -281,17 +287,18 @@ struct NewClient<'a> {
 /// Consume el initial access token dentro de la transacción y devuelve sus
 /// eventos. Inexistente, expirado, usado o revocado es `Unauthenticated`
 /// (FR-010).
-fn consume_token(
+async fn consume_token(
 	tx: &mut dyn Transaction,
 	hash: &TokenHash,
 	now: Timestamp,
 ) -> Result<Vec<DomainEvent>, DomainError> {
 	let mut token = tx
 		.initial_access_tokens()
-		.find_by_hash(hash)?
+		.find_by_hash(hash)
+		.await?
 		.ok_or_else(invalid_token)?;
 	token.consume(now)?;
 	let events = token.pull_events();
-	tx.initial_access_tokens().save(&token)?;
+	tx.initial_access_tokens().save(&token).await?;
 	Ok(events.into_iter().map(DomainEvent::from).collect())
 }

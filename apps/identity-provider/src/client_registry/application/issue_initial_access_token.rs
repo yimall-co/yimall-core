@@ -77,13 +77,13 @@ impl IssueInitialAccessToken {
 
 	/// `authorization_header` es el valor crudo de la cabecera de la
 	/// solicitud (FR-070).
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		authorization_header: Option<&str>,
 	) -> Result<IssuedInitialAccessToken, DomainError> {
 		self.authenticator.authenticate(authorization_header)?;
 		for _ in 0..ISSUE_ATTEMPTS {
-			if let Some(issued) = self.try_issue()? {
+			if let Some(issued) = self.try_issue().await? {
 				return Ok(issued);
 			}
 		}
@@ -93,12 +93,12 @@ impl IssueInitialAccessToken {
 	}
 
 	/// Un intento: `None` si el id o el hash ya existían (se reintenta).
-	fn try_issue(&self) -> Result<Option<IssuedInitialAccessToken>, DomainError> {
+	async fn try_issue(&self) -> Result<Option<IssuedInitialAccessToken>, DomainError> {
 		let value = self.generator.initial_access_token()?;
 		let id = self.generator.initial_access_token_id()?;
 		let hash = self.hasher.hash_token(value.expose())?;
 
-		let mut tx = self.uow.begin()?;
+		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
 		let mut token = InitialAccessToken::issue(id, hash, now);
 		let events: Vec<DomainEvent> = token
@@ -106,13 +106,13 @@ impl IssueInitialAccessToken {
 			.into_iter()
 			.map(DomainEvent::from)
 			.collect();
-		match tx.initial_access_tokens().insert(&token) {
+		match tx.initial_access_tokens().insert(&token).await {
 			Ok(()) => {}
 			Err(DomainError::Conflict { .. }) => return Ok(None),
 			Err(error) => return Err(error),
 		}
-		record_audit(&mut *tx, &events)?;
-		tx.commit()?;
+		record_audit(&mut *tx, &events).await?;
+		tx.commit().await?;
 		publish_after_commit(self.publisher.as_ref(), &events);
 		Ok(Some(IssuedInitialAccessToken {
 			id: token.id().clone(),

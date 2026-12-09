@@ -52,19 +52,22 @@ impl DeleteClientRegistration {
 		}
 	}
 
-	pub fn handle(&self, command: DeleteClientRegistrationCommand<'_>) -> Result<(), DomainError> {
+	pub async fn handle(
+		&self,
+		command: DeleteClientRegistrationCommand<'_>,
+	) -> Result<(), DomainError> {
 		let token = bearer_hash(self.hasher.as_ref(), command.bearer_token)?;
-		let mut tx = self.uow.begin()?;
-		let mut client = authorize_client(&mut *tx, command.client_id, &token)?;
+		let mut tx = self.uow.begin().await?;
+		let mut client = authorize_client(&mut *tx, command.client_id, &token).await?;
 		client.delete_by_client(self.clock.now())?;
 		let events: Vec<DomainEvent> = client
 			.pull_events()
 			.into_iter()
 			.map(DomainEvent::from)
 			.collect();
-		tx.clients().save(&client)?;
-		record_audit(&mut *tx, &events)?;
-		tx.commit()?;
+		tx.clients().save(&client).await?;
+		record_audit(&mut *tx, &events).await?;
+		tx.commit().await?;
 		publish_after_commit(self.publisher.as_ref(), &events);
 		Ok(())
 	}

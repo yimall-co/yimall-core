@@ -2,7 +2,7 @@
 //! `consent-and-grants`): consultar un cliente y verificar su secreto
 //! (FR-085, FR-086, BR-019, D-18).
 //!
-//! Es síncrona y lee siempre el estado vigente, sin cachés (BR-019). No pasa
+//! Es asíncrona (los puertos de almacenamiento lo son, ADR-003) y lee siempre el estado vigente, sin cachés (BR-019). No pasa
 //! por `AdminAuthenticator`: no es la API de administración. El registro no
 //! decide el acceso: devuelve el estado y deja la decisión a `authorization`
 //! (D-18).
@@ -27,10 +27,11 @@ impl LookupClient {
 		Self { queries }
 	}
 
-	pub fn handle(&self, raw_client_id: &str) -> Result<ClientDetail, DomainError> {
+	pub async fn handle(&self, raw_client_id: &str) -> Result<ClientDetail, DomainError> {
 		let id = parse_client_id(raw_client_id)?;
 		self.queries
-			.get_client(&id)?
+			.get_client(&id)
+			.await?
 			.ok_or_else(|| DomainError::not_found("el cliente no existe"))
 	}
 }
@@ -83,7 +84,7 @@ impl VerifyClientSecret {
 		Self { uow, hasher }
 	}
 
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		command: VerifyClientSecretCommand<'_>,
 	) -> Result<SecretVerification, DomainError> {
@@ -91,10 +92,11 @@ impl VerifyClientSecret {
 		let presented = self.hasher.hash_client_secret(command.secret)?;
 		// Transacción de solo lectura: se suelta sin confirmar y ve el estado
 		// confirmado más reciente.
-		let mut tx = self.uow.begin()?;
+		let mut tx = self.uow.begin().await?;
 		let client = tx
 			.clients()
-			.get(&id)?
+			.get(&id)
+			.await?
 			.ok_or_else(|| DomainError::not_found("el cliente no existe"))?;
 		if client.status().is_terminal() || !client.secret_matches(&presented) {
 			return Ok(SecretVerification::DoesNotMatch);

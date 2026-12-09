@@ -5,8 +5,8 @@
 //! - Administración: `/admin/...`.
 //!
 //! El borde es delgado: cada handler extrae la IP del socket (D-21) y la
-//! cabecera `Authorization`, ejecuta un caso de uso síncrono en un hilo
-//! bloqueante (`spawn_blocking`) y devuelve su resultado. Un único módulo
+//! cabecera `Authorization`, espera (`.await`) un caso de uso asíncrono y
+//! devuelve su resultado. Un único módulo
 //! (`error`) traduce los errores de dominio a HTTP (D-11).
 
 mod admin;

@@ -10,10 +10,13 @@ pub mod http;
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Debug;
+use std::future::Future;
 use std::net::IpAddr;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use async_trait::async_trait;
 use identity_provider::client_registry::application::ports::{
 	AdminAuthenticator, ClientSecret, Clock, EventPublisher, InitialAccessTokenValue, JwksFetcher,
 	RegistrationAccessToken, SecretGenerator, SecretHasher, Transaction, UnitOfWork,
@@ -148,11 +151,14 @@ pub fn rsa_jwks() -> Jwks {
 
 /// Por defecto toda URL es accesible y publica un JWK Set válido; cada URL
 /// puede configurarse para fallar. Registra las URLs consultadas.
+/// Gancho asíncrono que se ejecuta durante cada consulta.
+type FetchHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
 #[derive(Default)]
 pub struct FakeJwksFetcher {
 	overrides: Mutex<HashMap<String, Result<Jwks, DomainError>>>,
 	calls: Mutex<Vec<String>>,
-	on_fetch: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+	on_fetch: Mutex<Option<FetchHook>>,
 }
 
 impl FakeJwksFetcher {
@@ -201,13 +207,18 @@ impl FakeJwksFetcher {
 	/// Código que se ejecuta durante cada consulta, sin ningún cerrojo
 	/// tomado: simula lo que ocurre en el almacén mientras el registro espera
 	/// la red (D-37).
-	pub fn set_on_fetch(&self, hook: impl Fn() + Send + Sync + 'static) {
-		*self.on_fetch.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(hook));
+	pub fn set_on_fetch<Fut>(&self, hook: impl Fn() -> Fut + Send + Sync + 'static)
+	where
+		Fut: Future<Output = ()> + Send + 'static,
+	{
+		let hook: FetchHook = Arc::new(move || Box::pin(hook()));
+		*self.on_fetch.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
 	}
 }
 
+#[async_trait]
 impl JwksFetcher for FakeJwksFetcher {
-	fn fetch(&self, uri: &AbsoluteUrl) -> Result<Jwks, DomainError> {
+	async fn fetch(&self, uri: &AbsoluteUrl) -> Result<Jwks, DomainError> {
 		self.calls
 			.lock()
 			.unwrap_or_else(PoisonError::into_inner)
@@ -218,7 +229,7 @@ impl JwksFetcher for FakeJwksFetcher {
 			.unwrap_or_else(PoisonError::into_inner)
 			.clone();
 		if let Some(hook) = hook {
-			hook();
+			hook().await;
 		}
 		self.overrides
 			.lock()
@@ -281,10 +292,11 @@ impl CountingUnitOfWork {
 	}
 }
 
+#[async_trait]
 impl UnitOfWork for CountingUnitOfWork {
-	fn begin(&self) -> Result<Box<dyn Transaction + '_>, DomainError> {
+	async fn begin(&self) -> Result<Box<dyn Transaction + '_>, DomainError> {
 		self.begins.fetch_add(1, Ordering::SeqCst);
-		self.inner.begin()
+		self.inner.begin().await
 	}
 }
 
@@ -307,20 +319,21 @@ impl CountingQueries {
 	}
 }
 
+#[async_trait]
 impl ClientQueries for CountingQueries {
-	fn list_clients(&self) -> Result<Vec<ClientSummary>, DomainError> {
+	async fn list_clients(&self) -> Result<Vec<ClientSummary>, DomainError> {
 		self.calls.fetch_add(1, Ordering::SeqCst);
-		self.inner.list_clients()
+		self.inner.list_clients().await
 	}
 
-	fn get_client(&self, id: &ClientId) -> Result<Option<ClientDetail>, DomainError> {
+	async fn get_client(&self, id: &ClientId) -> Result<Option<ClientDetail>, DomainError> {
 		self.calls.fetch_add(1, Ordering::SeqCst);
-		self.inner.get_client(id)
+		self.inner.get_client(id).await
 	}
 
-	fn list_audit_events(&self) -> Result<Vec<AuditEventView>, DomainError> {
+	async fn list_audit_events(&self) -> Result<Vec<AuditEventView>, DomainError> {
 		self.calls.fetch_add(1, Ordering::SeqCst);
-		self.inner.list_audit_events()
+		self.inner.list_audit_events().await
 	}
 }
 
@@ -365,22 +378,24 @@ impl AdminUseCases {
 	}
 
 	/// Emite un initial access token cuyo valor en claro es `value`.
-	pub fn issue_token(&self, value: &str) -> InitialAccessTokenId {
+	pub async fn issue_token(&self, value: &str) -> InitialAccessTokenId {
 		self.generator.force_initial_token_values(&[value]);
 		let issued = self
 			.issue_initial_token
 			.handle(Some(ADMIN_AUTH))
+			.await
 			.expect("el administrador emite el token");
 		issued.id().clone()
 	}
 
 	/// Revoca el token cuyo valor en claro es `value`.
-	pub fn revoke_token(&self, value: &str) {
+	pub async fn revoke_token(&self, value: &str) {
 		let hash = self.hasher.hash_token(value).expect("hash válido");
 		let id = {
-			let mut tx = self.store.begin().expect("transacción");
+			let mut tx = self.store.begin().await.expect("transacción");
 			tx.initial_access_tokens()
 				.find_by_hash(&hash)
+				.await
 				.expect("consulta")
 				.expect("el token existe")
 				.id()
@@ -391,43 +406,50 @@ impl AdminUseCases {
 				authorization_header: Some(ADMIN_AUTH),
 				token_id: id.as_str(),
 			})
+			.await
 			.expect("el administrador revoca el token");
 	}
 
-	pub fn suspend(&self, client_id: &str) {
+	pub async fn suspend(&self, client_id: &str) {
 		self.suspend_client
 			.handle(Self::as_admin(client_id))
+			.await
 			.expect("el administrador suspende");
 	}
 
-	pub fn reactivate(&self, client_id: &str) {
+	pub async fn reactivate(&self, client_id: &str) {
 		self.reactivate_client
 			.handle(Self::as_admin(client_id))
+			.await
 			.expect("el administrador reactiva");
 	}
 
-	pub fn revoke(&self, client_id: &str) {
+	pub async fn revoke(&self, client_id: &str) {
 		self.revoke_client
 			.handle(Self::as_admin(client_id))
+			.await
 			.expect("el administrador revoca");
 	}
 
-	pub fn promote(&self, client_id: &str) {
+	pub async fn promote(&self, client_id: &str) {
 		self.promote_client
 			.handle(Self::as_admin(client_id))
+			.await
 			.expect("el administrador promueve");
 	}
 
-	pub fn demote(&self, client_id: &str) {
+	pub async fn demote(&self, client_id: &str) {
 		self.demote_client
 			.handle(Self::as_admin(client_id))
+			.await
 			.expect("el administrador degrada");
 	}
 
 	/// Rota el secreto y devuelve el nuevo valor en claro.
-	pub fn rotate(&self, client_id: &str) -> String {
+	pub async fn rotate(&self, client_id: &str) -> String {
 		self.rotate_secret
 			.handle(Self::as_admin(client_id))
+			.await
 			.expect("el administrador rota el secreto")
 			.client_secret()
 			.expose()
@@ -435,15 +457,21 @@ impl AdminUseCases {
 	}
 
 	/// Detalle del cliente consultado como administrador.
-	pub fn detail(&self, client_id: &str) -> ClientDetail {
+	pub async fn detail(&self, client_id: &str) -> ClientDetail {
 		self.get_client_detail
 			.handle(Self::as_admin(client_id))
+			.await
 			.expect("el administrador consulta el cliente")
 	}
 
-	pub fn verify(&self, client_id: &str, secret: &str) -> Result<SecretVerification, DomainError> {
+	pub async fn verify(
+		&self,
+		client_id: &str,
+		secret: &str,
+	) -> Result<SecretVerification, DomainError> {
 		self.verify_secret
 			.handle(VerifyClientSecretCommand { client_id, secret })
+			.await
 	}
 }
 
@@ -617,76 +645,86 @@ impl Fixture {
 	// ---- Casos de uso con valores por defecto ----------------------------
 
 	/// Registro abierto desde `IP_A`.
-	pub fn register_open(&self, body: &Value) -> Result<ClientInformation, DomainError> {
-		self.register_as(IP_A, None, body)
+	pub async fn register_open(&self, body: &Value) -> Result<ClientInformation, DomainError> {
+		self.register_as(IP_A, None, body).await
 	}
 
 	/// Registro con token Bearer desde `IP_A`.
-	pub fn register_with_token(
+	pub async fn register_with_token(
 		&self,
 		token: &str,
 		body: &Value,
 	) -> Result<ClientInformation, DomainError> {
-		self.register_as(IP_A, Some(token), body)
+		self.register_as(IP_A, Some(token), body).await
 	}
 
-	pub fn register_as(
+	pub async fn register_as(
 		&self,
 		ip_addr: &str,
 		token: Option<&str>,
 		body: &Value,
 	) -> Result<ClientInformation, DomainError> {
 		self.register_raw(ip_addr, token, body.to_string().as_bytes())
+			.await
 	}
 
-	pub fn register_raw(
+	pub async fn register_raw(
 		&self,
 		ip_addr: &str,
 		token: Option<&str>,
 		body: &[u8],
 	) -> Result<ClientInformation, DomainError> {
-		self.register.handle(RegisterClientCommand {
-			body,
-			bearer_token: token,
-			client_ip: ip(ip_addr),
-		})
+		self.register
+			.handle(RegisterClientCommand {
+				body,
+				bearer_token: token,
+				client_ip: ip(ip_addr),
+			})
+			.await
 	}
 
-	pub fn read(
+	pub async fn read(
 		&self,
 		client_id: &str,
 		token: Option<&str>,
 	) -> Result<ClientInformation, DomainError> {
-		self.get.handle(GetClientConfigurationQuery {
-			client_id,
-			bearer_token: token,
-		})
+		self.get
+			.handle(GetClientConfigurationQuery {
+				client_id,
+				bearer_token: token,
+			})
+			.await
 	}
 
-	pub fn put(
+	pub async fn put(
 		&self,
 		client_id: &str,
 		token: Option<&str>,
 		body: &Value,
 	) -> Result<ClientInformation, DomainError> {
-		self.update.handle(UpdateClientConfigurationCommand {
-			client_id,
-			bearer_token: token,
-			body: body.to_string().as_bytes(),
-		})
+		self.update
+			.handle(UpdateClientConfigurationCommand {
+				client_id,
+				bearer_token: token,
+				body: body.to_string().as_bytes(),
+			})
+			.await
 	}
 
-	pub fn remove(&self, client_id: &str, token: Option<&str>) -> Result<(), DomainError> {
-		self.delete.handle(DeleteClientRegistrationCommand {
-			client_id,
-			bearer_token: token,
-		})
+	pub async fn remove(&self, client_id: &str, token: Option<&str>) -> Result<(), DomainError> {
+		self.delete
+			.handle(DeleteClientRegistrationCommand {
+				client_id,
+				bearer_token: token,
+			})
+			.await
 	}
 
 	/// Registra un cliente abierto válido y devuelve `(client_id, rat)`.
-	pub fn registered_client(&self, body: &Value) -> (String, String) {
+	pub async fn registered_client(&self, body: &Value) -> (String, String) {
 		let info = self
 			.register_open(body)
+			.await
 			.expect("el registro de preparación debe funcionar");
 		credentials(&info)
 	}
@@ -695,42 +733,46 @@ impl Fixture {
 
 	/// Emite, por `IssueInitialAccessToken`, un initial access token cuyo
 	/// valor en claro es `value`, en el instante actual del reloj.
-	pub fn issue_token(&self, value: &str) -> InitialAccessTokenId {
-		self.admin.issue_token(value)
+	pub async fn issue_token(&self, value: &str) -> InitialAccessTokenId {
+		self.admin.issue_token(value).await
 	}
 
 	/// El administrador revoca un token sin usar (por su valor en claro).
-	pub fn revoke_token(&self, value: &str) {
-		self.admin.revoke_token(value);
+	pub async fn revoke_token(&self, value: &str) {
+		self.admin.revoke_token(value).await;
 	}
 
-	pub fn suspend(&self, client_id: &str) {
-		self.admin.suspend(client_id);
+	pub async fn suspend(&self, client_id: &str) {
+		self.admin.suspend(client_id).await;
 	}
 
-	pub fn reactivate(&self, client_id: &str) {
-		self.admin.reactivate(client_id);
+	pub async fn reactivate(&self, client_id: &str) {
+		self.admin.reactivate(client_id).await;
 	}
 
-	pub fn revoke(&self, client_id: &str) {
-		self.admin.revoke(client_id);
+	pub async fn revoke(&self, client_id: &str) {
+		self.admin.revoke(client_id).await;
 	}
 
-	pub fn promote(&self, client_id: &str) {
-		self.admin.promote(client_id);
+	pub async fn promote(&self, client_id: &str) {
+		self.admin.promote(client_id).await;
 	}
 
-	pub fn demote(&self, client_id: &str) {
-		self.admin.demote(client_id);
+	pub async fn demote(&self, client_id: &str) {
+		self.admin.demote(client_id).await;
 	}
 
 	/// Rota el secreto como administrador y devuelve el nuevo valor.
-	pub fn rotate(&self, client_id: &str) -> String {
-		self.admin.rotate(client_id)
+	pub async fn rotate(&self, client_id: &str) -> String {
+		self.admin.rotate(client_id).await
 	}
 
-	pub fn verify(&self, client_id: &str, secret: &str) -> Result<SecretVerification, DomainError> {
-		self.admin.verify(client_id, secret)
+	pub async fn verify(
+		&self,
+		client_id: &str,
+		secret: &str,
+	) -> Result<SecretVerification, DomainError> {
+		self.admin.verify(client_id, secret).await
 	}
 
 	/// Transacciones abiertas hasta ahora (para comprobar que un rechazo no
@@ -740,45 +782,51 @@ impl Fixture {
 	}
 
 	/// Anota registros completados de una IP, como si ya hubieran ocurrido.
-	pub fn seed_completed_registrations(&self, ip_addr: &str, instants: &[Timestamp]) {
-		seed_completed_registrations_in(&self.store, ip_addr, instants);
+	pub async fn seed_completed_registrations(&self, ip_addr: &str, instants: &[Timestamp]) {
+		seed_completed_registrations_in(&self.store, ip_addr, instants).await;
 	}
 
 	// ---- Lectura directa del almacén (solo para verificar) ------------------
 
-	pub fn token(&self, value: &str) -> InitialAccessToken {
+	pub async fn token(&self, value: &str) -> InitialAccessToken {
 		let hash = self.hasher.hash_token(value).expect("hash válido");
-		let mut tx = self.store.begin().expect("transacción");
+		let mut tx = self.store.begin().await.expect("transacción");
 		tx.initial_access_tokens()
 			.find_by_hash(&hash)
+			.await
 			.expect("consulta")
 			.expect("el token existe")
 	}
 
-	pub fn client(&self, client_id: &str) -> Option<Client> {
+	pub async fn client(&self, client_id: &str) -> Option<Client> {
 		let id = ClientId::parse(client_id).expect("client_id válido");
-		let mut tx = self.store.begin().expect("transacción");
-		tx.clients().get(&id).expect("consulta")
+		let mut tx = self.store.begin().await.expect("transacción");
+		tx.clients().get(&id).await.expect("consulta")
 	}
 
-	pub fn client_count(&self) -> usize {
-		self.store.list_clients().expect("consulta").len()
+	pub async fn client_count(&self) -> usize {
+		self.store.list_clients().await.expect("consulta").len()
 	}
 
-	pub fn completed_registrations(&self, ip_addr: &str) -> usize {
-		let mut tx = self.store.begin().expect("transacción");
+	pub async fn completed_registrations(&self, ip_addr: &str) -> usize {
+		let mut tx = self.store.begin().await.expect("transacción");
 		tx.registration_attempts()
 			.completed_since(ip(ip_addr), ts(0))
+			.await
 			.expect("consulta")
 			.len()
 	}
 
-	pub fn audit(&self) -> Vec<AuditEventView> {
-		self.store.list_audit_events().expect("consulta")
+	pub async fn audit(&self) -> Vec<AuditEventView> {
+		self.store.list_audit_events().await.expect("consulta")
 	}
 
-	pub fn audit_types(&self) -> Vec<String> {
-		self.audit().into_iter().map(|e| e.event_type).collect()
+	pub async fn audit_types(&self) -> Vec<String> {
+		self.audit()
+			.await
+			.into_iter()
+			.map(|e| e.event_type)
+			.collect()
 	}
 
 	pub fn advance(&self, secs: i64) {
@@ -788,18 +836,19 @@ impl Fixture {
 
 // ---- Preparación del almacén sin `Fixture` (para ganchos 'static) ----------
 
-pub fn seed_completed_registrations_in(
+pub async fn seed_completed_registrations_in(
 	store: &InMemoryStore,
 	ip_addr: &str,
 	instants: &[Timestamp],
 ) {
-	let mut tx = store.begin().expect("transacción");
+	let mut tx = store.begin().await.expect("transacción");
 	for at in instants {
 		tx.registration_attempts()
 			.record_completed(ip(ip_addr), *at)
+			.await
 			.expect("anotar");
 	}
-	tx.commit().expect("confirmar");
+	tx.commit().await.expect("confirmar");
 }
 
 // ---- Cuerpos de solicitud ------------------------------------------------

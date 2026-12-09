@@ -37,41 +37,44 @@ pub(super) fn bearer_hash(
 
 /// Límite de registros por IP (BR-005, FR-053): cuenta los registros
 /// completados en la ventana.
-pub(super) fn check_rate_limit(
+pub(super) async fn check_rate_limit(
 	tx: &mut dyn Transaction,
 	limit: &RegistrationRateLimit,
 	ip: IpAddr,
 	now: Timestamp,
 ) -> Result<(), DomainError> {
 	let since = now.plus_secs(-limit.window_secs());
-	let completed = tx.registration_attempts().completed_since(ip, since)?;
+	let completed = tx
+		.registration_attempts()
+		.completed_since(ip, since)
+		.await?;
 	limit.check(&completed, now)
 }
 
 /// Carga el cliente y comprueba que el token es su registration access token
 /// vigente (FR-067, FR-068, FR-069). Un `client_id` mal formado o
 /// inexistente es indistinguible de un token inválido.
-pub(super) fn authorize_client(
+pub(super) async fn authorize_client(
 	tx: &mut dyn Transaction,
 	raw_client_id: &str,
 	token: &TokenHash,
 ) -> Result<Client, DomainError> {
 	let id = ClientId::parse(raw_client_id).map_err(|_| invalid_token())?;
-	let client = tx.clients().get(&id)?.ok_or_else(invalid_token)?;
+	let client = tx.clients().get(&id).await?.ok_or_else(invalid_token)?;
 	client.authorize_registration(token)?;
 	Ok(client)
 }
 
 /// Comprueba que el `jwks_uri` de los metadatos es accesible y publica un
 /// JWK Set válido (FR-092). Cualquier fallo es `invalid_client_metadata`.
-pub(super) fn verify_jwks_uri(
+pub(super) async fn verify_jwks_uri(
 	fetcher: &dyn JwksFetcher,
 	metadata: &ClientMetadata,
 ) -> Result<(), DomainError> {
 	let Some(uri) = metadata.jwks_uri() else {
 		return Ok(());
 	};
-	match fetcher.fetch(uri) {
+	match fetcher.fetch(uri).await {
 		Ok(_) => Ok(()),
 		Err(error @ DomainError::InvalidArgument { .. }) => Err(error),
 		Err(_) => Err(DomainError::invalid_client_metadata(
@@ -82,13 +85,14 @@ pub(super) fn verify_jwks_uri(
 
 /// Anota en la auditoría, dentro de la transacción, un evento por cada hecho
 /// (FR-087, FR-088).
-pub(super) fn record_audit(
+pub(super) async fn record_audit(
 	tx: &mut dyn Transaction,
 	events: &[DomainEvent],
 ) -> Result<(), DomainError> {
-	events
-		.iter()
-		.try_for_each(|event| tx.audit().append(event.audit_event()))
+	for event in events {
+		tx.audit().append(event.audit_event()).await?;
+	}
+	Ok(())
 }
 
 /// Publica los eventos después de confirmar la transacción.
@@ -101,13 +105,14 @@ pub(super) fn publish_after_commit(publisher: &dyn EventPublisher, events: &[Dom
 /// Carga el cliente que el administrador quiere cambiar o consultar. Un
 /// `client_id` mal formado o inexistente es `NotFound` (D-11): a diferencia
 /// de la RFC 7592, quien llama ya está autenticado como administrador.
-pub(super) fn load_client(
+pub(super) async fn load_client(
 	tx: &mut dyn Transaction,
 	raw_client_id: &str,
 ) -> Result<Client, DomainError> {
 	let id = parse_client_id(raw_client_id)?;
 	tx.clients()
-		.get(&id)?
+		.get(&id)
+		.await?
 		.ok_or_else(|| DomainError::not_found("el cliente no existe"))
 }
 

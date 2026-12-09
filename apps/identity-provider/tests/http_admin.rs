@@ -212,14 +212,14 @@ fn admin_routes(client_id: &str) -> Vec<(&'static str, String)> {
 async fn fr070_unauthenticated_admin_calls_have_no_effects() {
 	let fx = HttpFixture::new();
 	let (client_id, _) = fx.registered(IP_A, &web_body()).await;
-	let snapshot = |fx: &HttpFixture| -> Value {
+	let snapshot = async |fx: &HttpFixture| -> Value {
 		json!({
-			"clients": fx.store_client_count(),
-			"audit": fx.store_audit_len(),
+			"clients": fx.store_client_count().await,
+			"audit": fx.store_audit_len().await,
 			"published": fx.publisher.published().len(),
 		})
 	};
-	let before = snapshot(&fx);
+	let before = snapshot(&fx).await;
 	let detail_before = fx.admin_detail(&client_id).await;
 
 	for (method, path) in admin_routes(&client_id) {
@@ -236,7 +236,7 @@ async fn fr070_unauthenticated_admin_calls_have_no_effects() {
 			assert_eq!(response.status, expected, "{method} {path} {header:?}");
 		}
 	}
-	assert_eq!(snapshot(&fx), before);
+	assert_eq!(snapshot(&fx).await, before);
 	assert_eq!(fx.admin_detail(&client_id).await, detail_before);
 }
 

@@ -2,6 +2,7 @@
 
 use super::AuditEvent;
 use crate::shared_kernel::DomainError;
+use async_trait::async_trait;
 
 /// Registro de auditoría **append-only** (NFR-005).
 ///
@@ -9,8 +10,9 @@ use crate::shared_kernel::DomainError;
 /// los eventos se conservan indefinidamente. Las escrituras toman `&mut self`
 /// porque la aplicación las invoca dentro de una transacción (`UnitOfWork`,
 /// D-1): un fallo al confirmar no deja eventos (SPEC, sección 13).
+#[async_trait]
 pub trait AuditLog: Send + Sync {
-	fn append(&mut self, event: AuditEvent) -> Result<(), DomainError>;
+	async fn append(&mut self, event: AuditEvent) -> Result<(), DomainError>;
 }
 
 #[cfg(test)]
@@ -25,8 +27,9 @@ mod tests {
 		events: Vec<AuditEvent>,
 	}
 
+	#[async_trait]
 	impl AuditLog for FakeLog {
-		fn append(&mut self, event: AuditEvent) -> Result<(), DomainError> {
+		async fn append(&mut self, event: AuditEvent) -> Result<(), DomainError> {
 			self.events.push(event);
 			Ok(())
 		}
@@ -44,14 +47,14 @@ mod tests {
 	fn assert_object_safe_and_thread_safe(_: &dyn AuditLog) {}
 
 	// NFR-005: el puerto solo añade; lo ya guardado no cambia ni se borra
-	#[test]
-	fn nfr005_appending_keeps_every_previous_event_in_order() {
+	#[tokio::test]
+	async fn nfr005_appending_keeps_every_previous_event_in_order() {
 		let mut log = FakeLog::default();
 		assert_object_safe_and_thread_safe(&log);
 		let boxed: &mut dyn AuditLog = &mut log;
-		boxed.append(event(1)).unwrap();
-		boxed.append(event(2)).unwrap();
-		boxed.append(event(3)).unwrap();
+		boxed.append(event(1)).await.unwrap();
+		boxed.append(event(2)).await.unwrap();
+		boxed.append(event(3)).await.unwrap();
 		assert_eq!(log.events, vec![event(1), event(2), event(3)]);
 	}
 }

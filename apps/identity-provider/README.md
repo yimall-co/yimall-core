@@ -17,27 +17,52 @@ src/
       audit/                      # AuditEvent inmutable + AuditLog (append-only)
       registration_rate_limit.rs  # servicio de dominio (5 registros/hora/IP)
     application/                  # casos de uso, DTOs, puertos (UnitOfWork, Clock, JwksFetcher, …), consultas
-    infrastructure/               # memory/, postgres/, crypto/, jwks_http/, admin_auth/, config/
+    infrastructure/               # memory/, postgres/ (SeaORM: entity/, migration/), crypto/, jwks_http/, admin_auth/, config/
     interface/http/               # axum: /register, /register/{id}, /admin/...; un único mapeo de errores
-migrations/                       # SQL versionado (PostgreSQL)
 tests/                            # aceptación (US-xxx), HTTP, contrato de almacenamiento
 ```
 
-Reglas de dependencia (verificadas con `rg`, 0 hallazgos): `domain` no importa `application`/`infrastructure`/`interface` ni axum/ureq/tokio/postgres; `application` no importa `infrastructure`/`interface`. No hay setters públicos en el dominio.
+Reglas de dependencia (verificadas con `rg`, 0 hallazgos): `domain` no importa `application`/`infrastructure`/`interface` ni axum/ureq/tokio/sea_orm; `application` no importa `infrastructure`/`interface`; `sea_orm` solo aparece en `infrastructure` ([ADR-003](../../docs/adr/ADR-003-use-seaorm-in-rust-backend-services.md)). No hay setters públicos en el dominio.
 
 Excepción documentada (D-1): el registro con token abre **una** transacción (`UnitOfWork`) que cubre cliente + initial access token + auditoría + intento de registro, porque el SPEC exige atomicidad (sección 13). Cada agregado sigue protegiendo sus propias invariantes.
 
-## Alineación pendiente con ADR-002 y ADR-003 (bloqueante antes del 2.º contexto)
+## Persistencia PostgreSQL (ADR-002, ADR-003)
 
-La implementación actual (`v0.3.1`) de `client_registry` —basada en el cliente síncrono `postgres` + `r2d2` con `spawn_blocking` y migraciones SQL en `migrations/` sobre el esquema por defecto— es anterior a la aceptación de [ADR-002](../../docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) y [ADR-003](../../docs/adr/ADR-003-use-seaorm-in-rust-backend-services.md). Antes de integrar el segundo *Bounded Context* del servicio, `client_registry` debe completar tres ajustes obligatorios:
+`infrastructure/postgres/` usa **SeaORM asíncrono** (`sea-orm` + `sea-orm-migration`, runtime `tokio`), confinado a `infrastructure`: las entidades (`entity/`) se traducen a agregados y DTOs en `codec.rs`; el dominio y la aplicación no conocen SeaORM.
 
-1. Migrar su persistencia PostgreSQL y migraciones desde `postgres` + `r2d2` (`spawn_blocking`) hacia **`SeaORM` (`sea-orm` + `sea-orm-migration`) asíncrono**, confinado estrictamente a `infrastructure` ([ADR-003](../../docs/adr/ADR-003-use-seaorm-in-rust-backend-services.md)).
-2. Aislar sus tablas y control de migraciones fuera de `public`, bajo el esquema dedicado **`idp_client_registry`** con rol SQL y `search_path` propios ([ADR-002](../../docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md)).
-3. Ejecutar las consultas y verificaciones sin mutación por puertos de lectura sin bloqueo `SELECT ... FOR UPDATE` ([ADR-002](../../docs/adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md)).
+- **Esquema aislado `idp_client_registry`** (`<app>_<contexto>`): contiene las tablas (`clients`, `initial_access_tokens`, `audit_events`, `registration_attempts`), sus índices, el trigger de auditoría **y la tabla de migraciones `seaql_migrations`**. No se crea nada en `public`.
+- **`search_path` fijo**: cada conexión del pool ejecuta `SET search_path = "idp_client_registry"`. Las migraciones usan nombres sin calificar y se apoyan en esa ruta; la primera migración se niega a ejecutarse si el esquema activo es `public`.
+- **Migraciones** (`infrastructure/postgres/migration/`): `m20261209_000001` (clientes e initial access tokens), `…_000002` (auditoría append-only con triggers), `…_000003` (intentos de registro por IP). Se aplican al arrancar, dentro de **una transacción con candado consultivo** (dos instancias arrancando a la vez no se pisan; un fallo no deja migraciones a medias). Si el esquema no existe, se crea antes de instalar `seaql_migrations` (que vive en él) y la primera migración repite `CREATE SCHEMA IF NOT EXISTS` de forma idempotente. **El rol SQL y sus privilegios no los crea ninguna migración: son responsabilidad de operación.**
+- **Lecturas sin bloqueo**: `ClientQueries` (listados, detalle, auditoría) ejecuta sentencias sueltas, sin transacción ni `FOR UPDATE`. Los repositorios de escritura (dentro de `UnitOfWork`) bloquean la fila con `SELECT … FOR UPDATE` solo cuando el caso de uso va a mutar.
+- **Errores**: un fallo de la base se convierte en `DomainError::Unavailable` con solo el SQLSTATE; nunca el SQL ni los valores (NFR-003).
+
+### Aprovisionamiento del rol dedicado (operación)
+
+Ejemplo de DDL a ejecutar **una vez, como administrador de la base** (no forma parte de las migraciones; ajusta nombres y gestiona la contraseña fuera del repositorio). El rol es dueño del esquema porque el mismo servicio aplica sus migraciones al arrancar; con el esquema ya creado no necesita `CREATE` sobre la base.
+
+```sql
+-- Rol de login del contexto, sin privilegios globales.
+CREATE ROLE idp_client_registry_app LOGIN PASSWORD '<definir-fuera-del-repositorio>'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+
+-- Esquema propio, con el rol como dueño (puede crear/alterar sus tablas, índices,
+-- funciones y triggers y la tabla seaql_migrations, y nada fuera del esquema).
+CREATE SCHEMA IF NOT EXISTS idp_client_registry AUTHORIZATION idp_client_registry_app;
+
+-- Solo puede conectarse a la base del servicio y no usa `public`.
+REVOKE ALL ON DATABASE <base> FROM PUBLIC;
+GRANT CONNECT ON DATABASE <base> TO idp_client_registry_app;
+REVOKE ALL ON SCHEMA public FROM idp_client_registry_app;
+
+-- Defensa adicional: también por rol/base (la aplicación ya fija el search_path por conexión).
+ALTER ROLE idp_client_registry_app IN DATABASE <base> SET search_path = idp_client_registry;
+```
+
+`IDP_DATABASE_URL` debe usar ese rol: `postgres://idp_client_registry_app:<clave>@<host>:5432/<base>`. Si prefieres separar quién migra de quién opera, usa un rol propietario para las migraciones y otro con solo `USAGE` en el esquema y `SELECT, INSERT, UPDATE, DELETE` sobre las tablas (más `USAGE` sobre sus secuencias) para el tiempo de ejecución; el servicio hoy aplica las migraciones con el rol de `IDP_DATABASE_URL`.
 
 ## Ejecutar
 
-Variables de entorno (los valores secretos nunca se imprimen):
+Variables de entorno (los valores secretos nunca se imprimen). `TEST_DATABASE_URL` apunta a una base de **pruebas**: cada prueba crea y borra su propio esquema temporal (`idp_test_<hex>`), así que el usuario necesita permiso para crear y borrar esquemas.
 
 En desarrollo se pueden definir en `.env.local` (ver `.env.example`; está en `.gitignore`). El binario y las pruebas de Postgres lo cargan con `dotenvy`; las variables ya presentes en el entorno tienen prioridad y un archivo ausente se ignora.
 
@@ -48,12 +73,12 @@ En desarrollo se pueden definir en `.env.local` (ver `.env.example`; está en `.
 | `IDP_BIND_ADDR` | no | Por defecto `0.0.0.0:8443`. |
 | `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*` (hasta que exista `identity-and-accounts`). Sin él, la administración deniega todo. |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
-| `IDP_DATABASE_URL` | no | `postgres://…`. Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo) con aviso en stderr. Con ella se ejecutan las migraciones al arrancar. |
+| `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo) con aviso en stderr. Con ella se abre el pool con `search_path = idp_client_registry` y se ejecutan las migraciones al arrancar. |
 
 ```bash
 cargo run
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-TEST_DATABASE_URL=postgres://… cargo test --test storage_contract   # contra Postgres real (ver "No verificado")
+TEST_DATABASE_URL=postgres://… cargo test   # incluye storage_contract contra Postgres real
 ```
 
 ## Estado frente al SPEC
@@ -67,8 +92,8 @@ TEST_DATABASE_URL=postgres://… cargo test --test storage_contract   # contra P
 
 ## No verificado (importante)
 
-- **PostgreSQL:** en el entorno de desarrollo no hubo servidor Postgres ni Docker. El adaptador `infrastructure/postgres` y las migraciones **compilan y pasan clippy, pero nunca se ejecutaron contra una base real**. Las 29 pruebas de Postgres se **omiten con éxito aparente** si `TEST_DATABASE_URL` no está definida (el aviso `OMITIDA:` solo sale con `-- --nocapture`). Primera tarea pendiente: ejecutar `storage_contract` contra una base de pruebas.
-- Conexión a Postgres **sin TLS** (`NoTls`): decisión abierta.
+- **PostgreSQL:** las pruebas de `storage_contract` (memoria vs. PostgreSQL) y las exclusivas de PostgreSQL se ejecutaron contra un `postgres:17` efímero. Sin `TEST_DATABASE_URL` las de PostgreSQL se **omiten con éxito aparente** (el aviso `OMITIDA:` solo sale con `-- --nocapture`).
+- Conexión a Postgres **sin TLS** (`sqlx` sin backend TLS, igual que antes con `NoTls`): decisión abierta.
 - Handshake TLS **saliente** de `HttpJwksFetcher` contra un `https` real (las pruebas usan HTTP local con los relajamientos de prueba).
 - Carga, concurrencia del servidor bajo estrés y objetivos de rendimiento/disponibilidad (NFR-001/NFR-008).
 

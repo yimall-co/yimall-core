@@ -83,7 +83,7 @@ impl UpdateClientConfiguration {
 		}
 	}
 
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		command: UpdateClientConfigurationCommand<'_>,
 	) -> Result<ClientInformation, DomainError> {
@@ -91,8 +91,8 @@ impl UpdateClientConfiguration {
 
 		// 1. Pre-comprobación de lectura (la transacción se suelta sin confirmar).
 		let current = {
-			let mut tx = self.uow.begin()?;
-			authorize_client(&mut *tx, command.client_id, &token)?
+			let mut tx = self.uow.begin().await?;
+			authorize_client(&mut *tx, command.client_id, &token).await?
 		};
 
 		// 2. Cuerpo, identidad y metadatos.
@@ -114,10 +114,11 @@ impl UpdateClientConfiguration {
 		let metadata = self.validate(draft.clone(), &current)?;
 
 		// 3. `jwks_uri`, solo tras autorizar.
-		verify_jwks_uri(self.jwks_fetcher.as_ref(), &metadata)?;
+		verify_jwks_uri(self.jwks_fetcher.as_ref(), &metadata).await?;
 
 		// 4. Transacción final autoritativa.
 		self.apply(command.client_id, &token, draft, claimed_secret.as_ref())
+			.await
 	}
 
 	/// Valida contra el origen y el nivel de confianza vigentes del cliente.
@@ -135,16 +136,16 @@ impl UpdateClientConfiguration {
 		ClientMetadata::validate(draft, &context)
 	}
 
-	fn apply(
+	async fn apply(
 		&self,
 		raw_client_id: &str,
 		token: &crate::client_registry::domain::TokenHash,
 		draft: ClientMetadataDraft,
 		claimed_secret: Option<&ClientSecretHash>,
 	) -> Result<ClientInformation, DomainError> {
-		let mut tx = self.uow.begin()?;
+		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
-		let mut client = authorize_client(&mut *tx, raw_client_id, token)?;
+		let mut client = authorize_client(&mut *tx, raw_client_id, token).await?;
 		// El cliente pudo cambiar desde la pre-comprobación (otro nivel de
 		// confianza, otro secreto): se vuelve a comprobar y a validar.
 		ensure_secret_claim(&client, claimed_secret)?;
@@ -171,9 +172,9 @@ impl UpdateClientConfiguration {
 			.into_iter()
 			.map(DomainEvent::from)
 			.collect();
-		tx.clients().save(&client)?;
-		record_audit(&mut *tx, &events)?;
-		tx.commit()?;
+		tx.clients().save(&client).await?;
+		record_audit(&mut *tx, &events).await?;
+		tx.commit().await?;
 		publish_after_commit(self.publisher.as_ref(), &events);
 		Ok(ClientInformation::new(
 			&client,

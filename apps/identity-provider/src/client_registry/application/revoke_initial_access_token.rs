@@ -57,24 +57,31 @@ impl RevokeInitialAccessToken {
 		}
 	}
 
-	pub fn handle(&self, command: RevokeInitialAccessTokenCommand<'_>) -> Result<(), DomainError> {
+	pub async fn handle(
+		&self,
+		command: RevokeInitialAccessTokenCommand<'_>,
+	) -> Result<(), DomainError> {
 		self.authenticator
 			.authenticate(command.authorization_header)?;
 		let not_found = || DomainError::not_found("el initial access token no existe");
 		let id = InitialAccessTokenId::parse(command.token_id).map_err(|_| not_found())?;
 
-		let mut tx = self.uow.begin()?;
+		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
-		let mut token = tx.initial_access_tokens().get(&id)?.ok_or_else(not_found)?;
+		let mut token = tx
+			.initial_access_tokens()
+			.get(&id)
+			.await?
+			.ok_or_else(not_found)?;
 		token.revoke(now, Actor::Administrator)?;
 		let events: Vec<DomainEvent> = token
 			.pull_events()
 			.into_iter()
 			.map(DomainEvent::from)
 			.collect();
-		tx.initial_access_tokens().save(&token)?;
-		record_audit(&mut *tx, &events)?;
-		tx.commit()?;
+		tx.initial_access_tokens().save(&token).await?;
+		record_audit(&mut *tx, &events).await?;
+		tx.commit().await?;
 		publish_after_commit(self.publisher.as_ref(), &events);
 		Ok(())
 	}

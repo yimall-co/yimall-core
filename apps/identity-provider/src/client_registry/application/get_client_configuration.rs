@@ -54,14 +54,14 @@ impl GetClientConfiguration {
 		}
 	}
 
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		query: GetClientConfigurationQuery<'_>,
 	) -> Result<ClientInformation, DomainError> {
 		let token = bearer_hash(self.hasher.as_ref(), query.bearer_token)?;
 		// Transacción de solo lectura: se suelta sin confirmar.
-		let mut tx = self.uow.begin()?;
-		let client = authorize_client(&mut *tx, query.client_id, &token)?;
+		let mut tx = self.uow.begin().await?;
+		let client = authorize_client(&mut *tx, query.client_id, &token).await?;
 		Ok(ClientInformation::new(
 			&client,
 			self.config.registration_client_uri(client.id()),

@@ -149,31 +149,34 @@ fn d20_address_classification_table() {
 // ---- Contra un servidor local ---------------------------------------------------
 
 // FR-092: un JWK Set válido se descarga y se interpreta
-#[test]
-fn fr092_a_valid_jwks_is_fetched() {
+#[tokio::test]
+async fn fr092_a_valid_jwks_is_fetched() {
 	let (port, server) = serve(Duration::from_secs(3), |stream| {
 		respond(stream, "200 OK", "Content-Type: application/json\r\n", JWKS);
 	});
-	let jwks = HttpJwksFetcher::new(relaxed()).fetch(&url(port)).unwrap();
+	let jwks = HttpJwksFetcher::new(relaxed())
+		.fetch(&url(port))
+		.await
+		.unwrap();
 	assert_eq!(jwks.key_count(), 1);
 	assert!(server.join().unwrap());
 }
 
 // FR-092: JSON inválido o sin claves válidas → invalid_client_metadata
-#[test]
-fn fr092_an_invalid_document_is_invalid_client_metadata() {
+#[tokio::test]
+async fn fr092_an_invalid_document_is_invalid_client_metadata() {
 	for body in ["esto no es json", r#"{"keys":[]}"#, r#"{"nada":1}"#] {
 		let (port, server) = serve(Duration::from_secs(3), move |stream| {
 			respond(stream, "200 OK", "", body);
 		});
-		assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)));
+		assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)).await);
 		server.join().unwrap();
 	}
 }
 
 // FR-092: una respuesta que no es 200 es un fallo de acceso
-#[test]
-fn fr092_a_non_success_status_is_invalid_client_metadata() {
+#[tokio::test]
+async fn fr092_a_non_success_status_is_invalid_client_metadata() {
 	for status in [
 		"404 Not Found",
 		"500 Internal Server Error",
@@ -182,20 +185,20 @@ fn fr092_a_non_success_status_is_invalid_client_metadata() {
 		let (port, server) = serve(Duration::from_secs(3), move |stream| {
 			respond(stream, status, "", JWKS);
 		});
-		assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)));
+		assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)).await);
 		server.join().unwrap();
 	}
 }
 
 // D-20: una respuesta mayor que el límite se rechaza
-#[test]
-fn d20_a_response_over_the_size_limit_is_rejected() {
+#[tokio::test]
+async fn d20_a_response_over_the_size_limit_is_rejected() {
 	let padding = " ".repeat(5000);
 	let body = format!(r#"{{"keys":[{{"kty":"RSA","n":"sXchDaQe","e":"AQAB"}}]{padding}}}"#);
 	let (port, server) = serve(Duration::from_secs(3), move |stream| {
 		respond(stream, "200 OK", "", &body);
 	});
-	assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)));
+	assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)).await);
 	server.join().unwrap();
 
 	// El mismo documento cabe si el límite es mayor.
@@ -208,13 +211,13 @@ fn d20_a_response_over_the_size_limit_is_rejected() {
 		max_bytes: 16 * 1024,
 		..relaxed()
 	};
-	assert!(HttpJwksFetcher::new(config).fetch(&url(port)).is_ok());
+	assert!(HttpJwksFetcher::new(config).fetch(&url(port)).await.is_ok());
 	server.join().unwrap();
 }
 
 // D-20: un servidor que no responde a tiempo falla por el timeout
-#[test]
-fn d20_a_slow_server_times_out() {
+#[tokio::test]
+async fn d20_a_slow_server_times_out() {
 	let (port, server) = serve(Duration::from_secs(3), |_| {
 		thread::sleep(Duration::from_secs(3));
 	});
@@ -223,7 +226,7 @@ fn d20_a_slow_server_times_out() {
 		..relaxed()
 	};
 	let started = Instant::now();
-	assert_invalid_client_metadata(HttpJwksFetcher::new(config).fetch(&url(port)));
+	assert_invalid_client_metadata(HttpJwksFetcher::new(config).fetch(&url(port)).await);
 	assert!(
 		started.elapsed() < Duration::from_millis(2500),
 		"{:?}",
@@ -233,8 +236,8 @@ fn d20_a_slow_server_times_out() {
 }
 
 // D-20: no se siguen redirecciones
-#[test]
-fn d20_redirects_are_not_followed() {
+#[tokio::test]
+async fn d20_redirects_are_not_followed() {
 	let (target_port, target) = serve(Duration::from_millis(800), |stream| {
 		respond(stream, "200 OK", "", JWKS);
 	});
@@ -242,7 +245,7 @@ fn d20_redirects_are_not_followed() {
 		let location = format!("Location: http://127.0.0.1:{target_port}/jwks.json\r\n");
 		respond(stream, "302 Found", &location, "");
 	});
-	assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)));
+	assert_invalid_client_metadata(HttpJwksFetcher::new(relaxed()).fetch(&url(port)).await);
 	server.join().unwrap();
 	assert!(
 		!target.join().unwrap(),
@@ -251,20 +254,22 @@ fn d20_redirects_are_not_followed() {
 }
 
 // D-20: con las opciones estrictas (por defecto) `http` se rechaza sin conectar
-#[test]
-fn d20_the_strict_default_rejects_plain_http_without_connecting() {
+#[tokio::test]
+async fn d20_the_strict_default_rejects_plain_http_without_connecting() {
 	let (port, server) = serve(Duration::from_millis(600), |stream| {
 		respond(stream, "200 OK", "", JWKS);
 	});
 	assert_invalid_client_metadata(
-		HttpJwksFetcher::new(JwksHttpConfig::default()).fetch(&url(port)),
+		HttpJwksFetcher::new(JwksHttpConfig::default())
+			.fetch(&url(port))
+			.await,
 	);
 	assert!(!server.join().unwrap(), "no debía conectar");
 }
 
 // D-20: con https exigido relajado pero sin direcciones privadas, loopback se rechaza sin conectar
-#[test]
-fn d20_loopback_is_rejected_without_connecting_when_private_addresses_are_not_allowed() {
+#[tokio::test]
+async fn d20_loopback_is_rejected_without_connecting_when_private_addresses_are_not_allowed() {
 	let (port, server) = serve(Duration::from_millis(600), |stream| {
 		respond(stream, "200 OK", "", JWKS);
 	});
@@ -272,7 +277,7 @@ fn d20_loopback_is_rejected_without_connecting_when_private_addresses_are_not_al
 		require_https: false,
 		..JwksHttpConfig::default()
 	};
-	assert_invalid_client_metadata(HttpJwksFetcher::new(config.clone()).fetch(&url(port)));
+	assert_invalid_client_metadata(HttpJwksFetcher::new(config.clone()).fetch(&url(port)).await);
 	assert!(!server.join().unwrap(), "no debía conectar");
 
 	// También por nombre: `localhost` resuelve a loopback.
@@ -280,7 +285,7 @@ fn d20_loopback_is_rejected_without_connecting_when_private_addresses_are_not_al
 		respond(stream, "200 OK", "", JWKS);
 	});
 	let by_name = AbsoluteUrl::parse(&format!("http://localhost:{port}/jwks.json")).unwrap();
-	assert_invalid_client_metadata(HttpJwksFetcher::new(config).fetch(&by_name));
+	assert_invalid_client_metadata(HttpJwksFetcher::new(config).fetch(&by_name).await);
 	assert!(!server.join().unwrap(), "no debía conectar");
 }
 

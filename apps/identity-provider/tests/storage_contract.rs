@@ -31,10 +31,10 @@ macro_rules! contract_tests {
 		mod memory {
 			use super::*;
 			$(
-				#[test]
-				fn $name() {
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
 					let backend = MemoryBackend::new();
-					contract::$name(backend.uow(), backend.queries());
+					contract::$name(backend.uow(), backend.queries()).await;
 				}
 			)+
 		}
@@ -42,12 +42,12 @@ macro_rules! contract_tests {
 		mod postgres {
 			use super::*;
 			$(
-				#[test]
-				fn $name() {
-					let Some(backend) = PgBackend::connect_or_skip(stringify!($name)) else {
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let Some(backend) = PgBackend::connect_or_skip(stringify!($name)).await else {
 						return;
 					};
-					contract::$name(backend.uow(), backend.queries());
+					contract::$name(backend.uow(), backend.queries()).await;
 				}
 			)+
 		}

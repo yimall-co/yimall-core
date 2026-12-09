@@ -3,6 +3,7 @@
 use super::RegistrationAttemptLog;
 use crate::client_registry::domain::{AuditLog, ClientRepository, InitialAccessTokenRepository};
 use crate::shared_kernel::DomainError;
+use async_trait::async_trait;
 
 /// Abre transacciones. Es `Send + Sync` para compartirse entre los hilos del
 /// servidor.
@@ -13,15 +14,17 @@ use crate::shared_kernel::DomainError;
 /// transacción cubre ambos agregados, la auditoría y el registro de
 /// intentos; cada agregado sigue protegiendo sus propias invariantes. Es una
 /// excepción documentada a "un agregado por transacción".
+#[async_trait]
 pub trait UnitOfWork: Send + Sync {
 	/// Abre una transacción. Las transacciones se serializan: mientras una
 	/// está abierta, `begin` espera a que se confirme o se suelte.
-	fn begin(&self) -> Result<Box<dyn Transaction + '_>, DomainError>;
+	async fn begin(&self) -> Result<Box<dyn Transaction + '_>, DomainError>;
 }
 
 /// Una transacción abierta. Soltarla sin llamar a `commit` descarta todo lo
 /// escrito (*rollback*).
-pub trait Transaction {
+#[async_trait]
+pub trait Transaction: Send {
 	fn clients(&mut self) -> &mut dyn ClientRepository;
 	fn initial_access_tokens(&mut self) -> &mut dyn InitialAccessTokenRepository;
 	fn audit(&mut self) -> &mut dyn AuditLog;
@@ -29,7 +32,7 @@ pub trait Transaction {
 
 	/// Confirma todo lo escrito de forma atómica. Si falla (p. ej.
 	/// `DomainError::Unavailable`), no se guarda nada (SPEC, sección 13).
-	fn commit(self: Box<Self>) -> Result<(), DomainError>;
+	async fn commit(self: Box<Self>) -> Result<(), DomainError>;
 }
 
 #[cfg(test)]

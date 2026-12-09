@@ -190,7 +190,7 @@ async fn a_storage_failure_is_503_without_internal_details() {
 		assert!(!text.contains(internal), "{internal} en {text}");
 	}
 	response.assert_not_cacheable();
-	assert_eq!(fx.store_client_count(), 0);
+	assert_eq!(fx.store_client_count().await, 0);
 }
 
 // NFR-003: los mensajes de error no reflejan secretos ni tokens

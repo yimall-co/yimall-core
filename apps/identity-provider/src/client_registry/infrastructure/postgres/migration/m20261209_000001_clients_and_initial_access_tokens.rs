@@ -1,9 +1,39 @@
--- Clientes registrados y initial access tokens (SPEC, sección 12).
---
--- Los secretos nunca se guardan en claro (NFR-002, NFR-009): del
--- `client_secret`, del registration access token y del initial access token
--- solo existe su hash (columnas `*_hash`).
+//! Clientes registrados y initial access tokens (SPEC, sección 12).
+//!
+//! Los secretos nunca se guardan en claro (NFR-002, NFR-009): del
+//! `client_secret`, del registration access token y del initial access token
+//! solo existe su hash (columnas `*_hash`).
 
+use sea_orm_migration::prelude::*;
+
+use super::run_sql;
+
+#[derive(DeriveMigrationName)]
+pub struct Migration;
+
+/// Crea el esquema del `search_path` si no existe (idempotente) y se niega a
+/// continuar si las tablas fueran a caer en `public` (ADR-002). El rol SQL y
+/// sus privilegios **no** se crean aquí: son de operación.
+const ENSURE_SCHEMA: &str = r#"
+DO $$
+DECLARE
+	target text := btrim(split_part(current_setting('search_path'), ',', 1), '" ');
+BEGIN
+	IF target = '' OR target = 'public' OR target LIKE '$%' THEN
+		RAISE EXCEPTION 'el search_path debe apuntar al esquema del contexto, no a public'
+			USING ERRCODE = 'invalid_schema_name';
+	END IF;
+	-- `CREATE SCHEMA` exige CREATE sobre la base incluso con IF NOT EXISTS y el
+	-- esquema ya presente: solo se intenta si falta (un rol sin ese privilegio
+	-- funciona cuando operación creó el esquema).
+	IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = target) THEN
+		EXECUTE format('CREATE SCHEMA IF NOT EXISTS %I', target);
+	END IF;
+END;
+$$;
+"#;
+
+const UP: &str = r#"
 CREATE TABLE clients (
 	client_id text PRIMARY KEY,
 	status text NOT NULL,
@@ -57,3 +87,18 @@ CREATE TABLE initial_access_tokens (
 	CONSTRAINT initial_access_tokens_not_used_and_revoked
 		CHECK (used_at IS NULL OR revoked_at IS NULL)
 );
+"#;
+
+const DOWN: &str = "DROP TABLE initial_access_tokens; DROP TABLE clients;";
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+	async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+		run_sql(manager, ENSURE_SCHEMA).await?;
+		run_sql(manager, UP).await
+	}
+
+	async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+		run_sql(manager, DOWN).await
+	}
+}

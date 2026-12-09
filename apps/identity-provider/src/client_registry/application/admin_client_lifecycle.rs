@@ -51,23 +51,23 @@ impl AdminClientMutation {
 	/// Carga el cliente, aplica `mutate` (que llama al método del agregado),
 	/// lo guarda y audita en la misma transacción, la confirma y publica los
 	/// eventos. Devuelve el cliente ya confirmado.
-	fn apply(
+	async fn apply(
 		&self,
 		raw_client_id: &str,
 		mutate: impl FnOnce(&mut Client, Timestamp) -> Result<(), DomainError>,
 	) -> Result<Client, DomainError> {
-		let mut tx = self.uow.begin()?;
+		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
-		let mut client = load_client(&mut *tx, raw_client_id)?;
+		let mut client = load_client(&mut *tx, raw_client_id).await?;
 		mutate(&mut client, now)?;
 		let events: Vec<DomainEvent> = client
 			.pull_events()
 			.into_iter()
 			.map(DomainEvent::from)
 			.collect();
-		tx.clients().save(&client)?;
-		record_audit(&mut *tx, &events)?;
-		tx.commit()?;
+		tx.clients().save(&client).await?;
+		record_audit(&mut *tx, &events).await?;
+		tx.commit().await?;
 		publish_after_commit(self.publisher.as_ref(), &events);
 		Ok(client)
 	}
@@ -93,11 +93,17 @@ impl SuspendClient {
 		}
 	}
 
-	pub fn handle(&self, command: AdminClientCommand<'_>) -> Result<ClientSummary, DomainError> {
+	pub async fn handle(
+		&self,
+		command: AdminClientCommand<'_>,
+	) -> Result<ClientSummary, DomainError> {
 		self.mutation.authenticate(command.authorization_header)?;
-		let client = self.mutation.apply(command.client_id, |client, now| {
-			client.suspend(now, Actor::Administrator)
-		})?;
+		let client = self
+			.mutation
+			.apply(command.client_id, |client, now| {
+				client.suspend(now, Actor::Administrator)
+			})
+			.await?;
 		Ok(ClientSummary::from_client(&client))
 	}
 }
@@ -119,11 +125,17 @@ impl ReactivateClient {
 		}
 	}
 
-	pub fn handle(&self, command: AdminClientCommand<'_>) -> Result<ClientSummary, DomainError> {
+	pub async fn handle(
+		&self,
+		command: AdminClientCommand<'_>,
+	) -> Result<ClientSummary, DomainError> {
 		self.mutation.authenticate(command.authorization_header)?;
-		let client = self.mutation.apply(command.client_id, |client, now| {
-			client.reactivate(now, Actor::Administrator)
-		})?;
+		let client = self
+			.mutation
+			.apply(command.client_id, |client, now| {
+				client.reactivate(now, Actor::Administrator)
+			})
+			.await?;
 		Ok(ClientSummary::from_client(&client))
 	}
 }
@@ -146,11 +158,17 @@ impl RevokeClient {
 		}
 	}
 
-	pub fn handle(&self, command: AdminClientCommand<'_>) -> Result<ClientSummary, DomainError> {
+	pub async fn handle(
+		&self,
+		command: AdminClientCommand<'_>,
+	) -> Result<ClientSummary, DomainError> {
 		self.mutation.authenticate(command.authorization_header)?;
-		let client = self.mutation.apply(command.client_id, |client, now| {
-			client.revoke(now, Actor::Administrator)
-		})?;
+		let client = self
+			.mutation
+			.apply(command.client_id, |client, now| {
+				client.revoke(now, Actor::Administrator)
+			})
+			.await?;
 		Ok(ClientSummary::from_client(&client))
 	}
 }
@@ -179,12 +197,18 @@ impl PromoteClient {
 		}
 	}
 
-	pub fn handle(&self, command: AdminClientCommand<'_>) -> Result<ClientSummary, DomainError> {
+	pub async fn handle(
+		&self,
+		command: AdminClientCommand<'_>,
+	) -> Result<ClientSummary, DomainError> {
 		self.mutation.authenticate(command.authorization_header)?;
 		let catalog = &self.config.scope_catalog;
-		let client = self.mutation.apply(command.client_id, |client, now| {
-			client.promote(catalog, now, Actor::Administrator)
-		})?;
+		let client = self
+			.mutation
+			.apply(command.client_id, |client, now| {
+				client.promote(catalog, now, Actor::Administrator)
+			})
+			.await?;
 		Ok(ClientSummary::from_client(&client))
 	}
 }
@@ -211,12 +235,18 @@ impl DemoteClient {
 		}
 	}
 
-	pub fn handle(&self, command: AdminClientCommand<'_>) -> Result<ClientSummary, DomainError> {
+	pub async fn handle(
+		&self,
+		command: AdminClientCommand<'_>,
+	) -> Result<ClientSummary, DomainError> {
 		self.mutation.authenticate(command.authorization_header)?;
 		let catalog = &self.config.scope_catalog;
-		let client = self.mutation.apply(command.client_id, |client, now| {
-			client.demote(catalog, now, Actor::Administrator)
-		})?;
+		let client = self
+			.mutation
+			.apply(command.client_id, |client, now| {
+				client.demote(catalog, now, Actor::Administrator)
+			})
+			.await?;
 		Ok(ClientSummary::from_client(&client))
 	}
 }
@@ -268,16 +298,19 @@ impl RotateClientSecretByAdmin {
 		}
 	}
 
-	pub fn handle(
+	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
 	) -> Result<RotatedClientSecret, DomainError> {
 		self.mutation.authenticate(command.authorization_header)?;
 		let client_secret = self.generator.client_secret()?;
 		let new_hash = self.hasher.hash_client_secret(client_secret.expose())?;
-		let client = self.mutation.apply(command.client_id, |client, now| {
-			client.rotate_secret(new_hash, now, Actor::Administrator)
-		})?;
+		let client = self
+			.mutation
+			.apply(command.client_id, |client, now| {
+				client.rotate_secret(new_hash, now, Actor::Administrator)
+			})
+			.await?;
 		Ok(RotatedClientSecret {
 			client_id: client.id().clone(),
 			client_secret,

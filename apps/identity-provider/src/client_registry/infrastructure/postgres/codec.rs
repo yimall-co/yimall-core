@@ -1,14 +1,16 @@
-//! Conversión entre el dominio y las filas SQL.
+//! Conversión entre el dominio y las entidades SeaORM.
 //!
-//! El esquema de persistencia vive solo aquí y en `migrations/` (la
-//! infraestructura): el dominio entrega y recibe primitivas
-//! (`ClientMetadataPrimitives`, `ClientSnapshot`, `InitialAccessTokenSnapshot`).
-//! Los instantes se guardan como `timestamptz` y se leen como segundos
-//! desde la época; nunca se interpolan valores en el SQL.
+//! El esquema de persistencia vive solo aquí, en `entity/` y en
+//! `migration/` (la infraestructura): el dominio entrega y recibe
+//! primitivas (`ClientMetadataPrimitives`, `ClientSnapshot`,
+//! `InitialAccessTokenSnapshot`). Los instantes se guardan como
+//! `timestamptz` y se leen como segundos desde la época.
 
-use postgres::Row;
+use sea_orm::ActiveValue::Set;
+use sea_orm::prelude::DateTimeUtc;
 use serde_json::{Map, Value, json};
 
+use super::entity::{client, initial_access_token};
 use super::error::corrupt_data;
 use crate::client_registry::domain::{
 	Client, ClientId, ClientMetadata, ClientMetadataPrimitives, ClientSecretHash, ClientSnapshot,
@@ -21,18 +23,16 @@ use crate::shared_kernel::{DomainError, Timestamp};
 /// no rehidratar todo el agregado.
 pub(super) const CLIENT_NAME_KEY: &str = "client_name";
 
-/// Columnas de `clients` en el orden que espera [`client_from_row`].
-pub(super) const CLIENT_COLUMNS: &str = "client_id, status, trust_level, registration_origin, \
-	EXTRACT(EPOCH FROM issued_at)::bigint AS issued_at, secret_hash, registration_token_hash, \
-	metadata";
+/// Segundos desde la época -> instante de la columna `timestamptz`.
+pub(super) fn to_datetime(at: Timestamp) -> Result<DateTimeUtc, DomainError> {
+	DateTimeUtc::from_timestamp(at.epoch_secs(), 0)
+		.ok_or_else(|| DomainError::unavailable("instante fuera del rango del almacenamiento"))
+}
 
-/// Columnas de `initial_access_tokens` en el orden que espera
-/// [`token_from_row`].
-pub(super) const TOKEN_COLUMNS: &str = "id, token_hash, \
-	EXTRACT(EPOCH FROM issued_at)::bigint AS issued_at, \
-	EXTRACT(EPOCH FROM expires_at)::bigint AS expires_at, \
-	EXTRACT(EPOCH FROM used_at)::bigint AS used_at, \
-	EXTRACT(EPOCH FROM revoked_at)::bigint AS revoked_at";
+/// Instante de la columna `timestamptz` -> [`Timestamp`].
+pub(super) fn to_timestamp(at: DateTimeUtc) -> Timestamp {
+	Timestamp::from_epoch_secs(at.timestamp())
+}
 
 // ---- Metadatos <-> JSON ---------------------------------------------------
 
@@ -164,62 +164,45 @@ pub(super) fn metadata_from_json(value: &Value) -> Result<ClientMetadataPrimitiv
 
 // ---- Cliente --------------------------------------------------------------
 
-/// Valores de una fila de `clients`, listos para enlazar como parámetros.
-pub(super) struct ClientRow {
-	pub(super) client_id: String,
-	pub(super) status: &'static str,
-	pub(super) trust_level: &'static str,
-	pub(super) origin: &'static str,
-	pub(super) issued_at: i64,
-	pub(super) secret_hash: Option<Vec<u8>>,
-	pub(super) registration_token_hash: Option<Vec<u8>>,
-	pub(super) metadata: Value,
+/// Agregado -> entidad lista para insertar (todos los campos definidos).
+pub(super) fn client_to_active(client: &Client) -> Result<client::ActiveModel, DomainError> {
+	let snapshot = client.snapshot();
+	Ok(client::ActiveModel {
+		client_id: Set(snapshot.id.as_str().to_owned()),
+		status: Set(snapshot.status.as_str().to_owned()),
+		trust_level: Set(snapshot.trust_level.as_str().to_owned()),
+		registration_origin: Set(snapshot.origin.as_str().to_owned()),
+		issued_at: Set(to_datetime(snapshot.issued_at)?),
+		secret_hash: Set(snapshot
+			.secret_hash
+			.as_ref()
+			.map(|hash| hash.as_bytes().to_vec())),
+		registration_token_hash: Set(snapshot
+			.registration_token_hash
+			.as_ref()
+			.map(|hash| hash.as_bytes().to_vec())),
+		metadata: Set(metadata_to_json(&snapshot.metadata.to_primitives())),
+	})
 }
 
-impl ClientRow {
-	pub(super) fn from_client(client: &Client) -> Self {
-		let snapshot = client.snapshot();
-		Self {
-			client_id: snapshot.id.as_str().to_owned(),
-			status: snapshot.status.as_str(),
-			trust_level: snapshot.trust_level.as_str(),
-			origin: snapshot.origin.as_str(),
-			issued_at: snapshot.issued_at.epoch_secs(),
-			secret_hash: snapshot
-				.secret_hash
-				.as_ref()
-				.map(|hash| hash.as_bytes().to_vec()),
-			registration_token_hash: snapshot
-				.registration_token_hash
-				.as_ref()
-				.map(|hash| hash.as_bytes().to_vec()),
-			metadata: metadata_to_json(&snapshot.metadata.to_primitives()),
-		}
-	}
-}
-
-/// Fila de `clients` (con [`CLIENT_COLUMNS`]) -> agregado rehidratado.
-pub(super) fn client_from_row(row: &Row) -> Result<Client, DomainError> {
-	let read = |_| corrupt_data();
-	let metadata_json: Value = row.try_get("metadata").map_err(read)?;
-	let secret_hash: Option<Vec<u8>> = row.try_get("secret_hash").map_err(read)?;
-	let registration_token_hash: Option<Vec<u8>> =
-		row.try_get("registration_token_hash").map_err(read)?;
-	let status: String = row.try_get("status").map_err(read)?;
-	let trust_level: String = row.try_get("trust_level").map_err(read)?;
-	let origin: String = row.try_get("registration_origin").map_err(read)?;
-	let client_id: String = row.try_get("client_id").map_err(read)?;
-	let issued_at: i64 = row.try_get("issued_at").map_err(read)?;
+/// Entidad `clients` -> agregado rehidratado.
+pub(super) fn client_from_model(model: client::Model) -> Result<Client, DomainError> {
 	let rehydrate = || -> Result<Client, DomainError> {
 		Client::restore(ClientSnapshot {
-			id: ClientId::parse(&client_id)?,
-			metadata: ClientMetadata::from_primitives(metadata_from_json(&metadata_json)?)?,
-			status: ClientStatus::parse(&status)?,
-			trust_level: TrustLevel::parse(&trust_level)?,
-			origin: RegistrationOrigin::parse(&origin)?,
-			issued_at: Timestamp::from_epoch_secs(issued_at),
-			secret_hash: secret_hash.map(ClientSecretHash::from_bytes).transpose()?,
-			registration_token_hash: registration_token_hash
+			id: ClientId::parse(&model.client_id)?,
+			metadata: ClientMetadata::from_primitives(metadata_from_json(&model.metadata)?)?,
+			status: ClientStatus::parse(&model.status)?,
+			trust_level: TrustLevel::parse(&model.trust_level)?,
+			origin: RegistrationOrigin::parse(&model.registration_origin)?,
+			issued_at: to_timestamp(model.issued_at),
+			secret_hash: model
+				.secret_hash
+				.clone()
+				.map(ClientSecretHash::from_bytes)
+				.transpose()?,
+			registration_token_hash: model
+				.registration_token_hash
+				.clone()
 				.map(TokenHash::from_bytes)
 				.transpose()?,
 		})
@@ -229,47 +212,32 @@ pub(super) fn client_from_row(row: &Row) -> Result<Client, DomainError> {
 
 // ---- Initial access token -------------------------------------------------
 
-/// Valores de una fila de `initial_access_tokens`.
-pub(super) struct TokenRow {
-	pub(super) id: String,
-	pub(super) token_hash: Vec<u8>,
-	pub(super) issued_at: i64,
-	pub(super) expires_at: i64,
-	pub(super) used_at: Option<i64>,
-	pub(super) revoked_at: Option<i64>,
+/// Agregado -> entidad lista para insertar (todos los campos definidos).
+pub(super) fn token_to_active(
+	token: &InitialAccessToken,
+) -> Result<initial_access_token::ActiveModel, DomainError> {
+	let snapshot = token.snapshot();
+	Ok(initial_access_token::ActiveModel {
+		id: Set(snapshot.id.as_str().to_owned()),
+		token_hash: Set(snapshot.token_hash.as_bytes().to_vec()),
+		issued_at: Set(to_datetime(snapshot.issued_at)?),
+		expires_at: Set(to_datetime(snapshot.expires_at)?),
+		used_at: Set(snapshot.used_at.map(to_datetime).transpose()?),
+		revoked_at: Set(snapshot.revoked_at.map(to_datetime).transpose()?),
+	})
 }
 
-impl TokenRow {
-	pub(super) fn from_token(token: &InitialAccessToken) -> Self {
-		let snapshot = token.snapshot();
-		Self {
-			id: snapshot.id.as_str().to_owned(),
-			token_hash: snapshot.token_hash.as_bytes().to_vec(),
-			issued_at: snapshot.issued_at.epoch_secs(),
-			expires_at: snapshot.expires_at.epoch_secs(),
-			used_at: snapshot.used_at.map(|at| at.epoch_secs()),
-			revoked_at: snapshot.revoked_at.map(|at| at.epoch_secs()),
-		}
-	}
-}
-
-/// Fila de `initial_access_tokens` (con [`TOKEN_COLUMNS`]) -> agregado.
-pub(super) fn token_from_row(row: &Row) -> Result<InitialAccessToken, DomainError> {
-	let read = |_| corrupt_data();
-	let id: String = row.try_get("id").map_err(read)?;
-	let token_hash: Vec<u8> = row.try_get("token_hash").map_err(read)?;
-	let issued_at: i64 = row.try_get("issued_at").map_err(read)?;
-	let expires_at: i64 = row.try_get("expires_at").map_err(read)?;
-	let used_at: Option<i64> = row.try_get("used_at").map_err(read)?;
-	let revoked_at: Option<i64> = row.try_get("revoked_at").map_err(read)?;
-	let at = Timestamp::from_epoch_secs;
+/// Entidad `initial_access_tokens` -> agregado.
+pub(super) fn token_from_model(
+	model: initial_access_token::Model,
+) -> Result<InitialAccessToken, DomainError> {
 	InitialAccessToken::restore(InitialAccessTokenSnapshot {
-		id: InitialAccessTokenId::parse(&id).map_err(|_| corrupt_data())?,
-		token_hash: TokenHash::from_bytes(token_hash).map_err(|_| corrupt_data())?,
-		issued_at: at(issued_at),
-		expires_at: at(expires_at),
-		used_at: used_at.map(at),
-		revoked_at: revoked_at.map(at),
+		id: InitialAccessTokenId::parse(&model.id).map_err(|_| corrupt_data())?,
+		token_hash: TokenHash::from_bytes(model.token_hash).map_err(|_| corrupt_data())?,
+		issued_at: to_timestamp(model.issued_at),
+		expires_at: to_timestamp(model.expires_at),
+		used_at: model.used_at.map(to_timestamp),
+		revoked_at: model.revoked_at.map(to_timestamp),
 	})
 	.map_err(|_| corrupt_data())
 }

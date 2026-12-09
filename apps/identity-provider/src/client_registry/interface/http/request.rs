@@ -1,5 +1,5 @@
 //! Lectura de la solicitud: cabecera `Authorization`, IP del socket y
-//! ejecución de los casos de uso síncronos fuera del hilo asíncrono.
+//! traducción de los errores del dominio.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -39,20 +39,7 @@ pub(super) fn client_ip(addr: SocketAddr) -> IpAddr {
 	addr.ip().to_canonical()
 }
 
-/// Ejecuta un caso de uso síncrono en el pool bloqueante de tokio. Si la
-/// tarea muere, es un fallo del servicio (503).
-pub(super) async fn blocking<T>(
-	surface: Surface,
-	work: impl FnOnce() -> Result<T, DomainError> + Send + 'static,
-) -> Result<T, ApiError>
-where
-	T: Send + 'static,
-{
-	match tokio::task::spawn_blocking(work).await {
-		Ok(result) => result.map_err(|error| ApiError::domain(error, surface)),
-		Err(_) => Err(ApiError::domain(
-			DomainError::unavailable("la tarea de la operación terminó de forma anormal"),
-			surface,
-		)),
-	}
+/// Traduce un error del dominio a la respuesta de la superficie dada.
+pub(super) fn api_error(surface: Surface) -> impl FnOnce(DomainError) -> ApiError {
+	move |error| ApiError::domain(error, surface)
 }

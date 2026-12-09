@@ -292,15 +292,19 @@ impl std::fmt::Debug for Response {
 
 impl HttpFixture {
 	/// Clientes guardados (consulta directa al almacén).
-	pub fn store_client_count(&self) -> usize {
-		self.store.list_clients().expect("lista").len()
+	pub async fn store_client_count(&self) -> usize {
+		self.store.list_clients().await.expect("lista").len()
 	}
 }
 
 impl HttpFixture {
 	/// Eventos de auditoría guardados.
-	pub fn store_audit_len(&self) -> usize {
-		self.store.list_audit_events().expect("auditoría").len()
+	pub async fn store_audit_len(&self) -> usize {
+		self.store
+			.list_audit_events()
+			.await
+			.expect("auditoría")
+			.len()
 	}
 
 	/// Detalle de un cliente por la API de administración.

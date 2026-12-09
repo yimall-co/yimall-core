@@ -17,7 +17,7 @@ async fn d16_a_body_over_the_limit_is_rejected() {
 	assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
 	assert_eq!(response.json()["error"], "invalid_client_metadata");
 	response.assert_not_cacheable();
-	assert_eq!(fx.store_client_count(), 0);
+	assert_eq!(fx.store_client_count().await, 0);
 }
 
 // D-16: el límite es configurable y también aplica al PUT

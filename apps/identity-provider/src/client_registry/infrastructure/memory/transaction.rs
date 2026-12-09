@@ -1,8 +1,8 @@
 //! Transacción con *overlay* sobre el almacén en memoria.
 
+use async_trait::async_trait;
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::MutexGuard;
 use std::sync::atomic::Ordering;
 
 use super::store::{Shared, State, lock_state};
@@ -13,6 +13,7 @@ use crate::client_registry::domain::{
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 use std::sync::Mutex;
+use tokio::sync::MutexGuard;
 
 /// Copia lo que se guarda: el estado, sin eventos pendientes (D-30).
 fn stored_client(client: &Client) -> Client {
@@ -41,15 +42,16 @@ impl ClientOverlay<'_> {
 	}
 }
 
+#[async_trait]
 impl ClientRepository for ClientOverlay<'_> {
-	fn get(&self, id: &ClientId) -> Result<Option<Client>, DomainError> {
+	async fn get(&self, id: &ClientId) -> Result<Option<Client>, DomainError> {
 		if let Some(client) = self.pending.get(id.as_str()) {
 			return Ok(Some(client.clone()));
 		}
 		Ok(lock_state(self.base)?.clients.get(id.as_str()).cloned())
 	}
 
-	fn insert(&mut self, client: &Client) -> Result<(), DomainError> {
+	async fn insert(&mut self, client: &Client) -> Result<(), DomainError> {
 		if self.exists(client.id())? {
 			return Err(DomainError::conflict("el client_id ya existe (BR-010)"));
 		}
@@ -58,7 +60,7 @@ impl ClientRepository for ClientOverlay<'_> {
 		Ok(())
 	}
 
-	fn save(&mut self, client: &Client) -> Result<(), DomainError> {
+	async fn save(&mut self, client: &Client) -> Result<(), DomainError> {
 		if !self.exists(client.id())? {
 			return Err(DomainError::not_found("el cliente no existe"));
 		}
@@ -82,15 +84,22 @@ impl TokenOverlay<'_> {
 	}
 }
 
+#[async_trait]
 impl InitialAccessTokenRepository for TokenOverlay<'_> {
-	fn get(&self, id: &InitialAccessTokenId) -> Result<Option<InitialAccessToken>, DomainError> {
+	async fn get(
+		&self,
+		id: &InitialAccessTokenId,
+	) -> Result<Option<InitialAccessToken>, DomainError> {
 		if let Some(token) = self.pending.get(id.as_str()) {
 			return Ok(Some(token.clone()));
 		}
 		Ok(lock_state(self.base)?.tokens.get(id.as_str()).cloned())
 	}
 
-	fn find_by_hash(&self, hash: &TokenHash) -> Result<Option<InitialAccessToken>, DomainError> {
+	async fn find_by_hash(
+		&self,
+		hash: &TokenHash,
+	) -> Result<Option<InitialAccessToken>, DomainError> {
 		if let Some(token) = self.pending.values().find(|t| t.token_hash() == hash) {
 			return Ok(Some(token.clone()));
 		}
@@ -104,8 +113,8 @@ impl InitialAccessTokenRepository for TokenOverlay<'_> {
 			.cloned())
 	}
 
-	fn insert(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
-		if self.id_exists(token.id())? || self.find_by_hash(token.token_hash())?.is_some() {
+	async fn insert(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
+		if self.id_exists(token.id())? || self.find_by_hash(token.token_hash()).await?.is_some() {
 			return Err(DomainError::conflict(
 				"el initial access token ya existe (id o hash repetido)",
 			));
@@ -115,7 +124,7 @@ impl InitialAccessTokenRepository for TokenOverlay<'_> {
 		Ok(())
 	}
 
-	fn save(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
+	async fn save(&mut self, token: &InitialAccessToken) -> Result<(), DomainError> {
 		if !self.id_exists(token.id())? {
 			return Err(DomainError::not_found("el initial access token no existe"));
 		}
@@ -130,8 +139,9 @@ struct AuditOverlay {
 	pending: Vec<AuditEvent>,
 }
 
+#[async_trait]
 impl AuditLog for AuditOverlay {
-	fn append(&mut self, event: AuditEvent) -> Result<(), DomainError> {
+	async fn append(&mut self, event: AuditEvent) -> Result<(), DomainError> {
 		self.pending.push(event);
 		Ok(())
 	}
@@ -142,8 +152,13 @@ struct AttemptOverlay<'a> {
 	pending: Vec<(IpAddr, Timestamp)>,
 }
 
+#[async_trait]
 impl RegistrationAttemptLog for AttemptOverlay<'_> {
-	fn completed_since(&self, ip: IpAddr, since: Timestamp) -> Result<Vec<Timestamp>, DomainError> {
+	async fn completed_since(
+		&self,
+		ip: IpAddr,
+		since: Timestamp,
+	) -> Result<Vec<Timestamp>, DomainError> {
 		let mut found: Vec<Timestamp> = lock_state(self.base)?
 			.attempts
 			.get(&ip)
@@ -163,7 +178,7 @@ impl RegistrationAttemptLog for AttemptOverlay<'_> {
 		Ok(found)
 	}
 
-	fn record_completed(&mut self, ip: IpAddr, at: Timestamp) -> Result<(), DomainError> {
+	async fn record_completed(&mut self, ip: IpAddr, at: Timestamp) -> Result<(), DomainError> {
 		self.pending.push((ip, at));
 		Ok(())
 	}
@@ -203,6 +218,7 @@ impl<'a> MemoryTransaction<'a> {
 	}
 }
 
+#[async_trait]
 impl Transaction for MemoryTransaction<'_> {
 	fn clients(&mut self) -> &mut dyn ClientRepository {
 		&mut self.clients
@@ -220,7 +236,7 @@ impl Transaction for MemoryTransaction<'_> {
 		&mut self.attempts
 	}
 
-	fn commit(self: Box<Self>) -> Result<(), DomainError> {
+	async fn commit(self: Box<Self>) -> Result<(), DomainError> {
 		if self.shared.fail_next_commit.swap(false, Ordering::SeqCst) {
 			return Err(DomainError::unavailable(
 				"fallo de almacenamiento simulado: no se guardó nada",
