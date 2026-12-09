@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `draft` (era `ready`; FR-037 y BR-021 modificados el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-037, FR-038, FR-039, BR-006, BR-017, BR-021 |
 | Depende de | US-001 |
@@ -22,6 +22,8 @@ Los scopes base son `openid`, `profile`, `email` y `offline_access`, y el nivel 
 Si la solicitud no pide scopes, el registro asigna `openid`, `email` y `profile` (scopes básicos, correo y nombre público, como los IdP comunes), recortados igual que los pedidos según la lista del nivel tercero (FR-039). Como los tres son scopes base, el recorte no elimina ninguno.
 
 Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider (BR-021). Por eso el escenario que necesita uno de ellos usa el marcador `X` en lugar de un nombre real. Qué devuelve la respuesta si se recortan todos los scopes (omitir `scope` o devolverlo vacío) es la pregunta OQ-021; ningún escenario asume una de las dos opciones.
+
+**Cambio 2026-12-07:** FR-037 y BR-021 cambian con la excepción de `ssf.manage` (BR-020 de `audit-and-security`): un cliente confidencial puede registrar `ssf.manage` sea cual sea su nivel y, sin initial access token, `client_credentials` para usarlo solo con ese scope. Esa excepción se verifica en [US-025](US-025-ssf-manage-exception.md); los escenarios de esta historia siguen valiendo fuera de ella.
 
 ## Criterios de aceptación
 

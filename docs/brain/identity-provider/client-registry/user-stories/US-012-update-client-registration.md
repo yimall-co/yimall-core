@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `draft` (era `ready`; BR-002 modificada el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-040, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061, FR-062, FR-063, FR-092, BR-002, BR-008 |
 | Depende de | US-001; reutiliza las validaciones de US-002, US-003, US-004, US-005, US-006 y US-007 (FR-058) |
@@ -18,6 +18,8 @@
 La actualización de la RFC 7592 (sección 2.2) es un **reemplazo completo**: el cliente envía todos sus metadatos y los enviados sustituyen a los registrados. Se aplican las mismas validaciones del registro (FR-012 a FR-052), de modo que un cliente no puede obtener por actualización lo que el registro le negaría. En particular, un cliente de origen abierto sigue sin poder pedir `client_credentials` (BR-002), y si la actualización trae un `jwks_uri`, el registro comprueba de nuevo que es accesible y contiene un conjunto de claves JWK válido (FR-092).
 
 Cada actualización exitosa rota el registration access token (BR-008): la respuesta trae uno nuevo y el anterior deja de valer. La respuesta nunca incluye el `client_secret` vigente, salvo cuando el cambio de método obliga a generar uno nuevo (FR-062). Según el flujo de gestión por el cliente (SPEC, sección 11), una actualización exitosa responde con código 200.
+
+**Cambio 2026-12-07:** BR-002 cambia con la excepción de `ssf.manage` (BR-020 de `audit-and-security`): un cliente confidencial puede registrar `ssf.manage` sea cual sea su nivel y, sin initial access token, `client_credentials` para usarlo solo con ese scope. Esa excepción se verifica en [US-025](US-025-ssf-manage-exception.md); los escenarios de esta historia siguen valiendo fuera de ella.
 
 ## Criterios de aceptación
 

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `draft` (era `ready`; FR-021 y BR-002 modificados el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-015, FR-016, FR-017, FR-018, FR-019, FR-020, FR-021, BR-002, BR-012 |
 | Depende de | US-001; US-008 solo para el escenario del cliente máquina a máquina |
@@ -18,6 +18,8 @@
 El MVP solo admite los grant types `authorization_code`, `refresh_token` y `client_credentials`, y el response type `code` (BR-012); `implicit` y `password` se rechazan y quedan en [PROP-005](../proposals/PROP-005-implicit-and-password-grants.md). Los valores por defecto vienen de la RFC 7591 (sección 2) y la coherencia entre `grant_types` y `response_types`, de su sección 2.1 (SPEC, sección 10.2).
 
 Un registro abierto nunca puede pedir `client_credentials` (BR-002). Un caso límite importante (SPEC, sección 13): un cliente máquina a máquina que no envía `response_types` recibe `["code"]` por defecto y falla por incoherencia; debe enviar `response_types: []`.
+
+**Cambio 2026-12-07:** FR-021 y BR-002 cambian con la excepción de `ssf.manage` (BR-020 de `audit-and-security`): un cliente confidencial puede registrar `ssf.manage` sea cual sea su nivel y, sin initial access token, `client_credentials` para usarlo solo con ese scope. Esa excepción se verifica en [US-025](US-025-ssf-manage-exception.md); los escenarios de esta historia siguen valiendo fuera de ella.
 
 ## Criterios de aceptación
 

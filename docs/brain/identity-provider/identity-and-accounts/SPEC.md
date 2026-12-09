@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.8.0 |
+| Versión | 0.9.0 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-06 |
-| Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0 |
+| Última actualización | 2026-12-07 |
+| Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
 
@@ -87,7 +87,8 @@ Los otros contextos del Identity Provider ya están especificados y dependen de 
 | `authentication` (interno) | Contexto que inicia sesiones. | Verificar y guardar credenciales, y recibir avisos. |
 | `authorization` (interno) | Contexto que emite tokens. | Consultar claims y estado de la cuenta, y recibir avisos. |
 | `consent-and-grants` (interno) | Contexto que guarda las concesiones de los usuarios a los clientes. | Recibir avisos de baja (FR-049). |
-| Contextos con API de administración (internos) | `client-registry`, `key-management`, `authentication`, `authorization` y `consent-and-grants` (FR-034 de ese contexto). | Preguntar si quien llama es administrador. |
+| `audit-and-security` (interno) | Contexto que guarda la copia central de los eventos de seguridad, detecta ataques y emite señales a los clientes. | Recibir por el `EventBus` los eventos de seguridad de este contexto (FR-107). |
+| Contextos con API de administración (internos) | `client-registry`, `key-management`, `authentication`, `authorization`, `consent-and-grants` (FR-034 de ese contexto) y `audit-and-security` (FR-008 de ese contexto). | Preguntar si quien llama es administrador. |
 
 ## 7. Glosario
 
@@ -115,6 +116,8 @@ Los otros contextos del Identity Provider ya están especificados y dependen de 
 | Argon2id | Función de hash de contraseñas (RFC 9106). | — |
 | MiB | Mebibyte: 1.048.576 bytes. 2 MiB son 2.097.152 bytes. | — |
 | `sistema` | Valor de «quien actúa» en un evento de auditoría que origina un proceso programado y no una persona (FR-105). | — |
+| Transactional Outbox | Patrón en el que el servicio de cuentas guarda el evento en su propio esquema, en la misma transacción que el cambio, y lo entrega después al menos una vez ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto). | — |
+| Cabeceras de seguridad comunes | Cabeceras HTTP que toda respuesta del Identity Provider incluye (BR-010 de `audit-and-security`). | `X-Content-Type-Options: nosniff` |
 
 ## 8. Supuestos, restricciones y dependencias
 
@@ -133,6 +136,7 @@ Los otros contextos del Identity Provider ya están especificados y dependen de 
 	- `client-registry`: registro del cliente propio de las páginas de cuenta.
 	- `client-registry` y `key-management`: responder según RFC 9470 a un administrador sin `mfa` en sus API de administración (FR-090). Aplicado en `client-registry` v0.8.0 (FR-096) y `key-management` v0.7.0 (FR-039).
 	- Servidor SMTP, API de contraseñas filtradas y su lista local (OQ-002 de `authentication`).
+	- `audit-and-security` ([SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0): recibe por el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto) los eventos de seguridad de este contexto (FR-107; BR-001 de ese contexto), define las cabeceras HTTP de seguridad comunes (FR-108) y usa la comprobación de administrador con `mfa` (FR-062 y FR-095; FR-008 de ese contexto).
 
 ## 9. Visión general de la solución
 
@@ -318,6 +322,13 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | FR-081 | Si falla el envío de un correo, entonces el servicio de cuentas deberá mantener la operación sin reintentar el envío. | BR-032. | prueba |
 | FR-082 | Si la API de contraseñas filtradas no responde en 2 segundos, entonces el servicio de cuentas deberá usar la lista local. | BR-010 y BR-028 de `authentication`. | prueba |
 
+### 10.11 Integración con `audit-and-security`
+
+| ID | Requisito | Justificación | Verificación |
+| --- | --- | --- | --- |
+| FR-107 | Cuando el servicio de cuentas registre un evento de auditoría de cambio de correo, contraseña, factor, estado o rol, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. | BR-033; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); los cambios de contraseña, factor y estado (incluidas la reactivación y la cancelación del borrado) originan señales en FR-053, FR-056 y FR-081 de ese contexto; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto). | prueba |
+| FR-108 | El servicio de cuentas deberá incluir en todas sus respuestas HTTP las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-034; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -356,6 +367,8 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | BR-030 | La API de administración rechaza con el formato de la BR-019 de `authorization` y estos códigos: 400 `invalid_request`, 401 `unauthenticated` o, si un administrador se autenticó sin `mfa`, 401 `insufficient_user_authentication` (RFC 9470), 403 `forbidden`, 404 `not_found`, 409 `conflict` o `invalid_state_transition`. | FR-057, FR-063, FR-064, FR-067, FR-068, FR-090 a FR-093, FR-099, FR-102, FR-103 | Alineado con BR-019 de `authorization` y BR-022 de `client-registry` (OQ-005) |
 | BR-031 | Las consultas del administrador filtran por valor exacto y paginan de 100 en 100. La auditoría se ordena por instante descendente. | FR-069, FR-080 | Usuario, 2026-12-02 (OQ-012) |
 | BR-032 | Si falla un correo, la operación sigue sin reintento y se audita. Los códigos y los enlaces de alta se pueden reenviar. Si falla el correo del borrado, solo un administrador puede cancelarlo. | FR-073, FR-081 | Usuario, 2026-12-02 (OQ-013) |
+| BR-033 | Los eventos de auditoría de cambio de correo, contraseña, factor, estado y rol se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. La auditoría local sigue siendo la fuente de verdad. Los avisos de baja de BR-019 no cambian. | FR-107 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001 y BR-002 de `audit-and-security` |
+| BR-034 | Todas las respuestas HTTP del servicio de cuentas, incluidas las pantallas, incluyen las cabeceras de seguridad comunes de BR-010 de `audit-and-security`; una pantalla puede endurecer su `Content-Security-Policy`, nunca relajarla. | FR-108 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-010 de `audit-and-security` |
 
 ### Flujos
 
@@ -492,6 +505,7 @@ sequenceDiagram
 | Fallo externo | `authentication`, `authorization` o `consent-and-grants` no confirman un aviso | Reintento; `authorization` consulta el estado en cada emisión | FR-046, FR-050 |
 | Fallo externo | Falla el correo | La operación sigue y se audita | FR-073, FR-081 |
 | Fallo externo | No responde la API de contraseñas filtradas | Lista local | FR-082 |
+| Fallo externo | El proceso termina después de confirmar la transacción y antes de entregar el evento a `audit-and-security` | El evento queda en el outbox del esquema propio y se entrega después, al menos una vez | FR-107 |
 
 ## 14. Requisitos no funcionales
 
@@ -520,6 +534,7 @@ sequenceDiagram
 | `authentication` | Credenciales, factores, términos, avisos de baja, cierre por cambio de contraseña y paso desde y hacia el autorregistro. | FR-028, FR-036 a FR-044, FR-096, FR-049, FR-058 a FR-061, FR-083, FR-084, FR-088, FR-089, FR-100 |
 | `authorization` | Claims, estado, avisos de baja y flujo de las páginas de cuenta. | FR-020, FR-045 a FR-050 |
 | `consent-and-grants` | Avisos de baja. | FR-049, FR-050; [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, FR-038 y FR-039 |
+| `audit-and-security` | Eventos de seguridad por el `EventBus` con Transactional Outbox y cabeceras de seguridad comunes. | FR-107, FR-108; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto); BR-001 y FR-030 a FR-035 de [audit-and-security](../audit-and-security/SPEC.md) |
 | Comprobación de administrador | Para todas las API de administración. | FR-062, FR-095 |
 | API de administración de cuentas | Operaciones de las secciones 10.7, 10.9 y 10.10. | Rutas por definir en el diseño |
 | Servidor SMTP | Códigos, enlaces y avisos. | Configuración del despliegue |
@@ -533,6 +548,7 @@ sequenceDiagram
 
 - **Migración:** no hay datos previos; es un contexto nuevo.
 - **Despliegue:** requiere los cambios de la sección 8 en `authentication` y `authorization`, registrar el cliente propio, definir el primer administrador, configurar la primera versión de los términos y de la política de datos y sus URL (sección 8), y configurar SMTP y la clave de cifrado de los secretos TOTP.
+- **Dependencia de arquitectura:** FR-107 depende de [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto).
 - **Reversión:** las cuentas se conservan. Los borrados ya ejecutados no se pueden deshacer. Perder la clave de cifrado inutiliza los factores TOTP.
 
 ## 17. Preguntas abiertas
@@ -668,6 +684,8 @@ sequenceDiagram
 | FR-104 | [US-018](user-stories/US-018-administrator-role-management.md) | cubierto |
 | FR-105 | [US-022](user-stories/US-022-audit-trail-and-admin-query.md) | cubierto |
 | FR-106 | [US-001](user-stories/US-001-self-registration.md) | cubierto |
+| FR-107 | [US-025](user-stories/US-025-audit-and-security-integration.md) | cubierto |
+| FR-108 | [US-025](user-stories/US-025-audit-and-security-integration.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-self-registration.md), [US-015](user-stories/US-015-admin-creation-and-invitation.md) | cubierto |
 | BR-002 | [US-004](user-stories/US-004-profile-and-password-validation.md), [US-006](user-stories/US-006-view-and-edit-profile.md), [US-007](user-stories/US-007-change-email.md), [US-015](user-stories/US-015-admin-creation-and-invitation.md), [US-020](user-stories/US-020-admin-edit-account-and-factors.md) | cubierto |
 | BR-003 | [US-001](user-stories/US-001-self-registration.md), [US-002](user-stories/US-002-email-verification.md), [US-011](user-stories/US-011-password-verification-for-authentication.md), [US-015](user-stories/US-015-admin-creation-and-invitation.md) | cubierto |
@@ -700,6 +718,8 @@ sequenceDiagram
 | BR-030 | [US-015](user-stories/US-015-admin-creation-and-invitation.md), [US-017](user-stories/US-017-administrator-check.md), [US-018](user-stories/US-018-administrator-role-management.md), [US-019](user-stories/US-019-admin-account-queries.md), [US-020](user-stories/US-020-admin-edit-account-and-factors.md), [US-021](user-stories/US-021-admin-account-lifecycle.md) | cubierto |
 | BR-031 | [US-019](user-stories/US-019-admin-account-queries.md), [US-022](user-stories/US-022-audit-trail-and-admin-query.md) | cubierto |
 | BR-032 | [US-023](user-stories/US-023-email-delivery-failures.md) | cubierto |
+| BR-033 | [US-025](user-stories/US-025-audit-and-security-integration.md) | cubierto |
+| BR-034 | [US-025](user-stories/US-025-audit-and-security-integration.md) | cubierto |
 | NFR-001 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
 | NFR-002 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
 | NFR-003 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
@@ -742,3 +762,4 @@ sequenceDiagram
 | 0.7.0 | 2026-12-06 | Revisión interactiva de las historias (Usuario, 2026-12-06). Añadidos FR-100 (enlace «ya tengo cuenta / iniciar sesión»), FR-101 (correo nuevo ocupado al confirmar el código), FR-102 (el administrador solo edita, cambia el correo o quita factores en cuentas activas o desactivadas), FR-103 (rol `admin` solo a cuentas activas), FR-104 (el rol se conserva en cuentas desactivadas o en borrado) y FR-105 (eventos de auditoría sin persona: `sistema` o el contexto, sin IP ni navegador). Modificados FR-009 y FR-011 (solo se reemplaza la pendiente creada por autorregistro), FR-017 y FR-018 (2 MiB = 2.097.152 bytes), FR-034 (lista de lo que se elimina y lo que se conserva), FR-053 (alias y teléfono opcionales al completar el alta), FR-061 (referencia a la BR-031 de `authentication`), FR-074, FR-079 y FR-094 (la cuenta pendiente borrada pasa a `borrada`, conserva su `sub` y no se avisa), y BR-005, BR-010, BR-012, BR-014, BR-015, BR-022 a BR-025, BR-027 y BR-030. Añadidos el dato «origen del alta», los términos MiB y `sistema`, la restricción de los términos como configuración del despliegue y casos límite. Las 24 historias aprobadas (pasan a `ready`) Añadido FR-106 (enlace «ya tengo cuenta» sin solicitud pendiente lleva a «Mi cuenta»; Usuario, 2026-12-06). | Usuario y Claude |
 | 0.8.0 | 2026-12-06 | Cambio exigido por el SPEC de `consent-and-grants` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)): modificados FR-049 y BR-019 para avisar las bajas también a `consent-and-grants` (FR-038 y FR-039 de ese contexto); los reintentos de FR-050 también le aplican. Actualizados actores, dependencias, casos límite e interfaces. US-014 actualizada y pendiente de re-aprobación | Usuario y Claude |
 | 0.8.0 | 2026-12-06 | `consent-and-grants` añadido al actor «Contextos con API de administración» (usa FR-062 y FR-095; FR-034 de `consent-and-grants`; Usuario, 2026-12-06). Sin cambio de requisitos | Usuario y Claude |
+| 0.9.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-107 (publicación de los eventos de cambio de correo, contraseña, factor, estado y rol por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-108 (cabeceras de seguridad comunes), BR-033 y BR-034. `audit-and-security` añadido al actor «Contextos con API de administración» (FR-062 y FR-095; FR-008 de ese contexto) y como actor interno. Actualizados glosario, dependencias, casos límite, interfaces, entrega y trazabilidad; añadida US-025; US-017 cita a `audit-and-security` sin cambio de requisitos | Usuario y Claude |

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `draft` (era `ready`; BR-003 modificada el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-022, FR-023, FR-024, FR-025, FR-026, FR-027, FR-028, FR-092, BR-003, BR-014, BR-015 |
 | Depende de | US-001; US-008 solo para el escenario de `client_credentials` con `none` |
@@ -18,6 +18,8 @@
 Métodos admitidos: `none`, `client_secret_basic`, `client_secret_post` y `private_key_jwt` (BR-015); por defecto, `client_secret_basic` (RFC 7591, sección 2). Con `private_key_jwt` el cliente debe registrar sus claves públicas por valor (`jwks`) o por referencia (`jwks_uri`), nunca ambas, y los algoritmos de firma admitidos son RS256, ES256 y EdDSA (BR-014, catálogo de `key-management`). Si registra `jwks_uri`, el registro comprueba al registrar que esa URL es accesible y contiene un conjunto de claves JWK válido (FR-092). Un cliente público (`none`) no puede usar `client_credentials` (BR-003), porque no tendría forma de autenticarse sin usuario (SPEC, sección 10.2).
 
 Como un registro abierto ya rechaza `client_credentials` (FR-021, [US-002](US-002-grant-and-response-types.md)), el caso de `client_credentials` con `none` se verifica en un registro con token ([US-008](US-008-token-registration.md)).
+
+**Cambio 2026-12-07:** BR-003 cambia con la excepción de `ssf.manage` (BR-020 de `audit-and-security`): un cliente confidencial puede registrar `ssf.manage` sea cual sea su nivel y, sin initial access token, `client_credentials` para usarlo solo con ese scope. Esa excepción se verifica en [US-025](US-025-ssf-manage-exception.md); los escenarios de esta historia siguen valiendo fuera de ella.
 
 ## Criterios de aceptación
 
@@ -170,7 +172,7 @@ N/A — API sin interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-11-24, tras los cambios de EdDSA de la v0.4.0).
+- [ ] Aprobada por el usuario o responsable de producto (2026-11-24, tras los cambios de EdDSA de la v0.4.0).
 
 ## Definición de terminado
 

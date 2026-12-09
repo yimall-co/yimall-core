@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | borrador |
-| Versión | 0.7.1 |
+| Versión | 0.8.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-06 |
-| Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [README del resource-server](../../resource-server/README.md), [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515), [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516), [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517), [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519), [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037), [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md) |
+| Última actualización | 2026-12-08 |
+| Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [README del resource-server](../../resource-server/README.md), [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515), [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516), [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517), [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519), [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037), [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), [OpenID Shared Signals Framework 1.0](https://openid.net/specs/openid-sharedsignals-framework-1_0.html), [RFC 8417](https://www.rfc-editor.org/rfc/rfc8417) |
 
 **Convenciones del documento.**
 
@@ -87,6 +87,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Programador de rotación | Proceso del propio gestor de claves que, sin intervención humana, genera, activa, retira y expira claves según los plazos de la sección 11. | Ejecutar la rotación automática y sus reintentos. |
 | Contexto `authorization` | Bounded context del Identity Provider que emite tokens. | Pedir la firma de un contenido con un algoritmo admitido y pedir el descifrado de un request object. |
 | Contexto `client-registry` | Bounded context del Identity Provider que registra clientes. | Consultar el catálogo de algoritmos admitidos. |
+| Contexto `audit-and-security` | Bounded context del Identity Provider que emite señales de seguridad (Security Event Tokens) a los clientes. | Pedir la firma RS256 de un SET (FR-040); aportar los metadatos del transmisor SSF (FR-041); recibir por el `EventBus` los eventos de seguridad de este contexto (FR-042). |
 | Verificador | Cualquier sistema que verifica tokens del Identity Provider: el `resource-server` y los clientes. No se autentica. | Leer el JWKS y el documento de descubrimiento. |
 
 ## 7. Glosario
@@ -129,6 +130,10 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Vida máxima de token | Mayor tiempo de validez de cualquier token que firma el Identity Provider: 15 minutos (access token e ID token; el refresh token es opaco y no se firma). La define `authorization` (BR-008 de ese contexto; respuesta a OQ-001). | 15 min |
 | Catálogo de algoritmos | Lista de algoritmos de firma y cifrado que admite el Identity Provider (BR-001, BR-002, BR-011). | |
 | Evento de auditoría | Registro inmutable de un cambio en el ciclo de vida de una clave. | |
+| SET (Security Event Token) | JWT firmado que transporta eventos de seguridad (RFC 8417); lo genera `audit-and-security` y lo firma el gestor de claves. | — |
+| Metadatos del transmisor SSF | Configuración del transmisor del OpenID Shared Signals Framework 1.0 que aporta `audit-and-security` y se publica en `/.well-known/ssf-configuration`. | — |
+| Transactional Outbox | Patrón en el que el gestor de claves guarda el evento en su propio esquema, en la misma transacción que el cambio, y lo entrega después al menos una vez ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto). | — |
+| Cabeceras de seguridad comunes | Cabeceras HTTP que toda respuesta del Identity Provider incluye (BR-010 de `audit-and-security`). | `X-Content-Type-Options: nosniff` |
 
 ## 8. Supuestos, restricciones y dependencias
 
@@ -144,6 +149,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 	- `client-registry`: consulta el catálogo de algoritmos (resuelve sus OQ-003 y OQ-004) y aporta sus campos al documento de descubrimiento (OQ-009).
 	- `identity-and-accounts`: autentica y autoriza al administrador.
 	- `resource-server`: verifica los access tokens con el JWKS.
+	- `audit-and-security` ([SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0): pide la firma RS256 de los SETs (FR-040; FR-049 y BR-014 de ese contexto), aporta los metadatos del transmisor SSF para `/.well-known/ssf-configuration` (FR-041; FR-036 de ese contexto), recibe por el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto) los eventos de seguridad de este contexto (FR-042; BR-001 de ese contexto) y define las cabeceras HTTP de seguridad comunes (FR-043).
 
 ## 9. Visión general de la solución
 
@@ -252,6 +258,15 @@ N/A — el contexto no tiene interfaz gráfica. La administración es por API (u
 | FR-039 | Si el access token es válido y su cuenta es administradora activa, pero su `acr` no es `mfa`, entonces el gestor de claves deberá responder con código 401 y el error `insufficient_user_authentication`, también en `WWW-Authenticate` con `acr_values="mfa"`, sin ejecutar la operación. | BR-014; RFC 9470, sección 3; FR-095 de `identity-and-accounts` (Usuario, 2026-12-03). | prueba |
 | FR-037 | Cuando ocurra una generación, publicación, activación, retirada, expiración, revocación o descarte de una clave, un fallo de rotación o una deshabilitación por límite, el gestor de claves deberá guardar un evento de auditoría con el tipo, el `kid`, el `alg`, la fecha y el actor (el programador de rotación o el administrador). | Trazabilidad del ciclo de vida (BR-010). | prueba |
 
+### Firma, metadatos y eventos para `audit-and-security`
+
+| ID | Requisito | Justificación | Verificación |
+|---|---|---|---|
+| FR-040 | Cuando `audit-and-security` pida firmar un SET, el gestor de claves deberá firmarlo con la clave activa de RS256 y devolver un JWS cuya cabecera incluya `alg`, el `kid` de esa clave y el `typ` `secevent+jwt` que pide `audit-and-security`. | BR-015; FR-049 y BR-014 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); RFC 8417, sección 2.3; Usuario, 2026-12-08 (cabecera `typ`). | prueba |
+| FR-041 | Cuando un verificador pida `/.well-known/ssf-configuration`, el gestor de claves deberá devolver los metadatos del transmisor SSF que aporta `audit-and-security`, con el mismo criterio de FR-029: cada contexto es dueño de sus campos. Si `audit-and-security` no los entrega, deberá usar los últimos metadatos que entregó y, si nunca los entregó, responder con código 503, como en FR-038. | BR-015; FR-036 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); OpenID Shared Signals Framework 1.0; Usuario, 2026-12-08 (respuesta a OQ-016). | prueba |
+| FR-042 | Cuando el gestor de claves guarde un evento de auditoría de revocación de una clave, de fallo de rotación o de deshabilitación por límite, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. | BR-016; BR-001, BR-002 y FR-013 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto). | prueba |
+| FR-043 | El gestor de claves deberá incluir en todas sus respuestas HTTP las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-017; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). FR-027 (`Cache-Control: max-age=3600` del JWKS) no cambia: el JWKS no contiene tokens, códigos ni datos personales (Usuario, 2026-12-08). | prueba |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -272,6 +287,9 @@ N/A — el contexto no tiene interfaz gráfica. La administración es por API (u
 | BR-012 | Los verificadores pueden cachear el JWKS como máximo 1 hora. | FR-027 | Usuario, 2026-11-24 |
 | BR-013 | Las claves de cifrado del Identity Provider tienen el mismo ciclo de vida que las de firma (rotación de 90 días, pre-publicación de 24 horas, retirada, revocación). Los clientes cifran los request objects con ellas, y todo JWE debe indicar su `kid`. | FR-002, FR-010, FR-023, FR-025 | Usuario, 2026-11-24 |
 | BR-014 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `client-registry` (BR-022 de ese contexto): 401 `unauthenticated` o, si un administrador se autenticó sin `mfa`, 401 `insufficient_user_authentication` (RFC 9470); 403 `forbidden`; 400 `unsupported_algorithm`; 404 `not_found`; 409 `rotation_in_progress` o `key_not_revocable`. | FR-016, FR-020, FR-036, FR-039 | Usuario, 2026-11-24 (OQ-007, OQ-015); Usuario, 2026-12-03 |
+| BR-015 | `audit-and-security` pide la firma de sus SETs con RS256 y aporta los metadatos del transmisor SSF, que el gestor de claves publica en `/.well-known/ssf-configuration` junto con el documento de descubrimiento, con el mismo criterio de FR-029 y, si no los entrega, el de FR-038. | FR-040, FR-041 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-014 y FR-036 de `audit-and-security`; Usuario, 2026-12-08 (OQ-016) |
+| BR-016 | Los eventos de auditoría de revocación de una clave, de fallo de rotación y de deshabilitación por límite se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. La auditoría local sigue siendo la fuente de verdad. | FR-042 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001 y BR-002 de `audit-and-security` |
+| BR-017 | Todas las respuestas HTTP del gestor de claves incluyen las cabeceras de seguridad comunes de BR-010 de `audit-and-security`. | FR-043 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-010 de `audit-and-security` |
 
 ### Flujos
 
@@ -391,6 +409,9 @@ flowchart TD
 | Límites | Token firmado con una clave revocada | Deja de verificarse cuando el verificador refresca el JWKS (como máximo 1 hora) | FR-017, FR-027 |
 | Fallo externo | Postgres no responde durante una rotación | La clave actual sigue activa, se guarda el evento y se reintenta con espera exponencial (1 minuto a 1 hora) | FR-011 |
 | Fallo externo | Un contexto no entrega sus campos al componer el documento de descubrimiento | Se usan los últimos campos que entregó; si nunca los entregó, 503 | FR-038 |
+| Fallo externo | `audit-and-security` pide firmar un SET sin clave activa de RS256 o sin clave maestra | Se rechaza la solicitud de firma, como cualquier otra (FR-013, FR-033) | FR-040 |
+| Fallo externo | `audit-and-security` no entrega los metadatos del transmisor SSF | Se usan los últimos metadatos que entregó; si nunca los entregó, 503 | FR-041 |
+| Fallo externo | El proceso termina después de confirmar la transacción y antes de entregar el evento a `audit-and-security` | El evento queda en el outbox del esquema propio y se entrega después, al menos una vez | FR-042 |
 
 ## 14. Requisitos no funcionales
 
@@ -416,11 +437,16 @@ flowchart TD
 | API de administración | Consultar, rotar y revocar | FR-015 a FR-020, FR-034 a FR-036, FR-039 |
 | Algoritmos JWS y JWE | Firma y cifrado | [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515), [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516), [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518), [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037) |
 | Suite de conformidad | Medir NFR-005 | [OpenID Foundation Conformance Suite](https://openid.net/certification/), planes «Basic OP» y «Config OP» |
+| Firma de SETs para `audit-and-security` | Firmar con RS256 los Security Event Tokens | FR-040; FR-049 de [audit-and-security](../audit-and-security/SPEC.md); [RFC 8417](https://www.rfc-editor.org/rfc/rfc8417) |
+| `/.well-known/ssf-configuration` | Publicar los metadatos del transmisor SSF que aporta `audit-and-security` | FR-041; FR-036 de `audit-and-security`; [OpenID Shared Signals Framework 1.0](https://openid.net/specs/openid-sharedsignals-framework-1_0.html) |
+| `EventBus` (salida, Transactional Outbox) | Eventos de seguridad para `audit-and-security` | FR-042; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto); BR-001 de `audit-and-security` |
+| Cabeceras de seguridad comunes | Cabeceras de toda respuesta HTTP | FR-043; FR-030 a FR-035 de `audit-and-security` |
 
 ## 16. Consideraciones de entrega
 
 - **Migración:** hoy `client-registry` tiene su propia política de algoritmos (en el código, `AlgorithmPolicy`). Cuando este contexto exista, `client-registry` deberá consultar el catálogo de FR-030 en lugar de la suya. Ver la versión 0.4.0 de su [SPEC](../client-registry/SPEC.md).
 - **Despliegue:** la clave maestra llega con la configuración del despliegue. En el primer arranque se genera una clave por algoritmo (FR-003).
+- **Dependencia de arquitectura:** FR-042 depende de [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto).
 - **Reversión:** como las claves y los eventos se conservan y los `kid` no se reutilizan, revertir una versión no pierde claves. Una clave cuyo material privado ya se destruyó no se puede recuperar.
 
 ## 17. Preguntas abiertas
@@ -442,6 +468,7 @@ flowchart TD
 | OQ-013 | ¿Qué plan de prueba de la suite de conformidad de la OpenID Foundation se usa? (Relacionada con la OQ-019 de `client-registry`.) | Usuario | NFR-005, US-014 | respondida (2026-11-24) | Planes «Basic OP» y «Config OP». Aplicado en NFR-005. |
 | OQ-014 | Si al componer el documento de descubrimiento un contexto no entrega sus campos, ¿se responde con error, se omiten esos campos o se usa la última versión conocida? | Usuario | Caso límite de FR-029 | respondida (2026-11-24) | Se usa la última versión conocida de los campos de ese contexto; si nunca los entregó, 503. Aplicado en FR-038. |
 | OQ-015 | ¿Qué valores exactos lleva el campo `error` en cada rechazo de la API de administración (BR-014)? | Usuario | Valor exacto de `error` en FR-016, FR-020 y FR-036 | respondida (2026-11-24) | Alineado con la OQ-026 de `client-registry`: `unauthenticated`, `forbidden`, `unsupported_algorithm`, `not_found`, `rotation_in_progress`, `key_not_revocable`. Aplicado en BR-014, FR-016, FR-020 y FR-036. |
+| OQ-016 | Si al servir `/.well-known/ssf-configuration` `audit-and-security` no entrega sus metadatos del transmisor SSF, ¿se aplica el mismo criterio de FR-038 (últimos metadatos entregados y, si nunca los entregó, 503) u otro? | Usuario / `audit-and-security` | FR-041 (caso sin metadatos), US-015 | respondida (2026-12-08) | Mismo criterio que FR-038: últimos metadatos entregados y, si nunca los entregó, 503. Aplicado en FR-041 y BR-015. |
 
 ## 18. Trazabilidad
 
@@ -467,6 +494,7 @@ flowchart TD
 | NFR-003, NFR-004, NFR-005 | [US-014](user-stories/US-014-quality-and-conformance.md) | cubierto |
 | NFR-006, NFR-008 | [US-006](user-stories/US-006-automatic-rotation.md), [US-008](user-stories/US-008-admin-manual-rotation.md) | cubierto |
 | NFR-007 | [US-001](user-stories/US-001-key-inventory-and-bootstrap.md), [US-006](user-stories/US-006-automatic-rotation.md) | cubierto |
+| FR-040, FR-041, FR-042, FR-043, BR-015, BR-016, BR-017 | [US-015](user-stories/US-015-audit-and-security-integration.md) | cubierto |
 
 ### Índice de propuestas
 
@@ -488,3 +516,5 @@ flowchart TD
 | 0.6.0 | 2026-11-24 | Respuesta a OQ-001 desde `authorization` (BR-008 de ese contexto): vida máxima de token de 15 minutos. Modificados BR-006, el glosario y las dependencias; FR-009 y FR-010 desbloqueados; US-006 pasa a `ready` | Usuario y Claude |
 | 0.7.0 | 2026-12-03 | RFC 9470 en la API de administración (Usuario, 2026-12-03; BR-021 de `identity-and-accounts`): añadido FR-039; modificados FR-036 y BR-014. US-008, US-009, US-010 pendientes de re-aprobación | Usuario y Claude |
 | 0.7.1 | 2026-12-06 | El usuario aprueba de nuevo US-008, US-009 y US-010 (pasan a `ready`); en sus escenarios de RFC 9470, `acr_values="mfa"` va entre comillas como en FR-039 | Usuario y Claude |
+| 0.8.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-040 (firma RS256 de los SETs), FR-041 (metadatos del transmisor SSF en `/.well-known/ssf-configuration`, con el criterio de FR-029; caso sin metadatos bloqueado por la nueva OQ-016), FR-042 (publicación de los eventos de revocación de clave, fallo de rotación y deshabilitación por límite por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-043 (cabeceras de seguridad comunes), BR-015 a BR-017 y OQ-016. `audit-and-security` añadido como actor y dependencia. Actualizados glosario, casos límite, interfaces, entrega y trazabilidad; añadida US-015 | Usuario y Claude |
+| 0.8.1 | 2026-12-08 | Respuesta a OQ-016 (Usuario, 2026-12-08): FR-041 desbloqueado y modificado con el criterio de FR-038 (últimos metadatos entregados; 503 si nunca se entregaron); BR-015 aclarada. El usuario aprueba las inferencias de FR-040 (cabecera `typ` `secevent+jwt`) y FR-043 (el JWKS conserva `Cache-Control: max-age=3600`): fuente añadida, sin cambio de comportamiento. US-015 actualizada y pasa a `ready` | Usuario y Claude |

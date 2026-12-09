@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | **Estado:** | Borrador (en construcción) |
-| **Versión:** | 0.2.0 |
+| **Versión:** | 0.3.0 |
 | **Responsable:** | `briancastro-bc` |
 
 El ámbito actual define la documentación específica para el desarrollo de un servidor de autorización basado en el marco de trabajo OAuth2.0 y autenticación basada en el prótocolo OpenID Connect (IEFT RFC 6749 and 6750). Dicho servidor es propio y no consume un proveedor de autorización y autenticación externo.
@@ -57,6 +57,7 @@ El ***identity-provider*** adopta el stack backend transversal del ecosistema go
 | **Authorization** | Proceso de autorización de clientes por medio de los usuarios finales | `idp_authorization` | `./authorization` |
 | **Consent and grants** | Proceso de consentimiento de usuarios y permisos | `idp_consent_and_grants` | `./consent-and-grants/` |
 | **Key Management** | Generación, custodia, rotación y publicación (JWKS y descubrimiento) de las claves del Identity Provider. Firma RS256, ES256 y EdDSA; cifrado RSA-OAEP y RSA-OAEP-256 | `idp_key_management` | `./key-management` |
+| **Audit and Security** | Copia central de los eventos de seguridad de los demás contextos con consulta unificada, detección de ataques con alertas, bloqueo global de IP, cabeceras HTTP de seguridad comunes y transmisor de señales CAEP y RISC (OpenID Shared Signals Framework) a los clientes | `idp_audit_and_security` | `./audit-and-security` |
 
 ## Reglas generales de la aplicación
 

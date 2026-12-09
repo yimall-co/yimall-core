@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.9.0 |
+| Versión | 0.10.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-06 |
-| Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017), [RFC 10027](https://www.rfc-editor.org/rfc/rfc10027), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0 |
+| Última actualización | 2026-12-08 |
+| Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017), [RFC 10027](https://www.rfc-editor.org/rfc/rfc10027), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
 
@@ -94,6 +94,7 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 | `authorization` (interno) | Contexto que orquesta el flujo OAuth 2.0 / OpenID Connect. | Redirigir al usuario con una solicitud pendiente; leer el resultado; pedir confirmación y cierre de una sesión; resolver un `user_code` y recibir la decisión del dispositivo. Recibe el aviso de sesiones cerradas para revocar sus tokens. |
 | `consent-and-grants` (interno) | Contexto que muestra la pantalla de consentimiento. | Preguntar si el navegador tiene una sesión válida de un `sub` dado (FR-105). |
 | `identity-and-accounts` (interno) | Dueño de las cuentas, del `sub` y de las credenciales. | Buscar cuentas, verificar contraseñas, guardar contraseñas y factores, informar el estado de la cuenta y avisar de bajas. Autentica al administrador. |
+| `audit-and-security` (interno) | Contexto que guarda la copia central de los eventos de seguridad, detecta ataques y bloquea IP atacantes. | Responder «¿IP bloqueada?» (FR-107); recibir por el `EventBus` los eventos de seguridad de este contexto (FR-106). |
 | Administrador | Operador del Identity Provider, autenticado por `identity-and-accounts`. | Solo consultar la auditoría de este contexto (BR-022). |
 | Proveedor de correo (externo, SMTP) | Servidor SMTP configurable. | Entregar códigos de un solo uso y avisos de seguridad. |
 | API de contraseñas filtradas (externo) | Have I Been Pwned, modo k-anonymity. | Responder si el prefijo de un hash SHA-1 coincide con contraseñas filtradas. |
@@ -133,6 +134,9 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 | Verificación de dispositivo | Página `verification_uri` del flujo RFC 8628 donde el usuario introduce el `user_code` que muestra un dispositivo (TV, CLI) y lo confirma. | — |
 | `user_code` | Código corto que el dispositivo muestra al usuario (RFC 8628). Lo emite `authorization`. | `WDJB-MJHT` |
 | Página de error | Página HTML mínima con un mensaje genérico y un identificador de correlación (BR-020 de `authorization`). | — |
+| Transactional Outbox | Patrón en el que el servicio de autenticación guarda el evento en su propio esquema, en la misma transacción que el cambio, y lo entrega después al menos una vez ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto). | — |
+| Bloqueo global de IP | Prohibición temporal (1 hora) que decide `audit-and-security` para una IP que ataca muchas cuentas; se consulta con «¿IP bloqueada?» (BR-009 de `audit-and-security`). Es distinto del bloqueo por par (identificador, IP) de BR-011. | IP 203.0.113.7 bloqueada 1 hora |
+| Cabeceras de seguridad comunes | Cabeceras HTTP que toda respuesta del Identity Provider incluye (BR-010 de `audit-and-security`). | `X-Content-Type-Options: nosniff` |
 
 ## 8. Supuestos, restricciones y dependencias
 
@@ -150,6 +154,7 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 	- `consent-and-grants`: antes de mostrar la pantalla de consentimiento, pregunta si el navegador tiene una sesión válida del `sub` de la solicitud pendiente (FR-105; FR-012 de [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0). El consentimiento del flujo de dispositivo usa el mismo contrato (FR-009 de ese contexto; OQ-005).
 	- `identity-and-accounts`: capacidades de la sección 15, especificadas en su [SPEC](../identity-and-accounts/SPEC.md) (respuesta a OQ-001).
 	- Proveedor de correo (SMTP) y API de contraseñas filtradas (sección 15).
+	- `audit-and-security` ([SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0): recibe por el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto) los eventos de seguridad de este contexto (FR-106; BR-001 de ese contexto), que usa para detectar ataques (FR-009 y FR-010 de ese contexto); responde «¿IP bloqueada?» para los endpoints de inicio de sesión (FR-107, FR-108); define las cabeceras HTTP de seguridad comunes (FR-109).
 
 ## 9. Visión general de la solución
 
@@ -368,6 +373,15 @@ Todos los requisitos de esta sección están **(bloqueados por OQ-005)** hasta q
 | FR-099 | Cuando el usuario rechaza los términos, el servicio de autenticación deberá devolver a `authorization` el resultado `cancelado` sin crear una sesión ni cerrar la existente. | BR-031; FR-061 de `identity-and-accounts`. | prueba |
 | FR-100 | Si falta una aceptación y `prompt=none`, entonces el servicio de autenticación deberá devolver a `authorization` el error `interaction_required`. | BR-031; FR-039 de `authorization`. | prueba |
 
+### 10.17 Integración con `audit-and-security`
+
+| ID | Requisito | Justificación | Verificación |
+| --- | --- | --- | --- |
+| FR-106 | Cuando el servicio de autenticación registre un evento de auditoría de inicio de sesión exitoso, fallo de credenciales o de factor, bloqueo, inscripción de factor, generación de códigos de respaldo, cambio de contraseña o cierre de sesión con su causa, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. | BR-034; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto). | prueba |
+| FR-107 | Mientras `audit-and-security` responda que una IP está bloqueada, el servicio de autenticación deberá responder a las peticiones de esa IP a los endpoints de inicio de sesión del usuario final (envío de identificador y contraseña, segundo factor, inscripción de factor, recuperación de contraseña y verificación de dispositivo) con código 429, la cabecera `Retry-After` igual a los segundos que faltan para que expire el bloqueo y la pantalla de bloqueo de FR-071, sin procesar la petición. La parte de verificación de dispositivo queda **(bloqueada por OQ-005)**. | BR-035; FR-025 y FR-028 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); Usuario, 2026-12-08 (respuesta a OQ-016). | prueba |
+| FR-108 | Si la consulta «¿IP bloqueada?» a `audit-and-security` no responde en 2 segundos o devuelve un error, entonces el servicio de autenticación deberá atender la petición como si la IP no estuviera bloqueada y registrar el fallo de la consulta en su log. | BR-035; FR-029 de `audit-and-security` (falla abierta). | prueba |
+| FR-109 | El servicio de autenticación deberá incluir en todas sus respuestas HTTP, incluidas las pantallas, las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-036; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -407,6 +421,9 @@ Todos los requisitos de esta sección están **(bloqueados por OQ-005)** hasta q
 | BR-031 | Cada versión nueva de los términos o de la política de datos se acepta antes de devolver un resultado, también con SSO. Rechazarla cancela solo esa solicitud: no se crea una sesión y la existente se conserva, con sus tokens; con `prompt=none` se devuelve `interaction_required`. | FR-096 a FR-100 | Usuario, 2026-12-02 (BR-015 de `identity-and-accounts`) y 2026-12-03 (OQ-015) |
 | BR-032 | Se llega al autorregistro por el enlace «crear cuenta» o con `prompt=create`. El alta no crea una sesión: después, el usuario inicia sesión. Desde el autorregistro, el enlace «ya tengo cuenta / iniciar sesión» vuelve al inicio de sesión de la misma solicitud pendiente. | FR-022, FR-093 a FR-095, FR-104 | Usuario, 2026-12-02 (BR-027 de `identity-and-accounts`); Usuario, 2026-12-06 (vuelta con «ya tengo cuenta / iniciar sesión») |
 | BR-033 | La consulta de auditoría exige un administrador con `acr` `mfa`; si le falta `mfa`, se responde según RFC 9470. | FR-102 | Usuario, 2026-12-02 (BR-021 de `identity-and-accounts`) |
+| BR-034 | Los eventos de auditoría de inicio de sesión exitoso, fallo de credenciales o de factor, bloqueo, inscripción de factor, generación de códigos de respaldo, cambio de contraseña y cierre de sesión con causa se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. La auditoría local sigue siendo la fuente de verdad. | FR-106 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001 y BR-002 de `audit-and-security` |
+| BR-035 | Bloqueo global de IP: antes de procesar una petición a los endpoints de inicio de sesión del usuario final (envío de identificador y contraseña, segundo factor, inscripción de factor, recuperación de contraseña y verificación de dispositivo), el servicio de autenticación pregunta a `audit-and-security` «¿IP bloqueada?» con 2 segundos de espera; si está bloqueada responde 429 con `Retry-After` igual a los segundos restantes y la pantalla de bloqueo de FR-071; ante error o tiempo agotado falla abierto (atiende la petición y lo registra en su log). El bloqueo por par (identificador, IP) de BR-011 se conserva. | FR-107, FR-108 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-009 y BR-011 de `audit-and-security`; Usuario, 2026-12-08 (OQ-016) |
+| BR-036 | Todas las respuestas HTTP del servicio de autenticación, incluidas las pantallas, incluyen las cabeceras de seguridad comunes de BR-010 de `audit-and-security`; una pantalla puede endurecer su `Content-Security-Policy`, nunca relajarla. | FR-109 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-010 de `audit-and-security` |
 
 ### Flujos
 
@@ -560,6 +577,9 @@ stateDiagram-v2
 | Fallo externo | Solicitud pendiente expirada al terminar la recuperación | Sesión nueva creada; página de confirmación del cambio | FR-069 |
 | Límites | La solicitud pendiente caduca (10 minutos, BR-026 de `authorization`) mientras el visitante hace el autorregistro | `identity-and-accounts` muestra la página que confirma el alta (su FR-085) y la persona vuelve a entrar desde la aplicación; no se vuelve a este contexto | FR-095; FR-085 de `identity-and-accounts` |
 | Alternativa | El visitante abandona el autorregistro con «ya tengo cuenta / iniciar sesión» | Inicio de sesión de la misma solicitud pendiente, sin ceder otra vez el control al autorregistro | FR-104 |
+| Límites | Una IP bloqueada por `audit-and-security` envía credenciales al inicio de sesión | 429 con `Retry-After` igual a los segundos que faltan del bloqueo y la pantalla de bloqueo de FR-071, sin verificar credenciales; igual en segundo factor, inscripción de factor, recuperación de contraseña y verificación de dispositivo | FR-107 |
+| Fallo externo | `audit-and-security` no responde «¿IP bloqueada?» en 2 segundos o devuelve un error | Se atiende la petición como si la IP no estuviera bloqueada y se registra el fallo en el log | FR-108 |
+| Fallo externo | El proceso termina después de confirmar la transacción y antes de entregar el evento a `audit-and-security` | El evento queda en el outbox del esquema propio y se entrega después, al menos una vez | FR-106 |
 
 ## 14. Requisitos no funcionales
 
@@ -589,11 +609,15 @@ stateDiagram-v2
 | API Have I Been Pwned (k-anonymity) | Comprobar contraseñas filtradas. | <https://haveibeenpwned.com/API/v3#PwnedPasswords> |
 | Lista local de contraseñas filtradas | Respaldo de la API. | OQ-002 |
 | RFC 6238 (TOTP), RFC 8176 (`amr`), RFC 8628 (dispositivo), RFC 10017 y RFC 10027 (BCP) | Normas de referencia. | Cabecera |
+| `EventBus` (salida, Transactional Outbox) | Eventos de seguridad para `audit-and-security` | FR-106; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto); BR-001 de [audit-and-security](../audit-and-security/SPEC.md) |
+| «¿IP bloqueada?» de `audit-and-security` | Bloqueo global de IP en los endpoints de inicio de sesión | FR-107, FR-108; FR-025 y FR-029 de `audit-and-security` |
+| Cabeceras de seguridad comunes | Cabeceras de toda respuesta HTTP | FR-109; FR-030 a FR-035 de `audit-and-security` |
 
 ## 16. Consideraciones de entrega
 
 - **Migración:** no hay datos previos; es un contexto nuevo.
 - **Despliegue:** requiere que `authorization` aplique los cambios de la sección 8 (`amr`, `account_selection_required`, causas de cierre de sesión y flujo de dispositivo) y que `identity-and-accounts` ofrezca las capacidades de la sección 15. Configuración: servidor SMTP, URL de la API de contraseñas filtradas y lista local.
+- **Dependencia de arquitectura:** FR-106 depende de [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto).
 - **Reversión:** revertir una versión invalida, como mucho, las sesiones activas: los usuarios vuelven a iniciar sesión. Las credenciales no se pierden porque viven en `identity-and-accounts`. La auditoría se conserva.
 
 ## 17. Preguntas abiertas
@@ -615,6 +639,7 @@ stateDiagram-v2
 | OQ-013 | ¿Qué filtros y paginación tiene la consulta de auditoría del administrador (por ejemplo `sub`, tipo, rango de fechas; páginas de 100)? | Usuario | FR-087 | respondida (2026-11-26): `sub`, tipo, rango de fechas; orden descendente; páginas de 100. Aplicado en FR-087 y BR-028. |
 | OQ-014 | ¿Cómo se mide el «tiempo de respuesta equivalente» entre cuenta inexistente y contraseña incorrecta? | Usuario | NFR-006 | respondida (2026-11-26): diferencia de p95 ≤ 50 ms en 1.000 intentos. Aplicado en NFR-006 y BR-028. |
 | OQ-015 | Si el usuario rechaza los términos nuevos mientras tiene una sesión existente (SSO), ¿esa sesión sigue válida o se cierra? | Usuario | FR-099 | respondida (2026-12-03): se conserva y se vuelve a preguntar en la siguiente solicitud. Aplicado en FR-099 y BR-031. |
+| OQ-016 | El bloqueo global de IP de `audit-and-security` aplica a «los endpoints de inicio de sesión del usuario final» (BR-009 de ese contexto). ¿Qué endpoints exactos incluye (envío de identificador y contraseña, segundo factor, inscripción de factor, recuperación de contraseña, verificación de dispositivo) y qué ve el usuario en el navegador con la respuesta 429: la pantalla de bloqueo de FR-071, otra pantalla o ninguna? | Usuario / `audit-and-security` | FR-107 | respondida (2026-12-08): aplica a todos los endpoints de la pregunta (envío de identificador y contraseña, segundo factor, inscripción de factor, recuperación de contraseña y verificación de dispositivo); el usuario ve la pantalla de bloqueo de FR-071 con el código 429 y `Retry-After`. Aplicado en FR-107 y BR-035 (la parte de dispositivo sigue sujeta a OQ-005). |
 
 ## 18. Trazabilidad
 
@@ -648,6 +673,7 @@ stateDiagram-v2
 | BR-032 | [US-016](user-stories/US-016-self-registration-handoff.md) | cubierto |
 | BR-033 | [US-013](user-stories/US-013-audit-trail-and-admin-query.md) | cubierto |
 | NFR-001 a NFR-011 | [US-015](user-stories/US-015-quality-and-non-functional.md) | cubierto |
+| FR-106 a FR-109, BR-034 a BR-036 | [US-020](user-stories/US-020-audit-and-security-integration.md) | cubierto (parte de verificación de dispositivo de FR-107 bloqueada por OQ-005) |
 
 ### Índice de propuestas
 
@@ -675,3 +701,5 @@ Propuestas sin planificar en `identity-and-accounts` (BR-022): [PROP-001](../ide
 | 0.7.0 | 2026-12-03 | Respondida OQ-015: modificados FR-099 y BR-031, y ampliada US-017. Confirmados por el usuario FR-085, FR-094 y FR-095 | Usuario y Claude |
 | 0.8.0 | 2026-12-06 | Revisión interactiva de historias (Usuario, 2026-12-06). Añadidos FR-103 (confirmar de nuevo un aviso de baja o una petición de cierre repetidos, como FR-107 de `authorization`) y FR-104 (volver del autorregistro con «ya tengo cuenta / iniciar sesión», FR-100 de `identity-and-accounts`); modificados BR-014, BR-030 y BR-032 (aplica a). Decisión sin cambio de comportamiento: si la solicitud pendiente caduca durante el autorregistro, `identity-and-accounts` muestra su página de confirmación (FR-085) y la persona vuelve a entrar desde la aplicación; añadido el caso límite. OQ-005 amplía su pregunta: re-aceptación de términos en la verificación del dispositivo. US-002, US-003, US-004, US-005, US-007, US-008, US-011, US-016, US-017 y US-018 aprobadas (pasan a `ready`); US-013 aprobada, sigue en `draft` por OQ-005. En US-013, `acr_values="mfa"` va entre comillas como en FR-102 | Usuario y Claude |
 | 0.9.0 | 2026-12-06 | Cambio exigido por el SPEC de `consent-and-grants` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)). Añadido FR-105 (responder a `consent-and-grants` si el navegador tiene una sesión válida de un `sub` dado; FR-012 de ese contexto). OQ-005 anota que el consentimiento del flujo de dispositivo usa el mismo contrato (sigue abierta). Actualizados actores, dependencias, interfaces y trazabilidad; añadida US-019 | Usuario y Claude |
+| 0.10.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-106 (publicación de los eventos de seguridad por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-107 y FR-108 (bloqueo global de IP en los endpoints de inicio de sesión, con falla abierta; FR-107 bloqueado por la nueva OQ-016), FR-109 (cabeceras de seguridad comunes), BR-034 a BR-036 y OQ-016. `audit-and-security` añadido como actor interno. Actualizados glosario, dependencias, casos límite, interfaces, entrega y trazabilidad; añadida US-020 | Usuario y Claude |
+| 0.10.1 | 2026-12-08 | Respuesta a OQ-016 (Usuario, 2026-12-08): el bloqueo global de IP aplica al envío de identificador y contraseña, al segundo factor, a la inscripción de factor, a la recuperación de contraseña y a la verificación de dispositivo, con la pantalla de bloqueo de FR-071, el código 429 y `Retry-After`. FR-107 desbloqueado y modificado (la parte de dispositivo sigue sujeta a OQ-005, como FR-085 y FR-090); BR-035 modificada. US-020 actualizada; sigue en `draft` por OQ-005 en la parte de dispositivo | Usuario y Claude |

@@ -7,6 +7,7 @@ Registro histórico de las decisiones arquitectónicas significativas del ecosis
 | [ADR-001](ADR-001-use-rust-for-backend-services.md) | Adoptar Rust como lenguaje predominante para servicios backend | Aceptado | 2026-12-07 | — |
 | [ADR-002](ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md) | Adoptar una base de datos PostgreSQL general aislada por esquemas de contexto con evolución a CQRS | Aceptado | 2026-12-07 | — |
 | [ADR-003](ADR-003-use-seaorm-in-rust-backend-services.md) | Estandarizar SeaORM en la capa de infraestructura de los servicios backend en Rust | Aceptado | 2026-12-07 | — |
+| [ADR-004](ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) | Adoptar Transactional Outbox por contexto con relay en proceso para la integración entre contextos con entrega garantizada | Propuesto | 2026-12-07 | — |
 
 ## Estados
 

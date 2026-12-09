@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `draft` (era `ready`; BR-021 modificada el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-070, FR-078, FR-080, FR-081, FR-082, BR-001, BR-021, BR-022, FR-096 |
 | Depende de | US-001, US-005 (scopes registrados, para FR-082) |
@@ -20,6 +20,8 @@ Todo cliente nace tercero y solo el administrador cambia su nivel de confianza (
 Al cambiar el nivel de confianza, el registro recorta los scopes registrados del cliente a la lista permitida del nuevo nivel (FR-082): un cambio de nivel nunca añade scopes, solo conserva los registrados que el nuevo nivel permite. Según BR-021, el nivel tercero solo permite los scopes base (`openid`, `profile`, `email` y `offline_access`) y el nivel propio permite todos los scopes del catálogo. Por eso degradar un cliente recorta los scopes del catálogo que no son base, y promoverlo nunca recorta ninguno: todos sus scopes registrados están en el catálogo. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider (BR-021), así que los escenarios usan el marcador `X` para uno de ellos, igual que [US-005](US-005-scope-trimming.md). Si se recortan todos los scopes, cómo se representa el resultado es la pregunta OQ-021; ningún escenario usa ese caso.
 
 El administrador se autentica mediante el contexto `identity-and-accounts`; una solicitud sin autenticar recibe 401 `unauthenticated` y una de alguien que no es administrador, 403 `forbidden`, sin ejecutar la operación (FR-070, BR-022). Qué ocurre al promover un cliente que ya es propio o degradar uno que ya es tercero es la pregunta OQ-027.
+
+**Cambio 2026-12-07:** BR-021 cambia con la excepción de `ssf.manage` (BR-020 de `audit-and-security`): un cliente confidencial puede registrar `ssf.manage` sea cual sea su nivel y, sin initial access token, `client_credentials` para usarlo solo con ese scope. Esa excepción se verifica en [US-025](US-025-ssf-manage-exception.md); los escenarios de esta historia siguen valiendo fuera de ella.
 
 ## Criterios de aceptación
 
@@ -138,7 +140,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
+- [ ] Aprobada por el usuario o responsable de producto (2026-12-06).
 
 ## Definición de terminado
 

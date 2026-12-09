@@ -3,10 +3,10 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.9.0 |
+| Versión | 0.10.1 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-06 |
-| Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0 |
+| Última actualización | 2026-12-08 |
+| Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
 
@@ -92,7 +92,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Integrador con token | Integrador que presenta un initial access token válido. | Lo mismo que el integrador, y además registrar clientes con `client_credentials`. |
 | Cliente registrado | La aplicación ya registrada, que se identifica con su registration access token. | Leer, actualizar y eliminar su propio registro mientras esté activo. No puede cambiar su nivel de confianza ni su estado salvo eliminándose. |
 | Administrador | Persona que opera el Identity Provider. Se autentica mediante el contexto `identity-and-accounts`, fuera del alcance de este documento. | Emitir y revocar initial access tokens, consultar clientes y eventos de auditoría, suspender, reactivar, revocar, promover a propio, degradar a tercero y rotar el `client_secret`. No puede modificar los metadatos de un cliente (BR-018). |
-| Contextos internos | Otros bounded contexts del Identity Provider (`authorization`, `consent-and-grants`) que necesitan los datos de un cliente. | Consultar un cliente por `client_id` y verificar su credencial de forma síncrona, en el momento de cada operación (BR-019). `consent-and-grants` recibe además los avisos de revocación y de cambio de nivel de confianza de un cliente (FR-097 a FR-099). |
+| Contextos internos | Otros bounded contexts del Identity Provider (`authorization`, `consent-and-grants`, `audit-and-security`) que necesitan los datos de un cliente. | Consultar un cliente por `client_id` y verificar su credencial de forma síncrona, en el momento de cada operación (BR-019). `consent-and-grants` recibe además los avisos de revocación y de cambio de nivel de confianza de un cliente (FR-097 a FR-099). `audit-and-security` recibe por el `EventBus` los eventos de seguridad del registro y los avisos de suspensión, reactivación, revocación y eliminación de un cliente (FR-102, FR-103), y responde la consulta «¿IP bloqueada?» del endpoint de registro (FR-104). |
 
 ## 7. Glosario
 
@@ -138,6 +138,10 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 | Origen del registro | Si el cliente se creó por registro abierto o por registro con token. | |
 | Evento de auditoría | Registro inmutable de un cambio en el ciclo de vida de un cliente o de un initial access token. | |
 | Hash | Transformación de una vía que permite comprobar un secreto sin guardarlo en claro. | |
+| `ssf.manage` | Scope con el que un cliente confidencial gestiona su stream de señales de seguridad en `audit-and-security` (BR-013 y BR-020 de ese contexto). Excepción a BR-002, BR-003 y BR-021 (FR-100, FR-101). | — |
+| Transactional Outbox | Patrón en el que el registro guarda el evento en su propio esquema, en la misma transacción que el cambio, y lo entrega después al menos una vez ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto). | — |
+| Bloqueo global de IP | Prohibición temporal que decide `audit-and-security` para una IP atacante; el registro la consulta con «¿IP bloqueada?» (BR-009 de `audit-and-security`). | IP 203.0.113.7 bloqueada 1 hora |
+| Cabeceras de seguridad comunes | Cabeceras HTTP que toda respuesta del Identity Provider incluye (BR-010 de `audit-and-security`). | `X-Content-Type-Options: nosniff` |
 
 ## 8. Supuestos, restricciones y dependencias
 
@@ -152,6 +156,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 	- `authorization`: consulta de forma síncrona los datos y el estado del cliente, exige PKCE y niega el acceso a un cliente revocado (BR-019). Suspender un cliente bloquea la emisión de tokens y revoca para siempre los ya emitidos (BR-012 de `authorization`; respuesta a OQ-029).
 	- `consent-and-grants`: consulta de forma síncrona el cliente (FR-085) y usa su nivel de confianza y su estado para decidir sobre el consentimiento: un cliente propio no pide consentimiento (BR-002 de `consent-and-grants`); un cliente no activo no recibe consentimiento, uno revocado pierde sus concesiones y un cambio de nivel de confianza las recorta a los scopes registrados vigentes (BR-008 de `consent-and-grants`). Recibe avisos de revocación y de cambio de nivel de confianza, con reintentos hasta que los confirme (FR-097 a FR-099; [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, FR-040, FR-042, FR-051 y FR-052).
 	- `key-management`: catálogo de algoritmos de firma y cifrado que admite el Identity Provider ([SPEC de key-management](../key-management/SPEC.md), FR-030; resuelve OQ-003 y OQ-004).
+	- `audit-and-security` ([SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0): recibe por el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto) los eventos de seguridad del registro y los avisos de suspensión, reactivación, revocación y eliminación de un cliente (FR-102, FR-103; BR-001 y FR-063 a FR-066 y FR-073 de ese contexto); responde «¿IP bloqueada?» para el endpoint de registro (FR-104, FR-105); define las cabeceras HTTP de seguridad comunes (FR-106); consulta el cliente de forma síncrona (FR-085; FR-037 de ese contexto); exige la excepción de `ssf.manage` (FR-100, FR-101; BR-020 de ese contexto).
 
 ## 9. Visión general de la solución
 
@@ -202,7 +207,7 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | FR-018 | Si `response_types` contiene un valor distinto de `code`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Sin `implicit` solo existe `code` (BR-012). | prueba |
 | FR-019 | Si `grant_types` contiene `authorization_code` y `response_types` no contiene `code`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Coherencia exigida por la RFC 7591, sección 2.1. | prueba |
 | FR-020 | Si `response_types` contiene `code` y `grant_types` no contiene `authorization_code`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Coherencia exigida por la RFC 7591, sección 2.1. | prueba |
-| FR-021 | Si un registro abierto pide el grant type `client_credentials`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-002. | prueba |
+| FR-021 | Si un registro abierto pide el grant type `client_credentials`, salvo en el caso de FR-101, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-002; excepción de `ssf.manage` (FR-101; BR-020 de `audit-and-security`, Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); Usuario, 2026-12-08). | prueba |
 | FR-022 | Si una solicitud pide el grant type `client_credentials` con el método de autenticación `none`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | Un cliente público no puede autenticarse sin usuario (BR-003). | prueba |
 | FR-023 | Cuando una solicitud de registro no incluya `token_endpoint_auth_method`, el registro deberá asignar `client_secret_basic`. | Valor por defecto de la RFC 7591, sección 2. | prueba |
 | FR-024 | Si `token_endpoint_auth_method` es distinto de `none`, `client_secret_basic`, `client_secret_post` o `private_key_jwt`, entonces el registro deberá responder con código 400 y el error `invalid_client_metadata`. | BR-015. | prueba |
@@ -228,7 +233,7 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 
 | ID | Requisito | Justificación | Verificación |
 |---|---|---|---|
-| FR-037 | Cuando una solicitud pida scopes, el registro deberá registrar solo los scopes que la lista del nivel de confianza tercero permite. | BR-006. | prueba |
+| FR-037 | Cuando una solicitud pida scopes, el registro deberá registrar solo los scopes que la lista del nivel de confianza tercero permite, más `ssf.manage` en un cliente confidencial (FR-100). | BR-006; BR-021 (excepción de `ssf.manage`, Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); Usuario, 2026-12-08). | prueba |
 | FR-038 | Cuando el registro recorte scopes, deberá devolver en el campo `scope` de la respuesta los scopes efectivamente registrados. | RFC 7591, sección 3.2.1. | prueba |
 | FR-039 | Cuando una solicitud no pida scopes, el registro deberá asignar `openid`, `email` y `profile`, recortados según FR-037. | Scopes básicos, correo y nombre público, como los IdP comunes (respuesta a OQ-002); coinciden con los scopes base del nivel tercero (BR-021). | prueba |
 
@@ -332,6 +337,19 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | FR-098 | Cuando el registro cambie el nivel de confianza de un cliente, deberá avisar a `consent-and-grants` con su `client_id` y el nuevo nivel de confianza. | FR-042, FR-051 y FR-052 de `consent-and-grants` (Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)); FR-080 a FR-082. | prueba |
 | FR-099 | Si `consent-and-grants` no confirma un aviso, entonces el registro deberá reintentarlo a 1 segundo y duplicar el intervalo hasta un máximo de 5 minutos, sin límite de intentos, hasta que lo confirme. | Mismo criterio que FR-050 de `identity-and-accounts`; FR-043 de `consent-and-grants` confirma sin reaplicar los avisos repetidos (Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)). | prueba |
 
+### 10.13 Integración con `audit-and-security`
+
+| ID | Requisito | Justificación | Verificación |
+|---|---|---|---|
+| FR-100 | Cuando una solicitud de registro o de actualización de un cliente confidencial pida el scope `ssf.manage`, el registro deberá registrarlo sea cual sea el nivel de confianza del cliente. | BR-021 (excepción); BR-020 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
+| FR-101 | Cuando un registro abierto, o la actualización de un cliente registrado sin initial access token, pida el grant type `client_credentials` para un cliente confidencial cuyo scope registrado sea exactamente `ssf.manage`, el registro deberá aceptar ese grant type; si pide cualquier otro scope, se aplica FR-021. | BR-002 y BR-003 (excepción); BR-020 de `audit-and-security`; Usuario, 2026-12-08 (respuesta a OQ-035). `authorization` vuelve a comprobarlo en el endpoint de token (FR-145 de `authorization`). | prueba |
+| FR-102 | Cuando el registro guarde un evento de auditoría de suspensión, reactivación, revocación, promoción, degradación, eliminación o rotación de `client_secret`, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. | BR-023; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto). | prueba |
+| FR-103 | Cuando un cliente se suspenda, se reactive, pase a revocado por el administrador o se elimine, el registro deberá hacer llegar el aviso a `audit-and-security` con el `client_id` mediante el evento publicado por FR-102. | BR-023; FR-063 a FR-066 y FR-073 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); la eliminación por el propio cliente (FR-065) cuenta como eliminación (Usuario, 2026-12-08). | prueba |
+| FR-104 | Mientras `audit-and-security` responda que una IP está bloqueada, el registro deberá responder a las peticiones de esa IP al endpoint de registro con código 429 y la cabecera `Retry-After` igual a los segundos que faltan para que expire el bloqueo, sin procesar la petición. | BR-024; FR-025 y FR-028 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
+| FR-105 | Si la consulta «¿IP bloqueada?» a `audit-and-security` no responde en 2 segundos o devuelve un error, entonces el registro deberá atender la petición como si la IP no estuviera bloqueada y registrar el fallo de la consulta en su log. | BR-024; FR-029 de `audit-and-security` (falla abierta). | prueba |
+| FR-106 | El registro deberá incluir en todas sus respuestas HTTP las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-025; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
+| FR-107 | Cuando un contexto interno consulte un cliente por `client_id`, el registro deberá incluir en la respuesta de FR-085 su origen del registro (abierto o con token). | BR-003; `authorization` lo necesita para FR-145 de ese contexto (Usuario, 2026-12-08, respuesta a OQ-035). | prueba |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -339,8 +357,8 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | ID | Regla | Aplica a | Fuente |
 |---|---|---|---|
 | BR-001 | Todo cliente nace con nivel de confianza tercero. Solo el administrador lo promueve a propio o lo degrada a tercero. | FR-005, FR-080, FR-081 | Usuario, 2026-11-23 |
-| BR-002 | Un cliente de registro abierto queda como tercero y no puede usar `client_credentials`, ni al registrarse ni en actualizaciones posteriores. | FR-007, FR-021, FR-040 | Usuario, 2026-11-23 |
-| BR-003 | `client_credentials` solo se admite en clientes confidenciales registrados con initial access token. La única capacidad extra del token es esa. | FR-008, FR-021, FR-022 | Usuario, 2026-11-23 |
+| BR-002 | Un cliente de registro abierto queda como tercero y no puede usar `client_credentials`, ni al registrarse ni en actualizaciones posteriores. Excepción (BR-020 de `audit-and-security`): un cliente confidencial de registro abierto puede registrar `client_credentials` si su scope registrado es exactamente `ssf.manage`, al registrarse o en una actualización. | FR-007, FR-021, FR-040, FR-101 | Usuario, 2026-11-23; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); Usuario, 2026-12-08 (OQ-035) |
+| BR-003 | `client_credentials` solo se admite en clientes confidenciales registrados con initial access token. La única capacidad extra del token es esa. Excepción (BR-020 de `audit-and-security`): un cliente confidencial registrado sin initial access token puede usar `client_credentials` si su scope registrado es exactamente `ssf.manage`; `authorization` rechaza con `invalid_scope` cualquier otro scope pedido con `client_credentials` por ese cliente (FR-145 de `authorization`). | FR-008, FR-021, FR-022, FR-101, FR-107 | Usuario, 2026-11-23; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); Usuario, 2026-12-08 (OQ-035) |
 | BR-004 | Un initial access token sirve para un solo intento de registro, aunque ese intento falle en la validación, y expira 24 horas después de emitido. El administrador puede revocarlo mientras no se haya usado. | FR-009, FR-010, FR-011, FR-071, FR-072, FR-090 | Usuario, 2026-11-23 |
 | BR-005 | Una dirección IP puede completar como máximo 5 registros por hora, sumando los abiertos y los con token. | FR-053, FR-054 | Usuario, 2026-11-23 |
 | BR-006 | El catálogo de scopes define una lista de scopes permitidos por nivel de confianza. Los scopes pedidos fuera de esa lista se recortan, no se rechazan. | FR-037, FR-038 | Usuario, 2026-11-23 |
@@ -358,8 +376,11 @@ N/A — el MVP no tiene interfaz gráfica; las tres interfaces son API. La conso
 | BR-018 | El administrador no modifica los metadatos de un cliente; solo el propio cliente los cambia (RFC 7592). | FR-057, FR-074 | Usuario, 2026-11-23 (OQ-016) |
 | BR-019 | La consulta de los contextos internos es síncrona: si un cliente está revocado, no obtiene acceso desde ese momento. | FR-085, FR-086 | Usuario, 2026-11-23 (OQ-017) |
 | BR-020 | No se admiten metadatos con etiqueta de idioma (por ejemplo, `client_name#es`); se tratan como metadatos no reconocidos (FR-013). | FR-013 | Usuario, 2026-11-23 (OQ-018) |
-| BR-021 | Los scopes base son `openid`, `profile`, `email` y `offline_access` (este último, por BR-010 de `authorization`, 2026-11-24). El nivel tercero solo permite los scopes base. El nivel propio permite todos los scopes del catálogo. Un scope que no está en el catálogo no está permitido para ningún nivel. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider. | FR-037, FR-039, FR-082 | Usuario, 2026-11-23 (OQ-001) |
+| BR-021 | Los scopes base son `openid`, `profile`, `email` y `offline_access` (este último, por BR-010 de `authorization`, 2026-11-24). El nivel tercero solo permite los scopes base. El nivel propio permite todos los scopes del catálogo. Un scope que no está en el catálogo no está permitido para ningún nivel. Los scopes del catálogo distintos de los base se definirán cuando existan los demás bounded contexts del Identity Provider. Excepción (BR-020 de `audit-and-security`): el scope `ssf.manage` forma parte del catálogo y ambos niveles lo permiten a un cliente confidencial, sea `propio` o `tercero`. | FR-037, FR-039, FR-082, FR-100 | Usuario, 2026-11-23 (OQ-001) |; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)
 | BR-022 | La API de administración rechaza con un cuerpo JSON `{error, error_description}` y estos códigos y errores, comunes con la API de administración de `key-management` (BR-014 de ese contexto): 401 `unauthenticated` o, si un administrador se autenticó sin `mfa`, 401 `insufficient_user_authentication` (RFC 9470); 403 `forbidden`; 400 `invalid_request` (solicitud mal formada); 404 `not_found`; 409 `invalid_state_transition` (cliente revocado o transición inexistente) o `client_has_no_secret`. | FR-070, FR-078, FR-079, FR-084, FR-094, FR-096 | Usuario, 2026-11-24 (OQ-026); Usuario, 2026-12-03 |
+| BR-023 | Los eventos de auditoría de suspensión, reactivación, revocación, promoción, degradación, eliminación y rotación de `client_secret` se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. Los de suspensión, reactivación, revocación y eliminación son además los avisos del ciclo de vida del cliente para `audit-and-security`. La auditoría local sigue siendo la fuente de verdad. La eliminación por el propio cliente cuenta como eliminación (Usuario, 2026-12-08). Los avisos a `consent-and-grants` (FR-097 a FR-099) no cambian. | FR-102, FR-103 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001, BR-002 y BR-018 de `audit-and-security` |
+| BR-024 | Bloqueo global de IP: antes de procesar una petición al endpoint de registro, el registro pregunta a `audit-and-security` «¿IP bloqueada?» con 2 segundos de espera; si está bloqueada responde 429 con `Retry-After` igual a los segundos restantes; ante error o tiempo agotado falla abierto (atiende la petición y lo registra en su log). El límite propio de BR-005 se conserva. | FR-104, FR-105 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-009 y BR-011 de `audit-and-security` |
+| BR-025 | Todas las respuestas HTTP del registro incluyen las cabeceras de seguridad comunes de BR-010 de `audit-and-security`. | FR-106 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-010 de `audit-and-security` |
 
 ### Flujos
 
@@ -504,6 +525,10 @@ sequenceDiagram
 | Fallo externo | `jwks_uri` inaccesible o sin claves válidas al registrar o actualizar | 400 `invalid_client_metadata` | FR-092 |
 | Fallo externo | `consent-and-grants` no confirma un aviso de revocación o de cambio de nivel de confianza | Se reintenta a 1 segundo duplicando el intervalo hasta 5 minutos, sin límite de intentos, hasta que lo confirme | FR-099 |
 | Fallo externo | Falla el almacenamiento al crear el cliente | No se devuelve 201, no se marca el initial access token como usado y no se emite evento | FR-001, FR-009 |
+| Límites | Una IP bloqueada por `audit-and-security` pide registrar un cliente | 429 con `Retry-After` igual a los segundos que faltan del bloqueo, sin crear el cliente | FR-104 |
+| Fallo externo | `audit-and-security` no responde «¿IP bloqueada?» en 2 segundos o devuelve un error | Se atiende el registro como si la IP no estuviera bloqueada y se registra el fallo en el log | FR-105 |
+| Validación | Registro abierto confidencial con `client_credentials` y scopes «openid ssf.manage» | 400 `invalid_client_metadata` (el scope debe ser exactamente `ssf.manage`) | FR-021, FR-101 |
+| Fallo externo | El proceso termina después de confirmar la transacción y antes de entregar el evento a `audit-and-security` | El evento queda en el outbox del esquema propio y se entrega después, al menos una vez | FR-102, FR-103 |
 
 ## 14. Requisitos no funcionales
 
@@ -532,11 +557,15 @@ sequenceDiagram
 | Consulta para contextos internos | Datos del cliente y verificación del secreto | Contrato síncrono (BR-019); detalle por definir con `authorization` |
 | Avisos a `consent-and-grants` | Revocación y cambio de nivel de confianza de un cliente, con reintentos hasta confirmarse | FR-097 a FR-099; [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, FR-040, FR-042, FR-043 y FR-051 |
 | Contexto `key-management` | Catálogo de algoritmos que admite el Identity Provider | [SPEC de key-management](../key-management/SPEC.md), FR-030 |
+| `EventBus` (salida, Transactional Outbox) | Eventos de seguridad y avisos del ciclo de vida del cliente para `audit-and-security` | FR-102, FR-103; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto); BR-001 y FR-063 a FR-067 de [audit-and-security](../audit-and-security/SPEC.md) |
+| «¿IP bloqueada?» de `audit-and-security` | Bloqueo global de IP en el endpoint de registro | FR-104, FR-105; FR-025 y FR-029 de `audit-and-security` |
+| Cabeceras de seguridad comunes | Cabeceras de toda respuesta HTTP | FR-106; FR-030 a FR-035 de `audit-and-security` |
 
 ## 16. Consideraciones de entrega
 
 - **Migración:** N/A — no hay clientes existentes; es el primer bounded context del Identity Provider.
 - **Despliegue:** los clientes propios de Yimall se registran por el protocolo (registro con token cuando necesiten `client_credentials`) y el administrador los promueve a propios. El catálogo de scopes se publica con la configuración del despliegue.
+- **Dependencia de arquitectura:** FR-102 y FR-103 dependen de [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Propuesto).
 - **Reversión:** como los clientes revocados se conservan y los `client_id` no se reutilizan, revertir una versión no pierde datos. El efecto de revertir el catálogo de scopes sobre los scopes ya registrados es la pregunta OQ-031.
 
 ## 17. Preguntas abiertas
@@ -577,14 +606,15 @@ sequenceDiagram
 | OQ-032 | ¿Qué responde el registro si el administrador intenta revocar un initial access token ya usado o expirado? | Usuario | Caso límite de FR-090 | abierta | — |
 | OQ-033 | ¿Se consume el initial access token cuando el registro se rechaza por el límite de BR-005 (429) o por un `software_statement` (FR-014)? | Usuario | Casos límite de FR-011, FR-014 y FR-053 | abierta | — |
 | OQ-034 | ¿La consulta de eventos de auditoría (FR-091) admite filtros (por cliente, tipo o fechas) o paginación? | Usuario | Detalle de FR-091 | abierta | — |
+| OQ-035 | BR-020 de `audit-and-security` permite a un cliente confidencial registrado sin initial access token usar `client_credentials` solo con el scope `ssf.manage`. ¿Quién garantiza esa restricción y cómo: `authorization` en el endpoint de token (con qué error si pide otro scope; hoy FR-072 de `authorization` está bloqueado por su OQ-002) o el registro al aceptar los metadatos? | Usuario / `authorization` | FR-101 (uso del grant), US-025 | respondida (2026-12-08) | Lo garantizan los dos contextos: el registro acepta `client_credentials` sin initial access token solo si el scope registrado es exactamente `ssf.manage` (FR-101) y `authorization` rechaza con 400 `invalid_scope` cualquier otro scope pedido con `client_credentials` por ese cliente (FR-145 de ese contexto; RFC 6749, sección 5.2); el registro informa el origen del registro (FR-107). |
 
 ## 18. Trazabilidad
 
 ### Requisitos → historias de usuario
 
-Historias `ready` (20): US-001, US-002, US-003, US-004, US-005, US-006, US-007, US-008, US-009, US-010, US-011, US-012, US-014, US-015, US-016, US-017, US-018, US-019, US-020, US-021.
+Historias `ready` (15): US-001, US-003, US-006, US-007, US-009, US-010, US-011, US-014, US-015, US-016, US-017, US-019, US-020, US-021, US-025.
 
-Historias `draft` (3): US-013, US-022, US-023.
+Historias `draft` (10): US-002, US-004, US-005, US-008, US-012, US-013, US-018, US-022, US-023, US-024.
 
 | Requisito | Historias de usuario | Estado |
 |---|---|---|
@@ -608,7 +638,7 @@ Historias `draft` (3): US-013, US-022, US-023.
 | FR-018 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
 | FR-019 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
 | FR-020 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
-| FR-021 | [US-002](user-stories/US-002-grant-and-response-types.md) | cubierto |
+| FR-021 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
 | FR-022 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
 | FR-023 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
 | FR-024 | [US-004](user-stories/US-004-client-authentication-methods.md) | cubierto |
@@ -624,7 +654,7 @@ Historias `draft` (3): US-013, US-022, US-023.
 | FR-034 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
 | FR-035 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
 | FR-036 | [US-003](user-stories/US-003-redirect-uri-validation.md) | cubierto |
-| FR-037 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
+| FR-037 | [US-005](user-stories/US-005-scope-trimming.md), [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
 | FR-038 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
 | FR-039 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
 | FR-040 | [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
@@ -687,9 +717,17 @@ Historias `draft` (3): US-013, US-022, US-023.
 | FR-097 | [US-023](user-stories/US-023-consent-and-grants-notices.md) | cubierto |
 | FR-098 | [US-023](user-stories/US-023-consent-and-grants-notices.md) | cubierto |
 | FR-099 | [US-023](user-stories/US-023-consent-and-grants-notices.md) | cubierto |
+| FR-100 | [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
+| FR-101 | [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
+| FR-107 | [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
+| FR-102 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
+| FR-103 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
+| FR-104 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
+| FR-105 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
+| FR-106 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-open-registration.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
-| BR-002 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-012](user-stories/US-012-update-client-registration.md) | cubierto |
-| BR-003 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-008](user-stories/US-008-token-registration.md) | cubierto |
+| BR-002 | [US-002](user-stories/US-002-grant-and-response-types.md), [US-012](user-stories/US-012-update-client-registration.md), [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
+| BR-003 | [US-004](user-stories/US-004-client-authentication-methods.md), [US-008](user-stories/US-008-token-registration.md), [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
 | BR-004 | [US-008](user-stories/US-008-token-registration.md), [US-015](user-stories/US-015-issue-initial-access-token.md) | cubierto |
 | BR-005 | [US-009](user-stories/US-009-open-registration-rate-limit.md) | cubierto |
 | BR-006 | [US-005](user-stories/US-005-scope-trimming.md) | cubierto |
@@ -707,8 +745,11 @@ Historias `draft` (3): US-013, US-022, US-023.
 | BR-018 | [US-016](user-stories/US-016-admin-client-queries.md) | cubierto |
 | BR-019 | [US-020](user-stories/US-020-internal-client-lookup.md) | cubierto |
 | BR-020 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
-| BR-021 | [US-005](user-stories/US-005-scope-trimming.md), [US-018](user-stories/US-018-admin-trust-level.md) | cubierto |
+| BR-021 | [US-005](user-stories/US-005-scope-trimming.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-025](user-stories/US-025-ssf-manage-exception.md) | cubierto |
 | BR-022 | [US-015](user-stories/US-015-issue-initial-access-token.md), [US-016](user-stories/US-016-admin-client-queries.md), [US-017](user-stories/US-017-admin-client-status.md), [US-018](user-stories/US-018-admin-trust-level.md), [US-019](user-stories/US-019-admin-secret-rotation.md) | cubierto |
+| BR-023 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
+| BR-024 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
+| BR-025 | [US-024](user-stories/US-024-audit-and-security-integration.md) | cubierto |
 | NFR-001 | [US-022](user-stories/US-022-quality-and-conformance.md) | cubierto |
 | NFR-002 | [US-001](user-stories/US-001-open-registration.md) | cubierto |
 | NFR-003 | [US-021](user-stories/US-021-audit-trail.md) | cubierto |
@@ -748,3 +789,5 @@ Historias `draft` (3): US-013, US-022, US-023.
 | 0.8.0 | 2026-12-03 | RFC 9470 en la API de administración (Usuario, 2026-12-03; BR-021 de `identity-and-accounts`): añadido FR-096; modificados FR-070 y BR-022. US-015, US-016, US-017, US-018, US-019 pendientes de re-aprobación | Usuario y Claude |
 | 0.8.1 | 2026-12-06 | El usuario aprueba de nuevo US-015 a US-019 (pasan a `ready`); en sus escenarios de RFC 9470, `acr_values="mfa"` va entre comillas como en FR-096. Corregida la lista de historias por estado (US-007 es `ready`) y eliminado el bloque duplicado e incompleto de la matriz de trazabilidad | Usuario y Claude |
 | 0.9.0 | 2026-12-06 | Cambios exigidos por el SPEC de `consent-and-grants` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-06 (SPEC de consent-and-grants v0.2.0)): añadidos FR-097 (aviso de revocación de un cliente), FR-098 (aviso de cambio de nivel de confianza) y FR-099 (reintentos hasta confirmarse, mismo criterio que FR-050 de `identity-and-accounts`). La dependencia con `consent-and-grants` cita sus BR-002 y BR-008; actualizados actores, casos límite, interfaces y trazabilidad; añadida US-023 | Usuario y Claude |
+| 0.10.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). Añadidos FR-100 (`ssf.manage` en clientes confidenciales de cualquier nivel), FR-101 (`client_credentials` con `ssf.manage` sin initial access token), FR-102 (publicación de eventos de seguridad por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-103 (avisos de suspensión, reactivación, revocación y eliminación a `audit-and-security`), FR-104 y FR-105 (bloqueo global de IP en el endpoint de registro, con falla abierta), FR-106 (cabeceras de seguridad comunes), BR-023 a BR-025 y OQ-035. Modificados BR-002, BR-003 y BR-021 (excepción de `ssf.manage`), FR-021 y FR-037. Actualizados actores, glosario, dependencias, casos límite, interfaces, entrega y trazabilidad. US-002, US-004, US-005, US-008, US-012 y US-018 pasan a `draft` pendientes de re-aprobación; añadidas US-024 y US-025 | Usuario y Claude |
+| 0.10.1 | 2026-12-08 | Respuesta a OQ-035 (Usuario, 2026-12-08): lo garantizan el registro y `authorization`. Modificados FR-101 (`client_credentials` sin initial access token solo si el scope registrado es exactamente `ssf.manage`), BR-002 y BR-003; añadido FR-107 (la consulta interna incluye el origen del registro, para FR-145 de `authorization`). El usuario aprueba las inferencias de la v0.10.0: fuente añadida en FR-021, FR-037, FR-103 y BR-023, sin cambio de comportamiento. US-025 actualizada y pasa a `ready` | Usuario y Claude |

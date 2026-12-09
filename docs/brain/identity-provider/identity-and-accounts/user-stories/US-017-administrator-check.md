@@ -15,7 +15,7 @@
 
 ## Contexto
 
-`client-registry`, `key-management`, `authentication`, `authorization` y este contexto usan la misma comprobación. El rol se consulta en cada solicitud, así que retirarlo surte efecto con tokens vigentes. La falta de `mfa` tiene respuesta propia para que el cliente pida más autenticación (RFC 9470).
+`client-registry`, `key-management`, `authentication`, `authorization`, `audit-and-security` (FR-008 de ese contexto, añadido el 2026-12-07) y este contexto usan la misma comprobación. El rol se consulta en cada solicitud, así que retirarlo surte efecto con tokens vigentes. La falta de `mfa` tiene respuesta propia para que el cliente pida más autenticación (RFC 9470).
 
 ## Criterios de aceptación
 

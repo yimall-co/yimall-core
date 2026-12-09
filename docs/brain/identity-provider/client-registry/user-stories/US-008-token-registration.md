@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `draft` (era `ready`; BR-003 modificada el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-008, FR-009, FR-010, FR-011, BR-003, BR-004 |
 | Depende de | US-001, US-015 (emisión del initial access token) |
@@ -20,6 +20,8 @@ Un **registro con token** es una solicitud al endpoint de registro que presenta 
 El cliente creado guarda origen del registro "con token" (FR-006, [US-001](US-001-open-registration.md)). Un cliente máquina a máquina no usa `authorization_code`, así que no necesita `redirect_uris` y debe enviar `response_types: []` ([US-002](US-002-grant-and-response-types.md)).
 
 Todo registro con token cuenta, igual que los abiertos, para el límite de 5 registros por hora por dirección IP (FR-054, BR-005); ese límite se verifica en [US-009](US-009-open-registration-rate-limit.md).
+
+**Cambio 2026-12-07:** BR-003 cambia con la excepción de `ssf.manage` (BR-020 de `audit-and-security`): un cliente confidencial puede registrar `ssf.manage` sea cual sea su nivel y, sin initial access token, `client_credentials` para usarlo solo con ese scope. Esa excepción se verifica en [US-025](US-025-ssf-manage-exception.md); los escenarios de esta historia siguen valiendo fuera de ella.
 
 ## Criterios de aceptación
 
