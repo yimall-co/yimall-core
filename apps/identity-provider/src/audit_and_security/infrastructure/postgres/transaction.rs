@@ -3,25 +3,32 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use sea_orm::sea_query::{Expr, OnConflict};
+use sea_orm::sea_query::{Expr, ExprTrait, OnConflict};
 use sea_orm::{
 	ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, DbBackend, EntityTrait, QueryFilter,
 	QueryOrder, QuerySelect, Statement,
 };
 
 use super::codec::{
-	alert_to_active, delivery_to_active, event_to_active, ip_block_from_model, ip_block_to_active,
-	to_datetime, to_timestamp,
+	alert_to_active, audit_to_active, delivery_to_active, event_from_model, event_to_active,
+	ip_block_from_model, ip_block_to_active, pending_set_to_active, stream_from_model,
+	stream_to_active, to_datetime, to_timestamp,
 };
-use super::entity::{alert, central_event, ip_block, processed_event, webhook_delivery};
+use super::entity::{
+	account_client, alert, audit_event, central_event, ip_block, pending_set, processed_event,
+	stream, webhook_delivery,
+};
 use super::pool::PgPool;
 use super::session::Session;
 use crate::audit_and_security::application::ports::{
-	DetectionWindowReader, EventSelector, ProcessedEvents, Transaction, UnitOfWork, WindowCount,
+	CorrelatedEventReader, DetectionWindowReader, EventSelector, ProcessedEvents, Transaction,
+	UnitOfWork, WindowCount,
 };
 use crate::audit_and_security::domain::{
-	Alert, AlertRepository, AlertSubject, CentralEvent, CentralEventRepository, ClientIp,
-	DetectionType, DetectionWindow, IpBlock, IpBlockRepository, Subject, WebhookDelivery,
+	AccountClientRepository, Alert, AlertRepository, AlertSubject, AuditEvent,
+	AuditEventRepository, CentralEvent, CentralEventRepository, ClientId, ClientIp, DetectionType,
+	DetectionWindow, EventType, IpBlock, IpBlockRepository, OriginContext, PendingSet,
+	PendingSetRepository, SetState, Stream, StreamRepository, Subject, WebhookDelivery,
 	WebhookDeliveryRepository,
 };
 use crate::outbox::EventId;
@@ -58,10 +65,22 @@ impl UnitOfWork for PostgresUnitOfWork {
 			alerts: PgAlerts {
 				session: Arc::clone(&session),
 			},
+			audit: PgAudit {
+				session: Arc::clone(&session),
+			},
 			ip_blocks: PgIpBlocks {
 				session: Arc::clone(&session),
 			},
 			deliveries: PgWebhookDeliveries {
+				session: Arc::clone(&session),
+			},
+			streams: PgStreams {
+				session: Arc::clone(&session),
+			},
+			pending_sets: PgPendingSets {
+				session: Arc::clone(&session),
+			},
+			account_clients: PgAccountClients {
 				session: Arc::clone(&session),
 			},
 			session,
@@ -76,8 +95,12 @@ struct PostgresTransaction {
 	events: PgCentralEvents,
 	processed: PgProcessedEvents,
 	alerts: PgAlerts,
+	audit: PgAudit,
 	ip_blocks: PgIpBlocks,
 	deliveries: PgWebhookDeliveries,
+	streams: PgStreams,
+	pending_sets: PgPendingSets,
+	account_clients: PgAccountClients,
 	session: Arc<Session>,
 }
 
@@ -95,12 +118,32 @@ impl Transaction for PostgresTransaction {
 		&mut self.alerts
 	}
 
+	fn audit_events(&mut self) -> &mut dyn AuditEventRepository {
+		&mut self.audit
+	}
+
 	fn ip_blocks(&mut self) -> &mut dyn IpBlockRepository {
 		&mut self.ip_blocks
 	}
 
 	fn webhook_deliveries(&mut self) -> &mut dyn WebhookDeliveryRepository {
 		&mut self.deliveries
+	}
+
+	fn streams(&mut self) -> &mut dyn StreamRepository {
+		&mut self.streams
+	}
+
+	fn pending_sets(&mut self) -> &mut dyn PendingSetRepository {
+		&mut self.pending_sets
+	}
+
+	fn account_clients(&mut self) -> &mut dyn AccountClientRepository {
+		&mut self.account_clients
+	}
+
+	fn correlated_events(&mut self) -> &mut dyn CorrelatedEventReader {
+		&mut self.events
 	}
 
 	fn detection_window(&mut self) -> &mut dyn DetectionWindowReader {
@@ -112,13 +155,27 @@ impl Transaction for PostgresTransaction {
 			events,
 			processed,
 			alerts,
+			audit,
 			ip_blocks,
 			deliveries,
+			streams,
+			pending_sets,
+			account_clients,
 			session,
 		} = *self;
 		// Los repositorios comparten la sesión: se sueltan para poder
 		// consumirla al confirmar.
-		drop((events, processed, alerts, ip_blocks, deliveries));
+		drop((
+			events,
+			processed,
+			alerts,
+			audit,
+			ip_blocks,
+			deliveries,
+			streams,
+			pending_sets,
+			account_clients,
+		));
 		match Arc::try_unwrap(session) {
 			Ok(session) => session.commit().await,
 			Err(_) => Err(DomainError::unavailable(
@@ -290,6 +347,23 @@ impl AlertRepository for PgAlerts {
 	}
 }
 
+struct PgAudit {
+	session: Arc<Session>,
+}
+
+#[async_trait]
+impl AuditEventRepository for PgAudit {
+	async fn append(&mut self, event: &AuditEvent) -> Result<(), DomainError> {
+		let row = audit_to_active(event)?;
+		self.session.track(
+			audit_event::Entity::insert(row)
+				.exec_without_returning(self.session.txn())
+				.await,
+		)?;
+		Ok(())
+	}
+}
+
 struct PgIpBlocks {
 	session: Arc<Session>,
 }
@@ -354,6 +428,214 @@ impl WebhookDeliveryRepository for PgWebhookDeliveries {
 		self.session.track(
 			webhook_delivery::Entity::insert(row)
 				.exec_without_returning(self.session.txn())
+				.await,
+		)?;
+		Ok(())
+	}
+}
+
+struct PgStreams {
+	session: Arc<Session>,
+}
+
+#[async_trait]
+impl StreamRepository for PgStreams {
+	/// `ON CONFLICT (client_id) DO NOTHING`: el segundo stream del mismo
+	/// cliente no es un error ni aborta la transacción (FR-039).
+	async fn insert_if_absent(&mut self, new: &Stream) -> Result<bool, DomainError> {
+		let row = stream_to_active(new)?;
+		let inserted = self.session.track(
+			stream::Entity::insert(row)
+				.on_conflict(
+					OnConflict::column(stream::Column::ClientId)
+						.do_nothing()
+						.to_owned(),
+				)
+				.exec_without_returning(self.session.txn())
+				.await,
+		)?;
+		Ok(inserted > 0)
+	}
+
+	/// `SELECT … FOR UPDATE`: quien cambie, suspenda o elimine el mismo
+	/// stream espera a esta transacción.
+	async fn lock_by_client(
+		&mut self,
+		client_id: &ClientId,
+	) -> Result<Option<Stream>, DomainError> {
+		let row = self.session.track(
+			stream::Entity::find()
+				.filter(stream::Column::ClientId.eq(client_id.as_str()))
+				.lock_exclusive()
+				.one(self.session.txn())
+				.await,
+		)?;
+		row.map(stream_from_model).transpose()
+	}
+
+	/// Actualiza todo lo mutable; la identidad (`client_id`) y `created_at`
+	/// no cambian.
+	async fn save(&mut self, saved: &Stream) -> Result<(), DomainError> {
+		let row = stream_to_active(saved)?;
+		let (Set(method), Set(endpoint), Set(events), Set(status), Set(admin), Set(from), Set(at)) = (
+			row.delivery_method,
+			row.endpoint_url,
+			row.events_requested,
+			row.status,
+			row.disabled_by_admin,
+			row.suspended_from,
+			row.updated_at,
+		) else {
+			return Err(DomainError::unavailable("stream sin valores"));
+		};
+		let result = self.session.track(
+			stream::Entity::update_many()
+				.col_expr(stream::Column::DeliveryMethod, Expr::value(method))
+				.col_expr(stream::Column::EndpointUrl, Expr::value(endpoint))
+				.col_expr(stream::Column::EventsRequested, Expr::value(events))
+				.col_expr(stream::Column::Status, Expr::value(status))
+				.col_expr(stream::Column::DisabledByAdmin, Expr::value(admin))
+				.col_expr(stream::Column::SuspendedFrom, Expr::value(from))
+				.col_expr(stream::Column::UpdatedAt, Expr::value(at))
+				.filter(stream::Column::ClientId.eq(saved.client_id().as_str()))
+				.exec(self.session.txn())
+				.await,
+		)?;
+		if result.rows_affected == 0 {
+			return Err(DomainError::unavailable("stream desconocido"));
+		}
+		Ok(())
+	}
+
+	async fn delete(&mut self, client_id: &ClientId) -> Result<bool, DomainError> {
+		let result = self.session.track(
+			stream::Entity::delete_many()
+				.filter(stream::Column::ClientId.eq(client_id.as_str()))
+				.exec(self.session.txn())
+				.await,
+		)?;
+		Ok(result.rows_affected > 0)
+	}
+}
+
+#[async_trait]
+impl CorrelatedEventReader for PgCentralEvents {
+	/// Eventos del origen y los tipos dados cuya carga trae esa
+	/// `correlation_id` (índice de expresión de la migración 9).
+	async fn with_correlation(
+		&mut self,
+		origin: OriginContext,
+		types: &[EventType],
+		correlation_id: &str,
+	) -> Result<Vec<CentralEvent>, DomainError> {
+		if types.is_empty() {
+			return Ok(Vec::new());
+		}
+		let names: Vec<&str> = types.iter().map(EventType::as_str).collect();
+		let rows = self.session.track(
+			central_event::Entity::find()
+				.filter(central_event::Column::SourceContext.eq(origin.as_str()))
+				.filter(central_event::Column::EventType.is_in(names))
+				.filter(Expr::cust("payload ->> 'correlation_id'").eq(correlation_id))
+				.order_by_asc(central_event::Column::Id)
+				.all(self.session.txn())
+				.await,
+		)?;
+		rows.into_iter().map(event_from_model).collect()
+	}
+}
+
+struct PgPendingSets {
+	session: Arc<Session>,
+}
+
+#[async_trait]
+impl PendingSetRepository for PgPendingSets {
+	async fn insert(&mut self, set: &PendingSet) -> Result<(), DomainError> {
+		let row = pending_set_to_active(set)?;
+		self.session.track(
+			pending_set::Entity::insert(row)
+				.exec_without_returning(self.session.txn())
+				.await,
+		)?;
+		Ok(())
+	}
+
+	/// Borra todos los SETs del cliente (el stream ya no existe) y cuenta
+	/// los que estaban pendientes de entrega.
+	async fn discard_for_client(&mut self, client_id: &ClientId) -> Result<u64, DomainError> {
+		let pending = self.session.track(
+			pending_set::Entity::find()
+				.select_only()
+				.column_as(Expr::cust("count(*)"), "pending")
+				.filter(pending_set::Column::ClientId.eq(client_id.as_str()))
+				.filter(pending_set::Column::State.eq(SetState::Pending.as_str()))
+				.into_tuple::<i64>()
+				.one(self.session.txn())
+				.await,
+		)?;
+		self.session.track(
+			pending_set::Entity::delete_many()
+				.filter(pending_set::Column::ClientId.eq(client_id.as_str()))
+				.exec(self.session.txn())
+				.await,
+		)?;
+		Ok(u64::try_from(pending.unwrap_or(0)).unwrap_or(0))
+	}
+}
+
+struct PgAccountClients {
+	session: Arc<Session>,
+}
+
+#[async_trait]
+impl AccountClientRepository for PgAccountClients {
+	/// `ON CONFLICT DO NOTHING` sobre (`sub`, `client_id`): repetir no
+	/// duplica.
+	async fn remember(
+		&mut self,
+		sub: &Subject,
+		clients: &[ClientId],
+		at: Timestamp,
+	) -> Result<(), DomainError> {
+		for client in clients {
+			let row = account_client::ActiveModel {
+				id: sea_orm::ActiveValue::NotSet,
+				sub: Set(sub.as_str().to_owned()),
+				client_id: Set(client.as_str().to_owned()),
+				stored_at: Set(to_datetime(at)?),
+			};
+			self.session.track(
+				account_client::Entity::insert(row)
+					.on_conflict(OnConflict::new().do_nothing().to_owned())
+					.exec_without_returning(self.session.txn())
+					.await,
+			)?;
+		}
+		Ok(())
+	}
+
+	async fn recall(&mut self, sub: &Subject) -> Result<Vec<ClientId>, DomainError> {
+		let rows = self.session.track(
+			account_client::Entity::find()
+				.filter(account_client::Column::Sub.eq(sub.as_str()))
+				.order_by_asc(account_client::Column::Id)
+				.all(self.session.txn())
+				.await,
+		)?;
+		rows.into_iter()
+			.map(|row| {
+				ClientId::parse(&row.client_id)
+					.map_err(|_| DomainError::unavailable("dato almacenado ilegible"))
+			})
+			.collect()
+	}
+
+	async fn forget(&mut self, sub: &Subject) -> Result<(), DomainError> {
+		self.session.track(
+			account_client::Entity::delete_many()
+				.filter(account_client::Column::Sub.eq(sub.as_str()))
+				.exec(self.session.txn())
 				.await,
 		)?;
 		Ok(())

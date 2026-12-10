@@ -1,5 +1,6 @@
 //! Bloqueo de una IP dentro de la transacción de la ingesta (FR-023, FR-082).
 
+use super::audit_facts::{ip_block_expired, ip_blocked};
 use super::ports::Transaction;
 use crate::audit_and_security::domain::{AlertId, ClientIp, IpBlock, IpBlockId};
 use crate::outbox::EventId;
@@ -18,17 +19,30 @@ pub(super) async fn block_ip(
 	now: Timestamp,
 ) -> Result<(), DomainError> {
 	let internal = |_| DomainError::unavailable("no se pudo bloquear la IP");
-	let blocks = tx.ip_blocks();
-	if let Some(mut open) = blocks.lock_open(ip).await? {
+	if let Some(mut open) = tx.ip_blocks().lock_open(ip).await? {
 		if open.is_active(now) {
 			open.restart(now).map_err(internal)?;
-			return blocks.save(&open).await;
+			tx.ip_blocks().save(&open).await?;
+			// FR-068: el reinicio de un bloqueo vigente también es «IP
+			// bloqueada automáticamente» por la nueva alerta.
+			return tx
+				.audit_events()
+				.append(&ip_blocked(ip, alert_id, now)?)
+				.await;
 		}
-		open.settle(now);
-		blocks.save(&open).await?;
+		// Un tramo vencido y sin cerrar termina aquí por expiración.
+		if open.settle(now) {
+			tx.ip_blocks().save(&open).await?;
+			tx.audit_events()
+				.append(&ip_block_expired(ip, open.expires_at())?)
+				.await?;
+		}
 	}
 	let id = IpBlockId::parse(EventId::generate()?.as_str()).map_err(internal)?;
-	blocks
+	tx.ip_blocks()
 		.save(&IpBlock::start(id, *ip, alert_id.clone(), now))
+		.await?;
+	tx.audit_events()
+		.append(&ip_blocked(ip, alert_id, now)?)
 		.await
 }

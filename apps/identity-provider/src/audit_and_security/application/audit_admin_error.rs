@@ -20,6 +20,8 @@ pub enum AuditAdminError {
 	InvalidRequest(InvalidFilter),
 	/// 404 `not_found`: la IP no tiene un bloqueo vigente (FR-027).
 	NotFound,
+	/// 404 `not_found`: el cliente no tiene stream (FR-047, FR-048).
+	StreamNotFound,
 	/// Fallo de almacenamiento: 503 genérico, sin detalle hacia fuera.
 	Unavailable(String),
 }

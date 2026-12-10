@@ -3,22 +3,30 @@
 use async_trait::async_trait;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-	ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait,
-	FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Statement,
+	ActiveValue, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, DbBackend,
+	EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Statement,
 };
 
 use super::codec::{
-	alert_from_model, delivery_from_model, event_from_model, ip_block_from_model, to_datetime,
+	alert_from_model, audit_from_model, audit_to_active, delivery_from_model, event_from_model,
+	ip_block_from_model, pending_set_from_model, pending_set_to_active, stream_from_model,
+	to_datetime,
 };
-use super::entity::{alert, central_event, ip_block, webhook_delivery};
-use super::error::storage_error;
+use super::entity::{
+	alert, audit_event, central_event, ip_block, pending_set, stream, webhook_delivery,
+};
+use super::error::{corrupt_data, storage_error};
 use super::pool::PgPool;
 use crate::audit_and_security::application::ports::{
-	AlertFilter, AlertPage, AlertQueries, BlockStateFilter, CentralEventQueries, EventFilter,
-	EventPage, IpBlockFilter, IpBlockPage, IpBlockQueries, PAGE_SIZE, WebhookDeliveryStore,
+	AlertFilter, AlertPage, AlertQueries, AuditEventFilter, AuditEventLog, AuditEventPage,
+	AuditEventQueries, BlockStateFilter, CentralEventQueries, EventFilter, EventPage,
+	IpBlockFilter, IpBlockPage, IpBlockQueries, PAGE_SIZE, PendingSetStore, StreamQueries,
+	WebhookDeliveryStore,
 };
 use crate::audit_and_security::domain::{
-	AlertId, AlertSubject, ClientIp, IpBlock, WEBHOOK_LEASE_SECS, WebhookDelivery,
+	AlertId, AlertSubject, AuditEvent, ClientId, ClientIp, IpBlock, Jti, PendingSet,
+	SET_DELIVERY_LEASE_SECS, SET_SIGN_LEASE_SECS, SetState, Stream, WEBHOOK_LEASE_SECS,
+	WebhookDelivery,
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 
@@ -225,6 +233,92 @@ impl IpBlockQueries for PostgresIpBlockQueries {
 			.map_err(|error| storage_error(&error))?;
 		row.map(ip_block_from_model).transpose()
 	}
+
+	async fn open_expired(&self, now: Timestamp, limit: u32) -> Result<Vec<ClientIp>, DomainError> {
+		let rows = ip_block::Entity::find()
+			.filter(ip_block::Column::EndedAt.is_null())
+			.filter(ip_block::Column::ExpiresAt.lte(to_datetime(now)?))
+			.order_by_asc(ip_block::Column::ExpiresAt)
+			.order_by_asc(ip_block::Column::Id)
+			.limit(u64::from(limit))
+			.all(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		rows.into_iter()
+			.map(|row| ClientIp::parse(&row.ip).map_err(|_| corrupt_data()))
+			.collect()
+	}
+}
+
+/// Auditoría propia: registro suelto y consulta. Sentencias sueltas, sin
+/// transacción abierta ni bloqueos; la tabla solo admite inserciones.
+#[derive(Clone)]
+pub struct PostgresAuditEvents {
+	pool: PgPool,
+}
+
+impl PostgresAuditEvents {
+	pub fn new(pool: PgPool) -> Self {
+		Self { pool }
+	}
+}
+
+fn audit_condition(filter: &AuditEventFilter) -> Result<Condition, DomainError> {
+	let mut condition = Condition::all();
+	if let Some(kind) = filter.kind {
+		condition = condition.add(audit_event::Column::EventType.eq(kind.as_str()));
+	}
+	if let Some(client_id) = &filter.client_id {
+		condition = condition.add(audit_event::Column::ClientId.eq(client_id.as_str()));
+	}
+	if let Some(ip) = filter.ip {
+		condition = condition.add(audit_event::Column::Ip.eq(ip.to_string()));
+	}
+	if let Some(from) = filter.from {
+		condition = condition.add(audit_event::Column::OccurredAt.gte(to_datetime(from)?));
+	}
+	if let Some(to) = filter.to {
+		condition = condition.add(audit_event::Column::OccurredAt.lte(to_datetime(to)?));
+	}
+	Ok(condition)
+}
+
+#[async_trait]
+impl AuditEventQueries for PostgresAuditEvents {
+	async fn search(
+		&self,
+		filter: &AuditEventFilter,
+		page: u32,
+	) -> Result<AuditEventPage, DomainError> {
+		let offset = u64::from(page.max(1) - 1) * PAGE_SIZE as u64;
+		let rows = audit_event::Entity::find()
+			.filter(audit_condition(filter)?)
+			.order_by_desc(audit_event::Column::OccurredAt)
+			.order_by_desc(audit_event::Column::Id)
+			.offset(offset)
+			.limit(PAGE_SIZE as u64 + 1)
+			.all(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		let mut events = rows
+			.into_iter()
+			.map(audit_from_model)
+			.collect::<Result<Vec<_>, _>>()?;
+		let has_more = events.len() > PAGE_SIZE;
+		events.truncate(PAGE_SIZE);
+		Ok(AuditEventPage { events, has_more })
+	}
+}
+
+#[async_trait]
+impl AuditEventLog for PostgresAuditEvents {
+	async fn append(&self, event: &AuditEvent) -> Result<(), DomainError> {
+		audit_event::Entity::insert(audit_to_active(event)?)
+			.exec_without_returning(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		Ok(())
+	}
 }
 
 /// Entregas al webhook: la cola de pendientes y su resultado.
@@ -313,5 +407,247 @@ impl WebhookDeliveryStore for PostgresWebhookDeliveryStore {
 			.await
 			.map_err(|error| storage_error(&error))?;
 		row.map(delivery_from_model).transpose()
+	}
+}
+
+/// Lectura del stream de un cliente: sentencia suelta, sin `FOR UPDATE`.
+#[derive(Clone)]
+pub struct PostgresStreamQueries {
+	pool: PgPool,
+}
+
+impl PostgresStreamQueries {
+	pub fn new(pool: PgPool) -> Self {
+		Self { pool }
+	}
+}
+
+#[async_trait]
+impl StreamQueries for PostgresStreamQueries {
+	async fn find(&self, client_id: &ClientId) -> Result<Option<Stream>, DomainError> {
+		let row = stream::Entity::find()
+			.filter(stream::Column::ClientId.eq(client_id.as_str()))
+			.one(self.pool.db())
+			.await
+			.map_err(|e| storage_error(&e))?;
+		row.map(stream_from_model).transpose()
+	}
+}
+
+/// SETs pendientes fuera de la transacción de la ingesta (firma con
+/// reintentos y entrega, T-06).
+#[derive(Clone)]
+pub struct PostgresPendingSetStore {
+	pool: PgPool,
+}
+
+impl PostgresPendingSetStore {
+	pub fn new(pool: PgPool) -> Self {
+		Self { pool }
+	}
+}
+
+#[async_trait]
+impl PendingSetStore for PostgresPendingSetStore {
+	/// `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`:
+	/// dos ejecutores no toman el mismo SET; el arrendamiento empuja su
+	/// siguiente intento de firma.
+	async fn claim_unsigned_due(
+		&self,
+		now: Timestamp,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let statement = Statement::from_sql_and_values(
+			DbBackend::Postgres,
+			"UPDATE pending_sets SET next_sign_attempt_at = $2 \
+			 WHERE id IN (\
+				SELECT id FROM pending_sets \
+				WHERE state = 'pending' AND jws IS NULL AND next_sign_attempt_at <= $1 \
+				ORDER BY next_sign_attempt_at, id LIMIT $3 FOR UPDATE SKIP LOCKED) \
+			 RETURNING id, jti, client_id, event_uri, claims, jws, generated_at, state, \
+				sign_attempts, next_sign_attempt_at, delivery_attempts, \
+				next_delivery_attempt_at, resolved_at, discard_reason",
+			[
+				to_datetime(now)?.into(),
+				to_datetime(now.plus_secs(SET_SIGN_LEASE_SECS))?.into(),
+				i64::from(limit).into(),
+			],
+		);
+		let rows = self
+			.pool
+			.db()
+			.query_all_raw(statement)
+			.await
+			.map_err(|error| storage_error(&error))?;
+		let mut claimed = rows
+			.into_iter()
+			.map(|row| {
+				pending_set::Model::from_query_result(&row, "")
+					.map_err(|error| storage_error(&error))
+					.and_then(pending_set_from_model)
+			})
+			.collect::<Result<Vec<_>, _>>()?;
+		// `RETURNING` no garantiza orden: del más antiguo al más reciente.
+		claimed.sort_by_key(|set| (set.generated_at(), set.next_sign_attempt_at()));
+		Ok(claimed)
+	}
+
+	/// Actualiza lo mutable; la identidad (`jti`, `client_id`, claims y
+	/// `generated_at`) no cambia.
+	async fn save(&self, set: &PendingSet) -> Result<(), DomainError> {
+		let row = pending_set_to_active(set)?;
+		let (
+			ActiveValue::Set(jws),
+			ActiveValue::Set(state),
+			ActiveValue::Set(attempts),
+			ActiveValue::Set(next),
+			ActiveValue::Set(delivery_attempts),
+			ActiveValue::Set(next_delivery),
+			ActiveValue::Set(resolved),
+			ActiveValue::Set(reason),
+		) = (
+			row.jws,
+			row.state,
+			row.sign_attempts,
+			row.next_sign_attempt_at,
+			row.delivery_attempts,
+			row.next_delivery_attempt_at,
+			row.resolved_at,
+			row.discard_reason,
+		)
+		else {
+			return Err(DomainError::unavailable("SET sin valores"));
+		};
+		let result = pending_set::Entity::update_many()
+			.col_expr(pending_set::Column::Jws, Expr::value(jws))
+			.col_expr(pending_set::Column::State, Expr::value(state))
+			.col_expr(pending_set::Column::SignAttempts, Expr::value(attempts))
+			.col_expr(pending_set::Column::NextSignAttemptAt, Expr::value(next))
+			.col_expr(
+				pending_set::Column::DeliveryAttempts,
+				Expr::value(delivery_attempts),
+			)
+			.col_expr(
+				pending_set::Column::NextDeliveryAttemptAt,
+				Expr::value(next_delivery),
+			)
+			.col_expr(pending_set::Column::ResolvedAt, Expr::value(resolved))
+			.col_expr(pending_set::Column::DiscardReason, Expr::value(reason))
+			.filter(pending_set::Column::Jti.eq(set.jti().as_str()))
+			.exec(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		if result.rows_affected == 0 {
+			return Err(DomainError::unavailable("SET desconocido"));
+		}
+		Ok(())
+	}
+
+	async fn find(&self, jti: &Jti) -> Result<Option<PendingSet>, DomainError> {
+		let row = pending_set::Entity::find()
+			.filter(pending_set::Column::Jti.eq(jti.as_str()))
+			.one(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		row.map(pending_set_from_model).transpose()
+	}
+
+	async fn deliverable_for_client(
+		&self,
+		client_id: &ClientId,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let rows = pending_set::Entity::find()
+			.filter(pending_set::Column::ClientId.eq(client_id.as_str()))
+			.filter(pending_set::Column::State.eq(SetState::Pending.as_str()))
+			.filter(pending_set::Column::Jws.is_not_null())
+			.order_by_asc(pending_set::Column::GeneratedAt)
+			.order_by_asc(pending_set::Column::Id)
+			.limit(u64::from(limit))
+			.all(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		rows.into_iter().map(pending_set_from_model).collect()
+	}
+
+	/// `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`:
+	/// solo SETs firmados y pendientes de un stream push `enabled`; el
+	/// arrendamiento empuja su siguiente intento de entrega.
+	async fn claim_push_due(
+		&self,
+		now: Timestamp,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let statement = Statement::from_sql_and_values(
+			DbBackend::Postgres,
+			"UPDATE pending_sets SET next_delivery_attempt_at = $2 \
+			 WHERE id IN (\
+				SELECT p.id FROM pending_sets p \
+				WHERE p.state = 'pending' AND p.jws IS NOT NULL \
+				AND (p.next_delivery_attempt_at IS NULL OR p.next_delivery_attempt_at <= $1) \
+				AND EXISTS (SELECT 1 FROM streams s WHERE s.client_id = p.client_id \
+					AND s.delivery_method = 'push' AND s.status = 'enabled') \
+				ORDER BY p.generated_at, p.id LIMIT $3 FOR UPDATE OF p SKIP LOCKED) \
+			 RETURNING id, jti, client_id, event_uri, claims, jws, generated_at, state, \
+				sign_attempts, next_sign_attempt_at, delivery_attempts, \
+				next_delivery_attempt_at, resolved_at, discard_reason",
+			[
+				to_datetime(now)?.into(),
+				to_datetime(now.plus_secs(SET_DELIVERY_LEASE_SECS))?.into(),
+				i64::from(limit).into(),
+			],
+		);
+		let rows = self
+			.pool
+			.db()
+			.query_all_raw(statement)
+			.await
+			.map_err(|error| storage_error(&error))?;
+		let mut claimed = rows
+			.into_iter()
+			.map(|row| {
+				pending_set::Model::from_query_result(&row, "")
+					.map_err(|error| storage_error(&error))
+					.and_then(pending_set_from_model)
+			})
+			.collect::<Result<Vec<_>, _>>()?;
+		// `RETURNING` no garantiza orden: del más antiguo al más reciente.
+		claimed.sort_by_key(|set| set.generated_at());
+		Ok(claimed)
+	}
+
+	async fn poll_expired(
+		&self,
+		generated_before: Timestamp,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let statement = Statement::from_sql_and_values(
+			DbBackend::Postgres,
+			"SELECT p.id, p.jti, p.client_id, p.event_uri, p.claims, p.jws, p.generated_at, \
+				p.state, p.sign_attempts, p.next_sign_attempt_at, p.delivery_attempts, \
+				p.next_delivery_attempt_at, p.resolved_at, p.discard_reason \
+			 FROM pending_sets p \
+			 WHERE p.state = 'pending' AND p.jws IS NOT NULL AND p.generated_at <= $1 \
+				AND EXISTS (SELECT 1 FROM streams s WHERE s.client_id = p.client_id \
+					AND s.delivery_method = 'poll') \
+			 ORDER BY p.generated_at, p.id LIMIT $2",
+			[
+				to_datetime(generated_before)?.into(),
+				i64::from(limit).into(),
+			],
+		);
+		let rows = self
+			.pool
+			.db()
+			.query_all_raw(statement)
+			.await
+			.map_err(|error| storage_error(&error))?;
+		rows.into_iter()
+			.map(|row| {
+				pending_set::Model::from_query_result(&row, "")
+					.map_err(|error| storage_error(&error))
+					.and_then(pending_set_from_model)
+			})
+			.collect()
 	}
 }

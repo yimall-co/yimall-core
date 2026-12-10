@@ -10,11 +10,13 @@ use super::{
 	migration_count,
 };
 
-// El código conoce las cinco migraciones del contexto: copia central,
-// idempotencia, alertas, bloqueos de IP y entregas al webhook.
+// El código conoce las once migraciones del contexto: copia central,
+// idempotencia, alertas, bloqueos de IP, entregas al webhook, streams, SETs
+// pendientes, `client_id` por cuenta, índice de correlación, entrega push y
+// auditoría propia.
 #[test]
-fn the_context_ships_five_migrations() {
-	assert_eq!(migration_count(), 5);
+fn the_context_ships_eleven_migrations() {
+	assert_eq!(migration_count(), 11);
 }
 
 // ADR-002: esquema `<app>_<contexto>`

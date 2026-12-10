@@ -8,8 +8,9 @@
 //! T-01 cubre la fundación: ingesta idempotente (US-001), consulta unificada
 //! (US-002) y cabeceras comunes (US-010). T-02 añade las cuatro detecciones y
 //! las alertas (US-003 en su parte de detección, US-004, US-005) y su consulta
-//! (US-006). Bloqueos, webhook, streams SSF y auditoría propia llegan en las
-//! tareas siguientes.
+//! (US-006). T-05 añade el formato SET, su firma con reintentos y la
+//! generación de las seis señales (US-014 a US-018). Entrega push/poll y
+//! auditoría propia llegan en las tareas siguientes.
 
 pub mod application;
 pub mod domain;

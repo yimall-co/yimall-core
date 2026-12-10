@@ -47,4 +47,10 @@ pub trait IpBlockQueries: Send + Sync {
 		ip: &ClientIp,
 		now: Timestamp,
 	) -> Result<Option<IpBlock>, DomainError>;
+
+	/// IPs con un bloqueo abierto (sin fin registrado) cuya hora de
+	/// expiración ya pasó en `now`, hasta `limit`, del más antiguo al más
+	/// reciente. Alimenta el cierre periódico de bloqueos expirados (FR-024,
+	/// FR-068).
+	async fn open_expired(&self, now: Timestamp, limit: u32) -> Result<Vec<ClientIp>, DomainError>;
 }

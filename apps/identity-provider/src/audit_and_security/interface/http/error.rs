@@ -8,7 +8,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-use crate::audit_and_security::application::AuditAdminError;
+use crate::audit_and_security::application::{AuditAdminError, StreamClientError};
 
 /// Error de un handler.
 #[derive(Debug)]
@@ -56,6 +56,11 @@ impl IntoResponse for ApiError {
 				"not_found",
 				"la IP no tiene un bloqueo vigente",
 			),
+			AuditAdminError::StreamNotFound => json_error(
+				StatusCode::NOT_FOUND,
+				"not_found",
+				"el cliente no tiene stream",
+			),
 			AuditAdminError::InvalidRequest(invalid) => json_error(
 				StatusCode::BAD_REQUEST,
 				"invalid_request",
@@ -67,6 +72,69 @@ impl IntoResponse for ApiError {
 			AuditAdminError::Unavailable(detail) => {
 				// El detalle es interno: va al registro de operación, nunca a
 				// la respuesta.
+				eprintln!("error interno del servicio: {detail}");
+				unavailable("el servicio no puede atender la solicitud ahora; reintente más tarde")
+			}
+		}
+	}
+}
+
+/// Error de un handler de la API de streams del cliente.
+#[derive(Debug)]
+pub(super) struct StreamApiError(StreamClientError);
+
+impl From<StreamClientError> for StreamApiError {
+	fn from(error: StreamClientError) -> Self {
+		Self(error)
+	}
+}
+
+impl IntoResponse for StreamApiError {
+	fn into_response(self) -> Response {
+		match self.0 {
+			StreamClientError::Unauthenticated => challenge(
+				json_error(
+					StatusCode::UNAUTHORIZED,
+					"unauthenticated",
+					"falta el access token o no es válido",
+				),
+				"Bearer",
+			),
+			StreamClientError::Forbidden => json_error(
+				StatusCode::FORBIDDEN,
+				"forbidden",
+				"la operación no está permitida para este cliente o stream",
+			),
+			StreamClientError::AuthenticationUnavailable => {
+				eprintln!("operación de stream rechazada: dependencia no disponible");
+				unavailable("no se pudo comprobar al cliente; reintente más tarde")
+			}
+			StreamClientError::NotFound => json_error(
+				StatusCode::NOT_FOUND,
+				"not_found",
+				"el cliente no tiene stream",
+			),
+			StreamClientError::Conflict => json_error(
+				StatusCode::CONFLICT,
+				"conflict",
+				"el cliente ya tiene un stream",
+			),
+			StreamClientError::NotEnabled => json_error(
+				StatusCode::CONFLICT,
+				"stream_not_enabled",
+				"el stream no está habilitado",
+			),
+			StreamClientError::NotPoll => json_error(
+				StatusCode::CONFLICT,
+				"stream_not_poll",
+				"el stream del cliente no usa entrega poll",
+			),
+			StreamClientError::InvalidRequest(field) => json_error(
+				StatusCode::BAD_REQUEST,
+				"invalid_request",
+				&format!("el campo «{field}» falta o tiene un formato inválido"),
+			),
+			StreamClientError::Unavailable(detail) => {
 				eprintln!("error interno del servicio: {detail}");
 				unavailable("el servicio no puede atender la solicitud ahora; reintente más tarde")
 			}

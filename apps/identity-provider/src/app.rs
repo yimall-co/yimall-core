@@ -13,6 +13,17 @@ use axum::Router;
 use axum_server::tls_rustls::RustlsConfig;
 use thiserror::Error;
 
+use crate::audit_and_security::application::TransmitterMetadata;
+use crate::audit_and_security::domain::OriginContext;
+use crate::audit_and_security::infrastructure::key_management_acl::KeyManagementSetSigner;
+use crate::audit_and_security::infrastructure::postgres::{
+	self as audit_postgres, StorageInitError as AuditStorageInitError,
+};
+use crate::audit_and_security::infrastructure::{
+	AuditAdapters, AuditBackground, AuditConfig, AuditConfigError, BackgroundIntervals,
+	DeferredSetSigner,
+};
+use crate::audit_and_security::interface::http as audit_http;
 use crate::client_registry::application::ports::{
 	AdminAuthenticator, AlgorithmCatalogPort, Clock, EventPublisher, JwksFetcher, SecretGenerator,
 	SecretHasher, UnitOfWork,
@@ -259,6 +270,123 @@ impl KeyManagementAdapters {
 			custody: key_config.custody(),
 			admin_authenticator: Arc::new(KeyStaticTokenAdmin::new(None)),
 		}
+	}
+}
+
+/// Ruta con la que se monta la consulta de la auditoría propia de
+/// `audit-and-security` en la aplicación completa: `client-registry` ya sirve
+/// `GET /admin/audit-events` (su propia auditoría) y el router no admite dos
+/// rutas iguales. Ver «Dudas de la SPEC» de T-07.
+pub const AUDIT_SECURITY_EVENTS_PATH: &str = "/admin/security-audit-events";
+
+/// `audit-and-security` listo para cablear: sus adaptadores (PostgreSQL con
+/// `IDP_DATABASE_URL`, esquema `idp_audit_and_security`, o memoria), la
+/// firma diferida de SETs y los intervalos de sus tareas periódicas.
+///
+/// La firma de SETs usa a `key-management`, que arranca **después** de
+/// registrar el suscriptor del outbox: por eso se conecta con
+/// [`AuditSecurity::connect_key_management`] una vez arrancado; hasta
+/// entonces (y en modo degradado) falla cerrado y los SETs quedan pendientes.
+pub struct AuditSecurity {
+	pub adapters: AuditAdapters,
+	set_signer: Arc<DeferredSetSigner>,
+	intervals: BackgroundIntervals,
+}
+
+impl AuditSecurity {
+	/// Como [`Adapters::from_config`]: con `IDP_DATABASE_URL` abre el pool,
+	/// **aplica las migraciones** y, si falla, el arranque falla; sin ella
+	/// usa memoria y lo avisa por stderr.
+	pub async fn from_config(
+		config: &AppConfig,
+		audit_config: &AuditConfig,
+		issuer: &str,
+	) -> Result<Self, AuditStorageInitError> {
+		let storage = match config.database_url.as_deref() {
+			Some(url) => {
+				AuditAdapters::connect_postgres(url, audit_postgres::PoolSettings::default())
+					.await?
+			}
+			None => {
+				eprintln!(
+					"identity-provider: audit-and-security con almacenamiento volátil: solo \
+					 desarrollo (sin IDP_DATABASE_URL la copia central, las alertas y la \
+					 auditoría se pierden al reiniciar)"
+				);
+				AuditAdapters::in_memory()
+			}
+		};
+		Ok(Self::with_storage(storage, config, audit_config, issuer))
+	}
+
+	/// Memoria (pruebas y desarrollo); no mira `IDP_DATABASE_URL`.
+	pub fn in_memory(config: &AppConfig, audit_config: &AuditConfig, issuer: &str) -> Self {
+		Self::with_storage(AuditAdapters::in_memory(), config, audit_config, issuer)
+	}
+
+	/// Configura el almacenamiento con el token de administración, el
+	/// webhook, los clientes SSF, los metadatos del transmisor (`issuer` de
+	/// `IDP_ISSUER`, `jwks_uri` = `<issuer>/jwks.json`) y la firma diferida.
+	/// El orden importa: todo esto va **antes** de construir el suscriptor.
+	fn with_storage(
+		storage: AuditAdapters,
+		config: &AppConfig,
+		audit_config: &AuditConfig,
+		issuer: &str,
+	) -> Self {
+		let set_signer = Arc::new(DeferredSetSigner::new());
+		let jwks_uri = format!("{}/jwks.json", issuer.trim_end_matches('/'));
+		let mut adapters = storage
+			.with_admin_token(config.admin_token.as_deref())
+			.with_set_signer(set_signer.clone())
+			.with_transmitter(TransmitterMetadata::from_issuer(issuer, jwks_uri))
+			.with_ssf_clients(audit_config.ssf_clients.clone());
+		if let Some(webhook) = audit_config.webhook.clone() {
+			adapters = adapters.with_webhook(webhook);
+		}
+		Self {
+			adapters,
+			set_signer,
+			intervals: audit_config.intervals,
+		}
+	}
+
+	/// Registra el suscriptor de la copia central de `key-management` en su
+	/// registro del outbox, por cada tipo aprobado (decisión 9:
+	/// `key-management` no importa este contexto).
+	///
+	/// **No** registra el suscriptor de ciclo de vida del cliente
+	/// (`ClientLifecycleSubscriber`): `client-registry` publica con
+	/// `NoopEventPublisher`, no tiene outbox ni registro de suscriptores, y
+	/// los tipos de aviso no existen todavía; el del registro de
+	/// `key-management` no recibiría nunca esos avisos. Pendiente de
+	/// integración.
+	pub fn register_subscribers(&self, registry: SubscriberRegistry) -> SubscriberRegistry {
+		let subscriber = self
+			.adapters
+			.central_copy_subscriber(OriginContext::KeyManagement);
+		subscriber
+			.approved_types()
+			.sorted()
+			.into_iter()
+			.fold(registry, |registry, event_type| {
+				registry.subscribe(event_type, subscriber.clone())
+			})
+	}
+
+	/// Conecta la firma RS256 de SETs al caso de uso de `key-management`
+	/// (FR-049). En modo degradado la firma sigue fallando cerrado.
+	pub fn connect_key_management(&self, key_management: &KeyManagement) {
+		self.set_signer
+			.connect(Arc::new(KeyManagementSetSigner::new(
+				key_management.signer.clone(),
+			)));
+	}
+
+	/// Arranca las tareas periódicas cuyas dependencias están configuradas.
+	/// Hay que llamar a [`AuditBackground::shutdown`] al apagar.
+	pub fn spawn_background(&self) -> AuditBackground {
+		self.adapters.spawn_background(self.intervals)
 	}
 }
 
@@ -583,9 +711,50 @@ pub fn build_app_with_keys(
 	key_management: &KeyManagement,
 	issuer: &str,
 ) -> Router {
-	let contributors: Vec<Arc<dyn DiscoveryContributor>> = vec![Arc::new(
+	build_app_with_contributors(config, adapters, key_management, issuer, Vec::new())
+}
+
+/// Router completo con `audit-and-security`: lo de
+/// [`build_app_with_keys`] más su API (`/admin/security-events`,
+/// `/admin/alerts`, `/admin/ip-blocks…`, `/admin/streams/…`, las rutas
+/// `/ssf/…` y la consulta de su auditoría en
+/// [`AUDIT_SECURITY_EVENTS_PATH`]) y su aporte (`issuer`, `jwks_uri` y los
+/// endpoints) a `/.well-known/ssf-configuration`.
+///
+/// **`reject_blocked_ip` no se aplica a ninguna ruta**: hoy no existe ninguna
+/// ruta de inicio de sesión, de emisión de tokens ni de registro abierto que
+/// lo justifique (`authentication` y `authorization` no existen y
+/// `client-registry` no se modifica). Pendiente de integración.
+pub fn build_app_with_audit(
+	config: &AppConfig,
+	adapters: Adapters,
+	key_management: &KeyManagement,
+	issuer: &str,
+	audit: &AuditSecurity,
+) -> Router {
+	let contributors: Vec<Arc<dyn DiscoveryContributor>> = audit
+		.adapters
+		.discovery_contributor()
+		.map(|contributor| Arc::new(contributor) as Arc<dyn DiscoveryContributor>)
+		.into_iter()
+		.collect();
+	let audit_router =
+		audit_http::build_router_at(audit.adapters.http_state(), AUDIT_SECURITY_EVENTS_PATH);
+	build_app_with_contributors(config, adapters, key_management, issuer, contributors)
+		.merge(audit_router)
+}
+
+fn build_app_with_contributors(
+	config: &AppConfig,
+	adapters: Adapters,
+	key_management: &KeyManagement,
+	issuer: &str,
+	extra: Vec<Arc<dyn DiscoveryContributor>>,
+) -> Router {
+	let mut contributors: Vec<Arc<dyn DiscoveryContributor>> = vec![Arc::new(
 		ClientRegistryDiscoveryContributor::new(config.registration_endpoint.clone()),
 	)];
+	contributors.extend(extra);
 	let key_router = key_http::build_router(key_management.http_state(
 		issuer,
 		contributors,
@@ -615,6 +784,12 @@ pub enum ServeError {
 	/// Falló el arranque del inventario de claves.
 	#[error("falló el arranque de key-management: {0}")]
 	KeyBootstrap(#[source] DomainError),
+	/// No se pudo preparar el almacenamiento de `audit-and-security`.
+	#[error("no se pudo preparar el almacenamiento de audit-and-security: {0}")]
+	AuditStorage(#[source] AuditStorageInitError),
+	/// Una variable de `audit-and-security` está presente pero no es válida.
+	#[error("configuración de audit-and-security inválida: {0}")]
+	AuditConfig(#[source] AuditConfigError),
 }
 
 /// Sirve la aplicación **solo con TLS** (NFR-004, D-22): rustls con el
@@ -634,19 +809,36 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	let adapters = Adapters::from_config(&config)
 		.await
 		.map_err(ServeError::Storage)?;
+	// `audit-and-security`: una variable presente pero inválida (webhook,
+	// clientes SSF, intervalos) impide arrancar.
+	let audit_config = AuditConfig::from_env().map_err(ServeError::AuditConfig)?;
+	let audit = AuditSecurity::from_config(&config, &audit_config, &issuer)
+		.await
+		.map_err(ServeError::AuditStorage)?;
 	// `key-management`: la clave maestra ausente o inválida no impide
 	// arrancar (FR-033); un fallo de almacenamiento o de generación, sí.
-	let key_adapters = KeyManagementAdapters::from_config(&config, &key_config)
+	let mut key_adapters = KeyManagementAdapters::from_config(&config, &key_config)
 		.await
 		.map_err(ServeError::KeyStorage)?;
+	// La copia central se suscribe al outbox de `key-management` antes de
+	// que éste arranque (decisión 9).
+	key_adapters.subscribers = audit.register_subscribers(key_adapters.subscribers);
 	let key_management = KeyManagement::start(key_adapters)
 		.await
 		.map_err(ServeError::KeyBootstrap)?;
-	let app = build_app_with_keys(&config, adapters, &key_management, &issuer);
+	audit.connect_key_management(&key_management);
+	let app = build_app_with_audit(&config, adapters, &key_management, &issuer, &audit);
 	// Programador de rotación (US-006, US-007): una tarea por instancia.
 	let rotation = key_management.spawn_rotation_scheduler(POLL_INTERVAL);
 	// Relay del outbox (ADR-004): una tarea por instancia.
 	let relay = key_management.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
+	// Tareas de `audit-and-security` (webhook, SETs, purga, bloqueos): solo
+	// las que tienen su dependencia configurada.
+	let audit_background = audit.spawn_background();
+	println!(
+		"identity-provider: audit-and-security: tareas periódicas: {}",
+		audit_background.task_names().join(", ")
+	);
 	println!(
 		"identity-provider: key-management: {}",
 		key_management.custody_summary()
@@ -674,5 +866,6 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		rotation.shutdown().await;
 	}
 	relay.shutdown().await;
+	audit_background.shutdown().await;
 	served
 }

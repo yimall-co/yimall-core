@@ -4,13 +4,18 @@
 use sea_orm::ActiveValue::{NotSet, Set};
 use sea_orm::prelude::DateTimeUtc;
 
-use super::entity::{alert, central_event, ip_block, webhook_delivery};
+use super::entity::{
+	alert, audit_event, central_event, ip_block, pending_set, stream, webhook_delivery,
+};
 use super::error::corrupt_data;
 use crate::audit_and_security::domain::{
-	Alert, AlertId, AlertSnapshot, AlertSubject, BlockEndCause, CentralEvent, CentralEventSnapshot,
-	ClientId, ClientIp, DetectionType, DetectionWindow, EventType, IpBlock, IpBlockEnd, IpBlockId,
-	IpBlockSnapshot, OperationalFailureKind, OriginContext, Subject, ThresholdEvidence,
-	WebhookDelivery, WebhookDeliverySnapshot,
+	Alert, AlertId, AlertSnapshot, AlertSubject, AuditEvent, AuditEventKind, BlockEndCause,
+	CentralEvent, CentralEventSnapshot, ClientId, ClientIp, Delivery, DeliveryEndpoint,
+	DeliveryMethod, DetectionType, DetectionWindow, EventActor, EventType, IpBlock, IpBlockEnd,
+	IpBlockId, IpBlockSnapshot, Jti, NewAuditEvent, OperationalFailureKind, OriginContext,
+	PendingSet, PendingSetSnapshot, RequestedEvents, SetDiscardReason, SetState, Stream,
+	StreamSnapshot, StreamStatus, Subject, ThresholdEvidence, WebhookDelivery,
+	WebhookDeliverySnapshot,
 };
 use crate::outbox::EventId;
 use crate::shared_kernel::{DomainError, Timestamp};
@@ -213,6 +218,171 @@ pub(super) fn delivery_from_model(
 		failed_attempts: u32::try_from(model.failed_attempts).map_err(|_| corrupt_data())?,
 		next_attempt_at: to_timestamp(model.next_attempt_at),
 		delivered_at: model.delivered_at.map(to_timestamp),
+	})
+	.map_err(|_| corrupt_data())
+}
+
+/// Stream -> fila (el `id` lo asigna la base).
+pub(super) fn stream_to_active(stream: &Stream) -> Result<stream::ActiveModel, DomainError> {
+	Ok(stream::ActiveModel {
+		id: NotSet,
+		client_id: Set(stream.client_id().as_str().to_owned()),
+		delivery_method: Set(stream.delivery().method().as_str().to_owned()),
+		endpoint_url: Set(stream
+			.delivery()
+			.endpoint()
+			.map(|endpoint| endpoint.as_str().to_owned())),
+		events_requested: Set(serde_json::Value::from(
+			stream.requested().as_slice().to_vec(),
+		)),
+		status: Set(stream.status().as_str().to_owned()),
+		disabled_by_admin: Set(stream.disabled_by_administrator()),
+		suspended_from: Set(stream.suspended_from().map(|s| s.as_str().to_owned())),
+		created_at: Set(to_datetime(stream.created_at())?),
+		updated_at: Set(to_datetime(stream.updated_at())?),
+	})
+}
+
+/// Fila -> stream. Un dato incoherente es un fallo de almacenamiento.
+pub(super) fn stream_from_model(model: stream::Model) -> Result<Stream, DomainError> {
+	let events: Vec<String> = match model.events_requested {
+		serde_json::Value::Array(items) => items
+			.into_iter()
+			.map(|item| match item {
+				serde_json::Value::String(text) => Ok(text),
+				_ => Err(corrupt_data()),
+			})
+			.collect::<Result<_, _>>()?,
+		_ => return Err(corrupt_data()),
+	};
+	let method = DeliveryMethod::parse(&model.delivery_method).map_err(|_| corrupt_data())?;
+	let endpoint = model
+		.endpoint_url
+		.as_deref()
+		.map(DeliveryEndpoint::parse)
+		.transpose()
+		.map_err(|_| corrupt_data())?;
+	Stream::restore(StreamSnapshot {
+		client_id: ClientId::parse(&model.client_id).map_err(|_| corrupt_data())?,
+		delivery: Delivery::new(method, endpoint).map_err(|_| corrupt_data())?,
+		requested: RequestedEvents::restore(events).map_err(|_| corrupt_data())?,
+		status: StreamStatus::parse(&model.status).map_err(|_| corrupt_data())?,
+		disabled_by_administrator: model.disabled_by_admin,
+		suspended_from: model
+			.suspended_from
+			.as_deref()
+			.map(StreamStatus::parse)
+			.transpose()
+			.map_err(|_| corrupt_data())?,
+		created_at: to_timestamp(model.created_at),
+		updated_at: to_timestamp(model.updated_at),
+	})
+	.map_err(|_| corrupt_data())
+}
+
+/// SET pendiente -> fila (el `id` lo asigna la base).
+pub(super) fn pending_set_to_active(
+	set: &PendingSet,
+) -> Result<pending_set::ActiveModel, DomainError> {
+	Ok(pending_set::ActiveModel {
+		id: NotSet,
+		jti: Set(set.jti().as_str().to_owned()),
+		client_id: Set(set.client_id().as_str().to_owned()),
+		event_uri: Set(set.event_uri().to_owned()),
+		claims: Set(set.claims().to_owned()),
+		jws: Set(set.jws().map(str::to_owned)),
+		generated_at: Set(to_datetime(set.generated_at())?),
+		state: Set(set.state().as_str().to_owned()),
+		sign_attempts: Set(i32::try_from(set.sign_attempts()).map_err(|_| corrupt_data())?),
+		next_sign_attempt_at: Set(to_datetime(set.next_sign_attempt_at())?),
+		delivery_attempts: Set(i32::try_from(set.delivery_attempts()).map_err(|_| corrupt_data())?),
+		next_delivery_attempt_at: Set(set
+			.next_delivery_attempt_at()
+			.map(to_datetime)
+			.transpose()?),
+		resolved_at: Set(set.resolved_at().map(to_datetime).transpose()?),
+		discard_reason: Set(set.discard_reason().map(|r| r.as_str().to_owned())),
+	})
+}
+
+/// Fila -> SET pendiente. Un dato incoherente es un fallo de almacenamiento.
+pub(super) fn pending_set_from_model(model: pending_set::Model) -> Result<PendingSet, DomainError> {
+	PendingSet::restore(PendingSetSnapshot {
+		jti: Jti::parse(&model.jti).map_err(|_| corrupt_data())?,
+		client_id: ClientId::parse(&model.client_id).map_err(|_| corrupt_data())?,
+		event_uri: model.event_uri,
+		claims: model.claims,
+		jws: model.jws,
+		generated_at: to_timestamp(model.generated_at),
+		state: SetState::parse(&model.state).map_err(|_| corrupt_data())?,
+		sign_attempts: u32::try_from(model.sign_attempts).map_err(|_| corrupt_data())?,
+		next_sign_attempt_at: to_timestamp(model.next_sign_attempt_at),
+		delivery_attempts: u32::try_from(model.delivery_attempts).map_err(|_| corrupt_data())?,
+		next_delivery_attempt_at: model.next_delivery_attempt_at.map(to_timestamp),
+		resolved_at: model.resolved_at.map(to_timestamp),
+		discard_reason: model
+			.discard_reason
+			.as_deref()
+			.map(SetDiscardReason::parse)
+			.transpose()
+			.map_err(|_| corrupt_data())?,
+	})
+	.map_err(|_| corrupt_data())
+}
+
+/// Evento de auditoría -> fila (el `id` lo asigna la base).
+pub(super) fn audit_to_active(event: &AuditEvent) -> Result<audit_event::ActiveModel, DomainError> {
+	Ok(audit_event::ActiveModel {
+		id: NotSet,
+		event_type: Set(event.kind().as_str().to_owned()),
+		occurred_at: Set(to_datetime(event.at())?),
+		actor_kind: Set(event.actor().map(|actor| actor.kind_name().to_owned())),
+		actor_value: Set(event.actor().map(|actor| actor.value().to_owned())),
+		alert_id: Set(event.alert_id().map(|id| id.as_str().to_owned())),
+		ip: Set(event.ip().map(ToString::to_string)),
+		client_id: Set(event.client_id().map(|id| id.as_str().to_owned())),
+		jti: Set(event.jti().map(|jti| jti.as_str().to_owned())),
+	})
+}
+
+/// Fila -> evento de auditoría. Un dato incoherente es un fallo de
+/// almacenamiento.
+pub(super) fn audit_from_model(model: audit_event::Model) -> Result<AuditEvent, DomainError> {
+	let actor = match (model.actor_kind.as_deref(), model.actor_value.as_deref()) {
+		(Some(kind), Some(value)) => {
+			Some(EventActor::restore(kind, value).map_err(|_| corrupt_data())?)
+		}
+		(None, None) => None,
+		_ => return Err(corrupt_data()),
+	};
+	AuditEvent::new(NewAuditEvent {
+		kind: AuditEventKind::parse(&model.event_type).map_err(|_| corrupt_data())?,
+		at: to_timestamp(model.occurred_at),
+		actor,
+		alert_id: model
+			.alert_id
+			.as_deref()
+			.map(AlertId::parse)
+			.transpose()
+			.map_err(|_| corrupt_data())?,
+		ip: model
+			.ip
+			.as_deref()
+			.map(ClientIp::parse)
+			.transpose()
+			.map_err(|_| corrupt_data())?,
+		client_id: model
+			.client_id
+			.as_deref()
+			.map(ClientId::parse)
+			.transpose()
+			.map_err(|_| corrupt_data())?,
+		jti: model
+			.jti
+			.as_deref()
+			.map(Jti::parse)
+			.transpose()
+			.map_err(|_| corrupt_data())?,
 	})
 	.map_err(|_| corrupt_data())
 }

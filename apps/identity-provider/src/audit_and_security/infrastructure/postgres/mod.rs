@@ -45,7 +45,7 @@ pub use pool::{
 	PgPool, PoolSettings, SCHEMA, connect_pool_from_url, connect_pool_in_schema, migrate,
 };
 pub use queries::{
-	PostgresAlertQueries, PostgresCentralEventQueries, PostgresIpBlockQueries,
-	PostgresWebhookDeliveryStore,
+	PostgresAlertQueries, PostgresAuditEvents, PostgresCentralEventQueries, PostgresIpBlockQueries,
+	PostgresPendingSetStore, PostgresStreamQueries, PostgresWebhookDeliveryStore,
 };
 pub use transaction::PostgresUnitOfWork;

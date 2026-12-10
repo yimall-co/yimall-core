@@ -8,12 +8,14 @@ use async_trait::async_trait;
 
 use super::transaction::MemoryTransaction;
 use crate::audit_and_security::application::ports::{
-	AlertFilter, AlertPage, AlertQueries, BlockStateFilter, CentralEventQueries, EventFilter,
-	EventPage, IpBlockFilter, IpBlockPage, IpBlockQueries, PAGE_SIZE, Transaction, UnitOfWork,
-	WebhookDeliveryStore,
+	AlertFilter, AlertPage, AlertQueries, AuditEventFilter, AuditEventLog, AuditEventPage,
+	AuditEventQueries, BlockStateFilter, CentralEventQueries, EventFilter, EventPage,
+	IpBlockFilter, IpBlockPage, IpBlockQueries, PAGE_SIZE, PendingSetStore, StreamQueries,
+	Transaction, UnitOfWork, WebhookDeliveryStore,
 };
 use crate::audit_and_security::domain::{
-	Alert, AlertId, AlertSubject, CentralEvent, ClientIp, IpBlock, WEBHOOK_LEASE_SECS,
+	Alert, AlertId, AlertSubject, AuditEvent, CentralEvent, ClientId, ClientIp, DeliveryMethod,
+	IpBlock, Jti, PendingSet, SetState, Stream, StreamStatus, Subject, WEBHOOK_LEASE_SECS,
 	WebhookDelivery,
 };
 use crate::shared_kernel::{DomainError, Timestamp};
@@ -30,6 +32,14 @@ pub(super) struct State {
 	pub(super) ip_blocks: Vec<IpBlock>,
 	/// Entregas al webhook en orden de creación.
 	pub(super) deliveries: Vec<WebhookDelivery>,
+	/// Streams SSF, a lo sumo uno por `client_id`.
+	pub(super) streams: Vec<Stream>,
+	/// SETs generados, en orden de creación.
+	pub(super) pending_sets: Vec<PendingSet>,
+	/// `client_id` guardados por cuenta (FR-080), en orden de alta.
+	pub(super) account_clients: Vec<(Subject, ClientId)>,
+	/// Auditoría propia, en orden de registro. Solo crece (BR-019).
+	pub(super) audit_events: Vec<AuditEvent>,
 }
 
 #[derive(Default)]
@@ -50,7 +60,8 @@ pub(super) fn lock_state(state: &Mutex<State>) -> Result<MutexGuard<'_, State>, 
 }
 
 /// Almacén en memoria: implementa `UnitOfWork`, `CentralEventQueries`,
-/// `AlertQueries`, `IpBlockQueries` y `WebhookDeliveryStore`.
+/// `AlertQueries`, `IpBlockQueries`, `StreamQueries`, `PendingSetStore` y
+/// `WebhookDeliveryStore`.
 /// Clonarlo comparte el estado.
 #[derive(Clone, Default)]
 pub struct InMemoryStore {
@@ -85,6 +96,22 @@ impl InMemoryStore {
 	/// Solo para pruebas: cuántos bloqueos (vigentes o no) hay confirmados.
 	pub fn ip_block_count(&self) -> usize {
 		lock_state(&self.shared.state).map_or(0, |state| state.ip_blocks.len())
+	}
+
+	/// Solo para pruebas: cuántos streams hay confirmados.
+	pub fn stream_count(&self) -> usize {
+		lock_state(&self.shared.state).map_or(0, |state| state.streams.len())
+	}
+
+	/// Solo para pruebas: cuántos SETs (en cualquier estado) hay confirmados.
+	pub fn pending_set_count(&self) -> usize {
+		lock_state(&self.shared.state).map_or(0, |state| state.pending_sets.len())
+	}
+
+	/// Solo para pruebas: cuántos eventos de auditoría propia hay
+	/// confirmados.
+	pub fn audit_event_count(&self) -> usize {
+		lock_state(&self.shared.state).map_or(0, |state| state.audit_events.len())
 	}
 
 	/// Solo para pruebas: cuántas alertas hay confirmadas.
@@ -237,6 +264,23 @@ impl IpBlockQueries for InMemoryStore {
 		Ok(IpBlockPage { blocks, has_more })
 	}
 
+	async fn open_expired(&self, now: Timestamp, limit: u32) -> Result<Vec<ClientIp>, DomainError> {
+		let state = lock_state(&self.shared.state)?;
+		let mut found: Vec<(Timestamp, usize, ClientIp)> = state
+			.ip_blocks
+			.iter()
+			.enumerate()
+			.filter(|(_, block)| block.ended().is_none() && !now.is_before(block.expires_at()))
+			.map(|(index, block)| (block.expires_at(), index, *block.ip()))
+			.collect();
+		found.sort_by_key(|(expires_at, index, _)| (*expires_at, *index));
+		Ok(found
+			.into_iter()
+			.take(limit as usize)
+			.map(|(_, _, ip)| ip)
+			.collect())
+	}
+
 	async fn active_for(
 		&self,
 		ip: &ClientIp,
@@ -248,6 +292,70 @@ impl IpBlockQueries for InMemoryStore {
 			.iter()
 			.filter(|block| block.ip() == ip && block.is_active(now))
 			.max_by_key(|block| block.started_at())
+			.cloned())
+	}
+}
+
+fn audit_matches(event: &AuditEvent, filter: &AuditEventFilter) -> bool {
+	filter.kind.is_none_or(|kind| event.kind() == kind)
+		&& filter
+			.client_id
+			.as_ref()
+			.is_none_or(|client| event.client_id() == Some(client))
+		&& filter.ip.is_none_or(|ip| event.ip() == Some(&ip))
+		&& filter.from.is_none_or(|from| !event.at().is_before(from))
+		&& filter.to.is_none_or(|to| !event.at().is_after(to))
+}
+
+#[async_trait]
+impl AuditEventQueries for InMemoryStore {
+	async fn search(
+		&self,
+		filter: &AuditEventFilter,
+		page: u32,
+	) -> Result<AuditEventPage, DomainError> {
+		let state = lock_state(&self.shared.state)?;
+		let mut found: Vec<(usize, &AuditEvent)> = state
+			.audit_events
+			.iter()
+			.enumerate()
+			.filter(|(_, event)| audit_matches(event, filter))
+			.collect();
+		// Del más reciente al más antiguo; a igual instante, el último en
+		// registrarse primero (como `id DESC` en PostgreSQL).
+		found.sort_by(|(ia, a), (ib, b)| b.at().cmp(&a.at()).then_with(|| ib.cmp(ia)));
+		let skip = (page.max(1) as usize - 1).saturating_mul(PAGE_SIZE);
+		let mut events: Vec<AuditEvent> = found
+			.into_iter()
+			.skip(skip)
+			.take(PAGE_SIZE + 1)
+			.map(|(_, event)| event.clone())
+			.collect();
+		let has_more = events.len() > PAGE_SIZE;
+		events.truncate(PAGE_SIZE);
+		Ok(AuditEventPage { events, has_more })
+	}
+}
+
+#[async_trait]
+impl AuditEventLog for InMemoryStore {
+	/// Registro suelto: se confirma de inmediato (sin esperar la puerta de
+	/// transacciones, como una sentencia única en PostgreSQL).
+	async fn append(&self, event: &AuditEvent) -> Result<(), DomainError> {
+		lock_state(&self.shared.state)?
+			.audit_events
+			.push(event.clone());
+		Ok(())
+	}
+}
+
+#[async_trait]
+impl StreamQueries for InMemoryStore {
+	async fn find(&self, client_id: &ClientId) -> Result<Option<Stream>, DomainError> {
+		Ok(lock_state(&self.shared.state)?
+			.streams
+			.iter()
+			.find(|stream| stream.client_id() == client_id)
 			.cloned())
 	}
 }
@@ -311,4 +419,135 @@ fn leased(delivery: &WebhookDelivery, now: Timestamp) -> Result<WebhookDelivery,
 		delivered_at: delivery.delivered_at(),
 	})
 	.map_err(|_| DomainError::unavailable("entrega incoherente"))
+}
+
+#[async_trait]
+impl PendingSetStore for InMemoryStore {
+	async fn claim_unsigned_due(
+		&self,
+		now: Timestamp,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let mut state = lock_state(&self.shared.state)?;
+		let mut due: Vec<usize> = state
+			.pending_sets
+			.iter()
+			.enumerate()
+			.filter(|(_, set)| set.is_due_for_signing(now))
+			.map(|(index, _)| index)
+			.collect();
+		due.sort_by_key(|index| (state.pending_sets[*index].next_sign_attempt_at(), *index));
+		due.truncate(limit as usize);
+		// Se entregan del más antiguo al más reciente, como en PostgreSQL.
+		due.sort_by_key(|index| (state.pending_sets[*index].generated_at(), *index));
+		let mut claimed = Vec::new();
+		for index in due {
+			let set = &mut state.pending_sets[index];
+			set.lease_signing(now);
+			claimed.push(set.clone());
+		}
+		Ok(claimed)
+	}
+
+	async fn save(&self, set: &PendingSet) -> Result<(), DomainError> {
+		let mut state = lock_state(&self.shared.state)?;
+		let slot = state
+			.pending_sets
+			.iter_mut()
+			.find(|known| known.jti() == set.jti())
+			.ok_or_else(|| DomainError::unavailable("SET desconocido"))?;
+		*slot = set.clone();
+		Ok(())
+	}
+
+	async fn find(&self, jti: &Jti) -> Result<Option<PendingSet>, DomainError> {
+		Ok(lock_state(&self.shared.state)?
+			.pending_sets
+			.iter()
+			.find(|set| set.jti() == jti)
+			.cloned())
+	}
+
+	async fn deliverable_for_client(
+		&self,
+		client_id: &ClientId,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let state = lock_state(&self.shared.state)?;
+		let mut found: Vec<(usize, &PendingSet)> = state
+			.pending_sets
+			.iter()
+			.enumerate()
+			.filter(|(_, set)| {
+				set.client_id() == client_id
+					&& set.state() == SetState::Pending
+					&& set.jws().is_some()
+			})
+			.collect();
+		found.sort_by_key(|(index, set)| (set.generated_at(), *index));
+		Ok(found
+			.into_iter()
+			.take(limit as usize)
+			.map(|(_, set)| set.clone())
+			.collect())
+	}
+
+	async fn claim_push_due(
+		&self,
+		now: Timestamp,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let mut state = lock_state(&self.shared.state)?;
+		let mut due: Vec<usize> = state
+			.pending_sets
+			.iter()
+			.enumerate()
+			.filter(|(_, set)| {
+				set.is_due_for_push(now)
+					&& state.streams.iter().any(|stream| {
+						stream.client_id() == set.client_id()
+							&& stream.status() == StreamStatus::Enabled
+							&& stream.delivery().method() == DeliveryMethod::Push
+					})
+			})
+			.map(|(index, _)| index)
+			.collect();
+		due.sort_by_key(|index| (state.pending_sets[*index].generated_at(), *index));
+		due.truncate(limit as usize);
+		let mut claimed = Vec::new();
+		for index in due {
+			let set = &mut state.pending_sets[index];
+			set.lease_delivery(now);
+			claimed.push(set.clone());
+		}
+		Ok(claimed)
+	}
+
+	async fn poll_expired(
+		&self,
+		generated_before: Timestamp,
+		limit: u32,
+	) -> Result<Vec<PendingSet>, DomainError> {
+		let state = lock_state(&self.shared.state)?;
+		let mut found: Vec<(usize, &PendingSet)> = state
+			.pending_sets
+			.iter()
+			.enumerate()
+			.filter(|(_, set)| {
+				set.state() == SetState::Pending
+					&& set.jws().is_some()
+					&& !generated_before.is_before(set.generated_at())
+					&& state.streams.iter().any(|stream| {
+						stream.client_id() == set.client_id()
+							&& stream.delivery().method() == DeliveryMethod::Poll
+					})
+			})
+			.collect();
+		found.sort_by_key(|(index, set)| (set.generated_at(), *index));
+		Ok(found
+			.into_iter()
+			.take(limit as usize)
+			.map(|(_, set)| set.clone())
+			.collect())
+	}
 }

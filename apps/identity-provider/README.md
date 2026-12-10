@@ -179,6 +179,40 @@ Notas de implementación:
 
 Todas las respuestas de ambos routers (éxito, errores, 404, 405 y 413) llevan las cabeceras de FR-030 a FR-033 de `audit-and-security`: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Content-Security-Policy: frame-ancestors 'none'`. Los valores viven en `shared_kernel::security_headers` (solo texto, sin HTTP) y cada `interface` los aplica con su capa axum. `client-registry` conserva `Cache-Control: no-store` y `Pragma: no-cache` en todas sus respuestas; `key-management` añade `no-store` solo a la API de administración y el JWKS conserva su `max-age=3600`.
 
+## `audit-and-security`
+
+Copia central inmutable de eventos (90 dias), detecciones y alertas, bloqueo de IP por una hora, webhook de alertas, transmisor SSF (push y poll) y auditoria propia inmutable e indefinida. Esquema PostgreSQL `idp_audit_and_security` (11 migraciones; usa `IDP_DATABASE_URL`, o memoria volatil sin ella).
+
+### Rutas (todas con `no-store` y las cabeceras comunes)
+
+| Ruta | Quien |
+| --- | --- |
+| `GET /admin/security-events`, `GET /admin/alerts`, `GET /admin/ip-blocks`, `POST /admin/ip-blocks/{ip}/unblock`, `/admin/streams/...` | administrador (`IDP_ADMIN_TOKEN`) |
+| `GET /admin/security-audit-events` | administrador: auditoria propia (filtros `type`, `client_id`, `ip`, `from`, `to`; paginas de 100 con `?page=N` y `has_more`; cada consulta se audita) |
+| `/ssf/stream`, `/ssf/status`, `/ssf/verify`, `/ssf/poll` | cliente receptor (`IDP_SSF_CLIENTS`) |
+| `/.well-known/ssf-configuration` | publico (aporte al descubrimiento) |
+
+**Colision de ruta (decision pendiente):** el SPEC pide `GET /admin/audit-events`, pero `client-registry` ya sirve esa ruta; la de este contexto se monta en `/admin/security-audit-events` (constante `AUDIT_SECURITY_EVENTS_PATH`) hasta que se decida el nombre.
+
+### Variables
+
+`IDP_ALERT_WEBHOOK_URL` + `IDP_ALERT_WEBHOOK_SECRET`, `IDP_SSF_CLIENTS`, `IDP_AUDIT_DELIVERY_INTERVAL_SECS`, `IDP_AUDIT_BLOCK_EXPIRY_INTERVAL_SECS`, `IDP_AUDIT_MAINTENANCE_INTERVAL_SECS` (ver `.env.example`). Una configuracion invalida impide el arranque y el error nombra solo la variable.
+
+### Tareas periodicas
+
+Se lanzan con `tokio::spawn` y se apagan con el mismo cierre ordenado del servidor: entrega al webhook (solo con webhook configurado), firma y envio push de SETs y barrido poll de 7 dias (solo con transmisor), purga de la copia central y cierre de bloqueos expirados (siempre). Los errores se registran sin datos sensibles.
+
+### Auditoria propia
+
+Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos de webhook y los cambios de stream/SET se auditan tras confirmar (un fallo de auditoria ahi se registra y no deshace la operacion, a revisar con el SPEC). Una consulta de auditoria que no puede auditarse no devuelve datos (503).
+
+### Desviaciones provisionales y pendientes
+
+- FR-008: autenticacion de administrador con token estatico, sin MFA. FR-037: clientes SSF por token estatico.
+- `reject_blocked_ip` no se aplica a ninguna ruta: aun no existen rutas de login, emision de tokens ni registro abierto que lo justifiquen.
+- El suscriptor de ciclo de vida de clientes no esta registrado: `client-registry` no tiene outbox. La copia central solo recibe los eventos de `key-management`.
+- Las pruebas de PostgreSQL de este contexto requieren `TEST_DATABASE_URL`; sin ella se omiten.
+
 ## Estado frente al SPEC
 
 - **Implementado y probado** (a nivel de caso de uso y HTTP): US-001…US-006, US-008…US-012, US-014…US-021. Cada FR/BR/NFR con prueba se cita por ID en el nombre o comentario de la prueba; solo **FR-064, NFR-001, NFR-006 y NFR-008** no tienen referencia en el código (bloqueados u ocupan infraestructura de medición).

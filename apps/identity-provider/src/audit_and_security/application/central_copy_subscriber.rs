@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use super::evaluate_detections::EvaluateDetections;
+use super::generate_signals::GenerateSignals;
 use super::ports::{AlertSink, Clock, UnitOfWork};
 use crate::audit_and_security::domain::{
 	CentralEvent, ClientId, ClientIp, EventType, InvalidValue, NewCentralEvent, OriginContext,
@@ -82,6 +83,7 @@ pub struct CentralCopySubscriber {
 	uow: Arc<dyn UnitOfWork>,
 	clock: Arc<dyn Clock>,
 	detection: Option<Detection>,
+	signals: Option<Arc<GenerateSignals>>,
 }
 
 impl CentralCopySubscriber {
@@ -101,7 +103,18 @@ impl CentralCopySubscriber {
 			uow,
 			clock,
 			detection: None,
+			signals: None,
 		}
+	}
+
+	/// Encadena la generación de señales SSF a la ingesta: tras guardar un
+	/// evento **nuevo** (y evaluar sus detecciones) genera, en la misma
+	/// transacción, los SETs pendientes que origine (US-014 a US-018) y, ya
+	/// confirmada, audita los descartados e intenta firmar. Sin esta llamada
+	/// no se genera ninguna señal.
+	pub fn with_signals(mut self, signals: Arc<GenerateSignals>) -> Self {
+		self.signals = Some(signals);
+		self
 	}
 
 	/// Encadena las detecciones a la ingesta: tras guardar un evento
@@ -144,6 +157,7 @@ impl CentralCopySubscriber {
 			.await
 			.map_err(transient)?;
 		let mut raised = Vec::new();
+		let mut batch = None;
 		let outcome = if first_time {
 			let inserted = tx
 				.central_events()
@@ -158,6 +172,14 @@ impl CentralCopySubscriber {
 						.await
 						.map_err(transient)?;
 				}
+				if let Some(signals) = &self.signals {
+					batch = Some(
+						signals
+							.generate(tx.as_mut(), &event, &raised, now)
+							.await
+							.map_err(transient)?,
+					);
+				}
 				IngestOutcome::Stored
 			} else {
 				IngestOutcome::Duplicate
@@ -167,6 +189,9 @@ impl CentralCopySubscriber {
 		};
 		tx.commit().await.map_err(transient)?;
 		self.notify(&raised).await;
+		if let (Some(signals), Some(batch)) = (&self.signals, &batch) {
+			signals.finish(batch, now).await;
+		}
 		Ok(outcome)
 	}
 

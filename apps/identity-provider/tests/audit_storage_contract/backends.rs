@@ -5,13 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use identity_provider::audit_and_security::application::ports::{
-	AlertQueries, CentralEventQueries, IpBlockQueries, UnitOfWork, WebhookDeliveryStore,
+	AlertQueries, AuditEventLog, AuditEventQueries, CentralEventQueries, IpBlockQueries,
+	PendingSetStore, StreamQueries, UnitOfWork, WebhookDeliveryStore,
 };
 use identity_provider::audit_and_security::infrastructure::memory::InMemoryStore;
 use identity_provider::audit_and_security::infrastructure::postgres::{
-	PgPool, PoolSettings, PostgresAlertQueries, PostgresCentralEventQueries,
-	PostgresIpBlockQueries, PostgresUnitOfWork, PostgresWebhookDeliveryStore,
-	connect_pool_in_schema, migrate,
+	PgPool, PoolSettings, PostgresAlertQueries, PostgresAuditEvents, PostgresCentralEventQueries,
+	PostgresIpBlockQueries, PostgresPendingSetStore, PostgresStreamQueries, PostgresUnitOfWork,
+	PostgresWebhookDeliveryStore, connect_pool_in_schema, migrate,
 };
 use sea_orm::{
 	ConnectionTrait, Database, DbBackend, DbErr, QueryResult, RuntimeErr, Statement, sqlx,
@@ -28,6 +29,10 @@ pub struct Stores {
 	pub alerts: Arc<dyn AlertQueries>,
 	pub ip_blocks: Arc<dyn IpBlockQueries>,
 	pub webhooks: Arc<dyn WebhookDeliveryStore>,
+	pub streams: Arc<dyn StreamQueries>,
+	pub pending_sets: Arc<dyn PendingSetStore>,
+	pub audit: Arc<dyn AuditEventQueries>,
+	pub audit_log: Arc<dyn AuditEventLog>,
 }
 
 pub struct MemoryBackend(InMemoryStore);
@@ -51,6 +56,10 @@ impl MemoryBackend {
 			alerts: Arc::new(self.0.clone()),
 			ip_blocks: Arc::new(self.0.clone()),
 			webhooks: Arc::new(self.0.clone()),
+			streams: Arc::new(self.0.clone()),
+			pending_sets: Arc::new(self.0.clone()),
+			audit: Arc::new(self.0.clone()),
+			audit_log: Arc::new(self.0.clone()),
 		}
 	}
 }
@@ -164,6 +173,10 @@ impl PgBackend {
 			alerts: Arc::new(self.alerts.clone()),
 			ip_blocks: Arc::new(PostgresIpBlockQueries::new(self.pool.clone())),
 			webhooks: Arc::new(PostgresWebhookDeliveryStore::new(self.pool.clone())),
+			streams: Arc::new(PostgresStreamQueries::new(self.pool.clone())),
+			pending_sets: Arc::new(PostgresPendingSetStore::new(self.pool.clone())),
+			audit: Arc::new(PostgresAuditEvents::new(self.pool.clone())),
+			audit_log: Arc::new(PostgresAuditEvents::new(self.pool.clone())),
 		}
 	}
 

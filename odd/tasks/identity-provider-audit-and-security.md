@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Ubicación | `odd/tasks/identity-provider-audit-and-security.md` |
-| Estado | En curso (T-01 y T-02 hechas y verificadas; T-03 pendiente) |
+| Estado | En curso (T-01..T-07 hechas y verificadas; pendiente de revisión humana) |
 | Espejo Engram | `odd/identity-provider-audit-and-security/tasks` |
 | Regla del proyecto | **No hacer commits** (`CLAUDE.md`): el usuario revisa y commitea; por eso no hay commits por tarea |
 | Flujo | Spec-First & ADR → ODD → TDD |
@@ -29,6 +29,9 @@ Implementar el contexto `audit-and-security` (esquema `idp_audit_and_security`) 
 11. **Contenido de la alerta:** *snapshot* mínimo: tipo, sujeto (IP, `sub`, `client_id` o `kid`), ventana, umbral, conteos observados e instante. No copia payloads ni referencia `source_event_id` (la copia central se purga a 90 días). Resuelve la ambigüedad «datos que conserva la alerta».
 12. **Listas de alertas:** mismo criterio que la consulta unificada (T-01): `?page=N`, `has_more`, `page_size` 100, fechas `YYYY-MM-DD` o `YYYY-MM-DDTHH:MM:SSZ` UTC con `hasta` inclusivo. Autenticación de administrador: el `AdminAuthenticator` de T-01 (token estático, decisión 3).
 13. **Contrato provisional de la carga:** `sub`, `client_id` e `ip` como claves opcionales de primer nivel de la carga del evento de origen. **Es un supuesto a validar** cuando `authentication`, `authorization` e `identity-and-accounts` publiquen sus eventos (misma suposición que T-01, ahora de la que dependen las detecciones).
+14. **Auth de cliente SSF (ronda T-04, 2026-12-10):** puerto `ClientAuthenticator` propio (401, 403, 503) con adaptador estático provisional por configuración (token → `client_id`, scope `ssf.manage`), análogo a `AdminAuthenticator`. Desviación documentada de FR-037 hasta que exista `authorization`.
+15. **Poll (T-06):** valores por defecto de la RFC 8936: `maxEvents` por defecto 100 y tope 1000; `returnImmediately` por defecto `true` (sin long-polling); `ack` y `setErrs` aceptados, `setErrs` registrado en auditoría sin reentrega.
+16. **PostgreSQL (2026-12-10):** contenedor local caído; se implementa y verifica en memoria y las pruebas PostgreSQL quedan pendientes de ejecutar por el usuario.
 
 ## Ambigüedades de la SPEC no resueltas (no se infieren; se anotan)
 
@@ -48,11 +51,11 @@ Si una tarea las toca, el writer devuelve la duda al padre; no decide.
 | --- | --- | --- | --- | --- |
 | T-01 | Fundación: esqueleto del contexto, migraciones, UoW, `AdminAuthenticator`, cabeceras comunes y `no-store`, ingesta idempotente y retención, consulta unificada | 010, 001, 002 | delegado (trigger: escritor, 2+ archivos no triviales) | [x] hecha y verificada; pendiente de revisión humana (sin commit por regla del proyecto) |
 | T-02 | Detecciones y alertas: IP-muchas-cuentas, cuenta-muchas-IP, reuso de credenciales y fallos operativos; consulta de alertas | 003 (detección), 004, 005, 006 | delegado (trigger: escritor, 2+ archivos no triviales) | [x] hecha y verificada; pendiente de revisión humana (sin commit por regla del proyecto) |
-| T-03 | Bloqueo de IP y webhook: bloqueos, «¿IP bloqueada?» y 429, listado y desbloqueo, webhook firmado con reintentos | 003 (bloqueo), 008, 009, 007 | pendiente | [ ] |
-| T-04 | Streams SSF: metadatos, gestión por el cliente, consulta y deshabilitación por admin, ciclo de vida del cliente | 011, 012, 013, 021 | pendiente | [ ] |
-| T-05 | SET y señales: formato y `session-revoked`, `account-enabled`, `credential-change`, `account-disabled`/`account-purged`, `credential-compromise` | 014, 017, 015, 016, 018 | pendiente | [ ] |
-| T-06 | Entrega push y poll de SETs | 019, 020 | pendiente | [ ] |
-| T-07 | Auditoría propia, no funcionales, cableado en `app.rs`, `.env.example`, README y verificación final | 022, 023 | pendiente | [ ] |
+| T-03 | Bloqueo de IP y webhook: bloqueos, «¿IP bloqueada?» y 429, listado y desbloqueo, webhook firmado con reintentos | 003 (bloqueo), 008, 009, 007 | delegado (código previo a la caída de sesión, verificado al retomar) | [x] hecha; verificada en memoria y, al cierre (T-07), contra PostgreSQL real; pendiente de revisión humana |
+| T-04 | Streams SSF: metadatos, gestión por el cliente, consulta y deshabilitación por admin, ciclo de vida del cliente | 011, 012, 013, 021 | delegado (escritor) | [x] hecha; verificada en memoria y, al cierre (T-07), contra PostgreSQL real; pendiente de revisión humana |
+| T-05 | SET y señales: formato y `session-revoked`, `account-enabled`, `credential-change`, `account-disabled`/`account-purged`, `credential-compromise` | 014, 017, 015, 016, 018 | delegado (escritor) | [x] hecha; verificada en memoria y, al cierre (T-07), contra PostgreSQL real; pendiente de revisión humana |
+| T-06 | Entrega push y poll de SETs | 019, 020 | delegado (escritor) | [x] hecha; verificada en memoria y, al cierre (T-07), contra PostgreSQL real; pendiente de revisión humana |
+| T-07 | Auditoría propia, no funcionales, cableado en `app.rs`, `.env.example`, README y verificación final | 022, 023 | delegado (escritor) | [x] hecha y verificada contra PostgreSQL real; pendiente de revisión humana |
 
 ## Verificación exigida por tarea
 
@@ -111,6 +114,79 @@ Los demás orígenes (`client-registry`, `identity-and-accounts`, `authenticatio
 8. **Orden de bloqueo y alerta (T-03):** FR-023 manda bloquear la IP con cada alerta de «una IP, muchas cuentas». El `AlertSink` se invoca tras confirmar y no reintenta: si T-03 necesita atomicidad alerta + bloqueo, o reevaluar una alerta cuyo bloqueo falló, hay que decidir si el bloqueo va dentro de la transacción de la ingesta (otro puerto de `Transaction`) o se reconcilia leyendo `alerts`. Decisión pendiente para T-03.
 9. **Exposición de umbral y conteos:** FR-017 no los lista; se exponen en las alertas de umbral por ser parte del *snapshot* (decisión 11).
 
+## Evidencia T-04 (2026-12-10)
+
+- Dominio `Stream` (un stream por `client_id`, estados enabled/paused/disabled, estado previo a la suspensión, marca de deshabilitación por administrador), VOs `Delivery`, `DeliveryEndpoint` (solo https, `Debug` redactado), `RequestedEvents`, `SignalType` (6 señales de BR-016); migración `m20261210_000006_streams`; casos de uso `ManageClientStream`, `QueryStream`, `DisableStream`, `ClientLifecycleSubscriber`, `TransmitterMetadata`; puertos `ClientAuthenticator`, `ClientEligibility`, `SetIssuer`, `StreamAuditTrail`, `StreamQueries`, `PendingSetRepository` (no-op por ahora); adaptadores estáticos provisionales y `AuditDiscoveryContributor`. Rutas `/ssf/stream` (POST 201/409, GET, PATCH/PUT, DELETE 204), `/ssf/status`, `/ssf/verify` (204) y admin `GET /admin/streams/{client_id}`, `POST /admin/streams/{client_id}/disable` (204, idempotente). `stream_id` = `client_id`; la autenticación precede a la validación del cuerpo.
+- Verificación (padre, `TEST_DATABASE_URL` vacía): `fmt` OK, `clippy -D warnings` OK, 1467 pasan / 0 fallan; `sea_orm` fuera de `infrastructure` y `unsafe` vacíos. PostgreSQL (9 contrato + 1 restricciones) **no ejecutado**.
+- RED a posteriori por mutación (6, todas detectadas): `resume` ignora estado previo, `request_status` sin guarda de administrador, `suspend` pisa estado previo, `create` sin 409, validar cuerpo antes de autenticar, `verify` sin comprobar `enabled`.
+
+## Dudas de la SPEC surgidas en T-04 (no decididas)
+
+1. Verificar (FR-045) un stream no `enabled` responde 409 `stream_not_enabled`; FR-070 no lo cubre.
+2. No hay rehabilitación por el administrador; la marca solo se levanta eliminando el stream.
+3. Administrador deshabilita durante una suspensión: gana el administrador; al reactivar sigue `disabled`.
+4. Cambio de estado del cliente con el stream pausado por suspensión: 403.
+5. FR-068 no lista la deshabilitación; se audita como `Disabled`.
+6. La auditoría de streams es post-commit y no transaccional; T-07 decide si va dentro de la transacción.
+7. `events_requested` acepta URI o nombre corto y emite URI.
+8. Creación responde 201 (FR-038 no fija el código).
+9. SSF no define cómo se autentica el transmisor ante el endpoint push del receptor.
+10. Eliminar un stream inexistente responde 404.
+
+## Evidencia T-05 (2026-12-10)
+
+- Dominio: `SecurityEventToken`/`Jti`/`SetEnvelope` (claims `iss`, `iat`, `jti`, `aud`, `events`, sujeto `iss_sub`, `typ` `secevent+jwt`), `PendingSet` (pending/delivered/discarded, plazo de emisión 24 h, backoff de firma 1 s–5 min, `Debug` redactado), `CredentialType`/`ChangeType`, repositorios `PendingSetRepository` y `AccountClientRepository`. Aplicación: puertos `SetSigner`, `ClientMembershipQuery`, `PendingSetStore`, `CorrelatedEventReader`; `SignalRules` (tipos de entrada inyectados, vacíos por defecto), `GenerateSignals` (misma transacción que copia y alertas, vía `CentralCopySubscriber::with_signals`), `SetSigning::run_once`, `IssueSets` (implementa `SetIssuer`, FR-045). Infraestructura: memoria y PostgreSQL, `KeyManagementSetSigner` (ACL sobre `SignPayload`, RS256), `StaticClientMembership` provisional, `UnavailableSetSigner`; migraciones 7–9 (`pending_sets`, `account_client_ids`, índice sobre `payload->>'correlation_id'`).
+- Verificación (padre, `TEST_DATABASE_URL` vacía): `fmt` OK, `clippy -D warnings` OK, 1563 pasan / 0 fallan. PostgreSQL **no ejecutado** (contrato `sets_postgres::*`, 3 de `postgres_only`, migraciones 7–9). Corrigió un defecto real de SQL generado por SeaORM (`Expr::cust_with_values` no sustituía el placeholder).
+- RED a posteriori por mutación: 10 detectadas. Incluye un fallo latente de T-04 en el conteo de tablas de `postgres_only`.
+- Claves provisionales de la carga (extienden la decisión 13): `client_ids`, `account_state` (`desactivada`|`en borrado`|`borrada`), `correlation_id`. **A validar** con `authorization` e `identity-and-accounts`.
+- Pendiente manual: borrar `src/audit_and_security/infrastructure/no_pending_sets.rs` (huérfano, sin referencias; el `rm` del escritor fue denegado).
+
+## Dudas de la SPEC surgidas en T-05 (no decididas)
+
+1. BR-015 («estado anterior») frente a «al emitir» de FR-053/056/057: se aplicó «al emitir».
+2. FR-055: unión de `client_id` del evento y guardados es lectura propia; sin ninguno, no hay SET.
+3. Los `client_id` guardados no se borran en `account-enabled`, solo al emitir `account-purged`.
+4. FR-053: la correlación exige `correlation_id` explícito, solo para contraseña; una revocación tardía no se suma retroactivamente.
+5. FR-081 (US-016) emite `account-enabled`: se implementó solo como US-017.
+6. Los literales `account_state`, `client_ids`, `correlation_id` son suposiciones.
+7. `event_timestamp` va en el evento (CAEP/RISC); FR-049 no lo lista.
+8. `Verified` de FR-068 se audita aunque la firma quede pendiente.
+9. Errores de pertenencia o elegibilidad dentro de la transacción reintentan la ingesta por el outbox, sin tope de 24 h.
+
+## Evidencia T-06 (2026-12-10)
+
+- Push: `DeliverPendingSets::run_once` (202 entrega; otro resultado reintenta a 1, 2, 4… hasta 300 s; a las 24 h exactas descarta con `push_window_elapsed`; arrendamiento 60 s), `SetPushSender` + `HttpSetPushSender` endurecido contra SSRF (solo https, sin redirecciones ni proxy, timeout 10 s, `Resolver` propio de ureq que rechaza destinos no públicos y usa el mismo resultado para comprobar y conectar). Poll: `POST /ssf/poll` (`PollSets`), `maxEvents` 100/tope 1000, `returnImmediately` ignorado, `ack` idempotente, `setErrs` solo auditado; `ExpirePollSets::run_once` a los 7 días. Migración `m20261210_000010_pending_set_delivery` (10 migraciones en total). Respuesta `{"sets": {jti: jws}, "moreAvailable": bool}`; 404 sin stream, 409 `stream_not_poll` / `stream_not_enabled`.
+- Verificación (padre, `TEST_DATABASE_URL` vacía): `fmt` OK, `clippy -D warnings` OK, 1609 pasan / 0 fallan; `sea_orm` fuera de `infrastructure` y `unsafe` vacíos; sin dependencias nuevas. PostgreSQL **no ejecutado** (contrato `sets_postgres::*`, `postgres_only`, migración 10).
+- RED a posteriori por mutación: 8 detectadas (202 vs 2xx, borde 24 h, backoff, tope `maxEvents`, `client_id` del acuse, autenticar tras el cuerpo, `lease_delivery`, 7→6 días).
+
+## Dudas de la SPEC surgidas en T-06 (no decididas)
+
+1. `setErrs`: «sin reentrega» no está definido; hoy el SET reaparece en el siguiente poll.
+2. Un SET firmado de un stream push que pasó a `paused`/`disabled` ni se envía ni se descarta; queda pendiente hasta reanudar o vencer el plazo.
+3. El borde exacto de 24 h / 7 días se trató como vencido.
+4. `setErrs` de un `jti` propio ya resuelto también se audita.
+5. Poll con stream push (409) o sin stream (404): elección propia.
+6. SSF no define credenciales del transmisor hacia el push (sin credenciales).
+7. Un SET vencido sin barrer puede acortar páginas de poll hasta que corra `ExpirePollSets` (T-07).
+8. Un receptor push legítimo con IP privada queda fuera de alcance por diseño SSRF.
+
+## Evidencia T-07 y cierre (2026-12-10)
+
+- Auditoría propia: `AuditEvent` inmutable (21 `AuditEventKind`, `EventActor`), tabla `audit_events` (migración 11, CHECKs `IS NOT NULL`, trigger contra UPDATE/DELETE/TRUNCATE, sin FKs ni expiración), `AuditRecorder` (implementa `StreamAuditTrail`, sustituye al Noop), `QueryAuditEvents`, `ExpireIpBlocks`. `alert_created`, `ip_blocked`, `ip_unblocked`, `ip_block_expired` se auditan en la misma transacción; webhook, streams y SETs, tras confirmar (un fallo de auditoría solo se registra). Ruta `GET /admin/security-audit-events` (admin, `no-store`, páginas de 100); cada consulta se audita y, si no puede, responde 503 sin datos.
+- Cableado en `src/app.rs` (`AuditSecurity`, `build_app_with_audit`): contributor SSF, suscriptor de copia central, tareas periódicas con canal de parada (webhook, firma de SETs, push, barrido poll, purga a 90 días, expiración de bloqueos). Variables: `IDP_ALERT_WEBHOOK_URL` + `IDP_ALERT_WEBHOOK_SECRET` (ambas o ninguna, https), `IDP_SSF_CLIENTS` (`client_id=token,...`, formato provisional), `IDP_AUDIT_DELIVERY_INTERVAL_SECS` (5), `IDP_AUDIT_BLOCK_EXPIRY_INTERVAL_SECS` (30), `IDP_AUDIT_MAINTENANCE_INTERVAL_SECS` (3600). Documentado en `.env.example` y `README.md`.
+- Verificación final (padre, desde `apps/identity-provider`): `cargo fmt --check` OK; `cargo clippy --all-targets -- -D warnings` OK; `cargo test` con `TEST_DATABASE_URL` de `.env.local` contra PostgreSQL real: **1686 pasan, 0 fallan** (98 de `audit_storage_contract` sobre PostgreSQL); con la variable vacía 1686 / 0; `grep sea_orm` fuera de `infrastructure` y `grep unsafe` vacíos; sin dependencias nuevas; `git status` solo con rutas de audit, `app.rs`, `.env.example`, `README.md` y este ODD. La suite PostgreSQL ya cubre migraciones 1–11 (T-01..T-07) y corrige tres pruebas latentes de `postgres_only` (conteos de tablas y migraciones, FKs de `alerts`, SQLSTATE 0A000).
+- RED a posteriori por mutación en T-07: quitar `append` de `audit_queried` y de `ip_unblocked` hace fallar pruebas.
+- No cubierto: NFR-001/002 (p95) sin prueba de carga; sin prueba end-to-end del bucle de expiración con reloj real.
+
+## Dudas de la SPEC y decisiones abiertas tras T-07
+
+1. **Colisión de ruta:** `client_registry` ya sirve `GET /admin/audit-events`; la consulta de este contexto se montó en `/admin/security-audit-events`. Hay que decidir el nombre definitivo (decisión 8 aceptaba `/admin/audit-events`).
+2. Auditoría de streams y SETs post-commit y no transaccional (duda 6 de T-04).
+3. `reject_blocked_ip` no se aplica: no existen rutas de login/tokens ni registro abierto que lo justifiquen. Pendiente de integración con `authentication`, `authorization` y `client-registry`.
+4. El suscriptor de ciclo de vida del cliente (US-021) no se registra: `client-registry` no tiene outbox ni registro de suscriptores. Pendiente de integración.
+5. `IDP_SSF_CLIENTS` y el contrato de carga (`sub`, `client_id`, `ip`, `client_ids`, `account_state`, `correlation_id`) son provisionales.
+6. Tipos de evento de entrada de detecciones y señales: vacíos hasta que cada contexto publique literales.
+
 ## Pendiente de revisión humana
 
 - T-01: todo el código y las pruebas anteriores (sin commit por regla del proyecto). Confirmar las decisiones menores y las dudas de la SPEC listadas arriba.
@@ -118,4 +194,11 @@ Los demás orígenes (`client-registry`, `identity-and-accounts`, `authenticatio
 
 ## Siguiente paso
 
-Revisión humana de T-01 y T-02; ejecutar T-03 (decidir antes la duda 8 de T-02).
+Revisión humana de T-01..T-07 (sin commit por regla del proyecto): decidir la ruta definitiva de la auditoría, borrar `infrastructure/no_pending_sets.rs` (huérfano) y validar las suposiciones provisionales cuando existan los demás contextos.
+
+## Evidencia T-03 (retomada 2026-12-10)
+
+- El código de T-03 ya existía (dominio `IpBlock`/`WebhookDelivery`, `block_ip` dentro de la transacción de la ingesta, `CheckIpBlocked`, listado/desbloqueo, `DeliverPendingWebhooks`, migraciones 000004/000005, `HttpWebhookSender` con HMAC-SHA256, `GET /admin/ip-blocks`, `POST /admin/ip-blocks/{ip}/unblock`, middleware 429 `reject_blocked_ip`). Resuelve la duda 8 de T-02: el bloqueo va en la misma transacción que la alerta.
+- `target/` estaba corrupto (faltaban `.rlib`); se hizo `cargo clean`.
+- Verificación con `TEST_DATABASE_URL` vacía: 1359 pasan, 0 fallan; `fmt` y `clippy -D warnings` OK. Pruebas PostgreSQL **no ejecutadas** (PostgreSQL no responde en 5432).
+- Pendiente de T-07: cablear en `app.rs`, aplicar `reject_blocked_ip` a rutas reales, bucle periódico de `run_once`, leer `IDP_ALERT_WEBHOOK_URL`/`IDP_ALERT_WEBHOOK_SECRET`/`IDP_ISSUER`.

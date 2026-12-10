@@ -15,6 +15,12 @@ mod m20261209_000002_processed_events;
 mod m20261209_000003_alerts;
 mod m20261209_000004_ip_blocks;
 mod m20261209_000005_webhook_deliveries;
+mod m20261210_000006_streams;
+mod m20261210_000007_pending_sets;
+mod m20261210_000008_account_client_ids;
+mod m20261210_000009_central_events_correlation;
+mod m20261210_000010_pending_set_delivery;
+mod m20261210_000011_audit_events;
 
 /// Migrador del contexto. `seaql_migrations` queda en el primer esquema del
 /// `search_path`, es decir, en `idp_audit_and_security`.
@@ -29,6 +35,12 @@ impl MigratorTrait for Migrator {
 			Box::new(m20261209_000003_alerts::Migration),
 			Box::new(m20261209_000004_ip_blocks::Migration),
 			Box::new(m20261209_000005_webhook_deliveries::Migration),
+			Box::new(m20261210_000006_streams::Migration),
+			Box::new(m20261210_000007_pending_sets::Migration),
+			Box::new(m20261210_000008_account_client_ids::Migration),
+			Box::new(m20261210_000009_central_events_correlation::Migration),
+			Box::new(m20261210_000010_pending_set_delivery::Migration),
+			Box::new(m20261210_000011_audit_events::Migration),
 		]
 	}
 }

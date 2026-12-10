@@ -10,7 +10,9 @@ use axum::response::{IntoResponse, Response};
 use super::error::ApiError;
 use super::state::AuditHttpState;
 use super::views;
-use crate::audit_and_security::application::{RawAlertFilters, RawEventFilters, RawIpBlockFilters};
+use crate::audit_and_security::application::{
+	RawAlertFilters, RawAuditFilters, RawEventFilters, RawIpBlockFilters,
+};
 
 /// Valor crudo de `Authorization`; un valor que no es texto cuenta como
 /// credencial inválida (cadena vacía).
@@ -105,6 +107,48 @@ pub(super) async fn list_alerts(
 	Ok(Json(views::alerts_page(&queried)).into_response())
 }
 
+/// Filtros de la auditoría propia sin validar; mismas reglas que
+/// [`raw_filters`] (primer valor de un parámetro repetido; los desconocidos
+/// se ignoran).
+fn raw_audit_filters(pairs: Vec<(String, String)>) -> RawAuditFilters {
+	let mut filters = RawAuditFilters::default();
+	for (name, value) in pairs {
+		let slot = match name.as_str() {
+			"type" => &mut filters.kind,
+			"client_id" => &mut filters.client_id,
+			"ip" => &mut filters.ip,
+			"from" => &mut filters.from,
+			"to" => &mut filters.to,
+			"page" => &mut filters.page,
+			_ => continue,
+		};
+		slot.get_or_insert(value);
+	}
+	filters
+}
+
+/// `GET /admin/audit-events` → 200 `{"events": [...], "page": …}` (FR-085).
+/// La consulta queda auditada (FR-086).
+pub(super) async fn list_audit_events(
+	State(state): State<AuditHttpState>,
+	headers: HeaderMap,
+	query: Result<Query<Vec<(String, String)>>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
+	let authorization = raw_authorization(&headers);
+	let filters = match query {
+		Ok(Query(pairs)) => raw_audit_filters(pairs),
+		Err(_) => RawAuditFilters {
+			page: Some(String::new()),
+			..RawAuditFilters::default()
+		},
+	};
+	let queried = state
+		.query_audit
+		.handle(authorization.as_deref(), &filters)
+		.await?;
+	Ok(Json(views::audit_page(&queried)).into_response())
+}
+
 /// Filtros de bloqueos sin validar; mismas reglas que [`raw_filters`].
 fn raw_ip_block_filters(pairs: Vec<(String, String)>) -> RawIpBlockFilters {
 	let mut filters = RawIpBlockFilters::default();
@@ -151,6 +195,36 @@ pub(super) async fn unblock_ip(
 	state
 		.unblock_ip
 		.handle(authorization.as_deref(), &ip)
+		.await?;
+	Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `GET /admin/streams/{client_id}` → 200 con la configuración y el estado
+/// del stream, o 404 `not_found` (FR-047).
+pub(super) async fn get_stream(
+	State(state): State<AuditHttpState>,
+	headers: HeaderMap,
+	Path(client_id): Path<String>,
+) -> Result<Response, ApiError> {
+	let authorization = raw_authorization(&headers);
+	let stream = state
+		.query_stream
+		.handle(authorization.as_deref(), &client_id)
+		.await?;
+	Ok(Json(views::stream(&stream, state.transmitter.as_deref(), true)).into_response())
+}
+
+/// `POST /admin/streams/{client_id}/disable` → 204, o 404 `not_found`
+/// (FR-048).
+pub(super) async fn disable_stream(
+	State(state): State<AuditHttpState>,
+	headers: HeaderMap,
+	Path(client_id): Path<String>,
+) -> Result<Response, ApiError> {
+	let authorization = raw_authorization(&headers);
+	state
+		.disable_stream
+		.handle(authorization.as_deref(), &client_id)
 		.await?;
 	Ok(StatusCode::NO_CONTENT.into_response())
 }

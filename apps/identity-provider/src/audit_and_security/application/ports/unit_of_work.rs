@@ -2,9 +2,10 @@
 
 use async_trait::async_trait;
 
-use super::{DetectionWindowReader, ProcessedEvents};
+use super::{CorrelatedEventReader, DetectionWindowReader, ProcessedEvents};
 use crate::audit_and_security::domain::{
-	AlertRepository, CentralEventRepository, IpBlockRepository, WebhookDeliveryRepository,
+	AccountClientRepository, AlertRepository, AuditEventRepository, CentralEventRepository,
+	IpBlockRepository, PendingSetRepository, StreamRepository, WebhookDeliveryRepository,
 };
 use crate::shared_kernel::DomainError;
 
@@ -30,6 +31,19 @@ pub trait Transaction: Send {
 	fn ip_blocks(&mut self) -> &mut dyn IpBlockRepository;
 	/// Entrega pendiente al webhook, en la misma transacción que la alerta.
 	fn webhook_deliveries(&mut self) -> &mut dyn WebhookDeliveryRepository;
+	/// Streams SSF (US-012, US-013, US-021).
+	fn streams(&mut self) -> &mut dyn StreamRepository;
+	/// SETs pendientes de un stream (T-05); se generan en la misma
+	/// transacción que la copia del evento que los origina.
+	fn pending_sets(&mut self) -> &mut dyn PendingSetRepository;
+	/// `client_id` guardados por cuenta al pasar a «en borrado» (FR-080).
+	fn account_clients(&mut self) -> &mut dyn AccountClientRepository;
+	/// Eventos ya guardados, por clave de correlación de la carga.
+	fn correlated_events(&mut self) -> &mut dyn CorrelatedEventReader;
+	/// Auditoría propia de los hechos transaccionales (alerta creada, IP
+	/// bloqueada, desbloqueada o expirada), en la misma transacción que el
+	/// hecho (FR-068, BR-019).
+	fn audit_events(&mut self) -> &mut dyn AuditEventRepository;
 	/// Lectura de ventanas que ve lo escrito en esta transacción.
 	fn detection_window(&mut self) -> &mut dyn DetectionWindowReader;
 

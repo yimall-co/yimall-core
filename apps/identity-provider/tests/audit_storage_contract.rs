@@ -16,15 +16,20 @@
 
 mod audit_storage_contract {
 	pub mod alerts_contract;
+	pub mod audit_contract;
 	pub mod backends;
 	pub mod blocks_contract;
 	pub mod contract;
 	pub mod postgres_only;
+	pub mod sets_contract;
+	pub mod streams_contract;
 	pub mod support;
 }
 
 use audit_storage_contract::backends::{MemoryBackend, PgBackend};
-use audit_storage_contract::{alerts_contract, blocks_contract, contract};
+use audit_storage_contract::{
+	alerts_contract, audit_contract, blocks_contract, contract, sets_contract, streams_contract,
+};
 
 /// Genera, para cada función de contrato, una prueba contra memoria y otra
 /// contra PostgreSQL.
@@ -159,4 +164,136 @@ block_contract_tests!(
 	claiming_leases_each_delivery_to_one_runner,
 	failures_back_off_from_one_second_to_five_minutes_without_limit,
 	a_confirmed_delivery_is_never_sent_again,
+);
+
+/// Igual, para los streams SSF y su ciclo de vida (T-04).
+macro_rules! stream_contract_tests {
+	($($name:ident),+ $(,)?) => {
+		mod streams_memory {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let backend = MemoryBackend::new();
+					streams_contract::$name(&backend.stores()).await;
+				}
+			)+
+		}
+		mod streams_postgres {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let Some(backend) = PgBackend::connect_or_skip(stringify!($name)).await else {
+						return;
+					};
+					streams_contract::$name(&backend.stores()).await;
+				}
+			)+
+		}
+	};
+}
+
+stream_contract_tests!(
+	streams_round_trip_with_every_field,
+	a_second_stream_for_one_client_is_not_inserted,
+	saved_changes_persist_configuration_and_status,
+	a_dropped_transaction_discards_stream_changes,
+	deleting_removes_the_stream_and_reports_whether_it_existed,
+	saving_an_unknown_stream_fails,
+	concurrent_creates_leave_a_single_stream,
+	locking_waits_for_the_open_transaction_and_sees_its_result,
+	the_lifecycle_subscriber_applies_notices_on_stored_streams,
+);
+
+/// Igual, para los SETs pendientes, los `client_id` por cuenta y la lectura
+/// por correlación (T-05).
+macro_rules! set_contract_tests {
+	($($name:ident),+ $(,)?) => {
+		mod sets_memory {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let backend = MemoryBackend::new();
+					sets_contract::$name(&backend.stores()).await;
+				}
+			)+
+		}
+		mod sets_postgres {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let Some(backend) = PgBackend::connect_or_skip(stringify!($name)).await else {
+						return;
+					};
+					sets_contract::$name(&backend.stores()).await;
+				}
+			)+
+		}
+	};
+}
+
+set_contract_tests!(
+	a_pending_set_round_trips_with_every_field,
+	a_duplicate_jti_is_rejected,
+	a_dropped_transaction_discards_its_sets,
+	saved_outcomes_persist_signature_retries_and_resolution,
+	claiming_leases_each_unsigned_set_to_one_runner,
+	deliverable_sets_are_signed_pending_and_oldest_first,
+	removing_a_stream_clients_sets_deletes_them_and_counts_the_pending,
+	account_clients_accumulate_without_duplicates_and_are_forgotten,
+	a_dropped_transaction_discards_account_clients,
+	correlation_finds_events_by_origin_type_and_id_including_the_own_transaction,
+	a_signal_goes_from_the_subscriber_to_a_signed_pending_set,
+	concurrent_claims_never_share_a_set,
+	push_delivery_state_persists,
+	claiming_push_leases_signed_sets_of_enabled_push_streams,
+	concurrent_push_claims_never_share_a_set,
+	poll_expiry_lists_signed_pending_sets_of_poll_streams,
+);
+
+/// Igual, para la auditoría propia (T-07).
+macro_rules! audit_contract_tests {
+	($($name:ident),+ $(,)?) => {
+		mod audit_memory {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let backend = MemoryBackend::new();
+					audit_contract::$name(&backend.stores()).await;
+				}
+			)+
+		}
+		mod audit_postgres {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let Some(backend) = PgBackend::connect_or_skip(stringify!($name)).await else {
+						return;
+					};
+					audit_contract::$name(&backend.stores()).await;
+				}
+			)+
+		}
+	};
+}
+
+audit_contract_tests!(
+	audit_events_round_trip_with_every_shape,
+	every_audit_kind_can_be_stored_and_read_back,
+	audit_events_are_ordered_newest_first_then_latest_registered,
+	each_audit_filter_selects_only_matching_events,
+	audit_filters_combine_and_the_range_is_inclusive,
+	audit_pages_hold_one_hundred_and_report_more,
+	a_transactional_event_commits_or_drops_with_its_fact,
+	a_detection_audits_the_alert_and_the_block_in_its_transaction,
+	a_new_alert_over_an_elapsed_block_audits_the_expiry_and_the_new_block,
+	unblocking_audits_the_administrator_and_a_second_unblock_does_not,
+	the_expiry_pass_closes_elapsed_blocks_and_audits_each_once,
+	the_expiry_pass_respects_its_batch_limit,
+	concurrent_unblock_and_expiry_leave_a_single_end_event,
 );

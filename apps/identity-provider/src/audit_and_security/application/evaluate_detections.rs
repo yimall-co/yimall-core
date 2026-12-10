@@ -7,6 +7,7 @@
 //! Un evento duplicado no llega aquí (la ingesta lo descarta antes), por lo
 //! que no crea alertas duplicadas (FR-015).
 
+use super::audit_facts::alert_created;
 use super::detection_rules::{DetectionRules, EventClass};
 use super::ip_blocking::block_ip;
 use super::ports::{EventSelector, Transaction};
@@ -85,7 +86,7 @@ impl EvaluateDetections {
 	}
 
 	/// Reacciones a una alerta recién creada, **en la misma transacción**:
-	/// bloquea la IP de «una IP, muchas cuentas» o reinicia su bloqueo (FR-023,
+	/// audita su creación (FR-068), bloquea la IP de «una IP, muchas cuentas» o reinicia su bloqueo (FR-023,
 	/// FR-082) y deja la entrega pendiente al webhook (FR-018). Si algo falla,
 	/// la ingesta entera se descarta y se reintenta: la alerta, el bloqueo y
 	/// la entrega nacen juntos o no nacen.
@@ -95,6 +96,10 @@ impl EvaluateDetections {
 		alert: &Alert,
 		now: Timestamp,
 	) -> Result<(), DomainError> {
+		// FR-068: «alerta creada», en la misma transacción que la alerta.
+		tx.audit_events()
+			.append(&alert_created(alert.id(), now)?)
+			.await?;
 		if let (DetectionType::IpManyAccounts, AlertSubject::Ip(ip)) =
 			(alert.detection(), alert.subject())
 		{
