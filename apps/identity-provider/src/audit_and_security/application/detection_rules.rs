@@ -59,9 +59,14 @@ impl DetectionRules {
 	/// también lista `key_revoked`, que no es un fallo operativo.)
 	pub fn documented() -> Self {
 		Self {
+			// Contraseña y TOTP rechazados los publica `identity-and-accounts`
+			// (decisión 13); el selector admite un solo origen.
 			failed_login: EventSelector {
-				origin: OriginContext::Authentication,
-				types: Vec::new(),
+				origin: OriginContext::IdentityAndAccounts,
+				types: ["credentials_rejected", "totp_rejected"]
+					.into_iter()
+					.filter_map(|name| EventType::parse(name).ok())
+					.collect(),
 			},
 			credential_reuse: EventSelector {
 				origin: OriginContext::Authorization,
@@ -177,7 +182,24 @@ mod tests {
 			rules.classify(&event(OriginContext::KeyManagement, "key_revoked")),
 			EventClass::Other
 		);
-		assert!(rules.failed_login().types.is_empty());
+		// T-05: los rechazos de contraseña y TOTP los publica identity.
+		assert_eq!(
+			rules.failed_login().origin,
+			OriginContext::IdentityAndAccounts
+		);
+		for kind in ["credentials_rejected", "totp_rejected"] {
+			assert_eq!(
+				rules.classify(&event(OriginContext::IdentityAndAccounts, kind)),
+				EventClass::FailedLogin
+			);
+		}
+		assert_eq!(
+			rules.classify(&event(
+				OriginContext::IdentityAndAccounts,
+				"credentials_verified"
+			)),
+			EventClass::Other
+		);
 		assert_eq!(
 			rules.classify(&event(OriginContext::Authentication, "login_failed")),
 			EventClass::Other

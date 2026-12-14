@@ -53,6 +53,23 @@ impl OriginContext {
 	pub fn documented_event_types(&self) -> &'static [&'static str] {
 		match self {
 			Self::KeyManagement => &["key_revoked", "rotation_failed", "disabled_by_limit"],
+			// Literales que `identity-and-accounts` publica por su outbox
+			// (decisión 13 del ODD; FR-107).
+			Self::IdentityAndAccounts => &[
+				"account_registered",
+				"email_verified",
+				"registration_code_sent",
+				"registration_code_failed",
+				"second_factor_enrolled",
+				"second_factor_confirmed",
+				"backup_codes_generated",
+				"backup_code_used",
+				"totp_verified",
+				"totp_rejected",
+				"credentials_verified",
+				"credentials_rejected",
+				"account_queried",
+			],
 			_ => &[],
 		}
 	}
@@ -78,7 +95,25 @@ mod tests {
 	}
 
 	#[test]
-	fn only_key_management_has_documented_types() {
+	fn only_key_management_and_identity_have_documented_types() {
+		assert_eq!(
+			OriginContext::IdentityAndAccounts.documented_event_types(),
+			[
+				"account_registered",
+				"email_verified",
+				"registration_code_sent",
+				"registration_code_failed",
+				"second_factor_enrolled",
+				"second_factor_confirmed",
+				"backup_codes_generated",
+				"backup_code_used",
+				"totp_verified",
+				"totp_rejected",
+				"credentials_verified",
+				"credentials_rejected",
+				"account_queried",
+			]
+		);
 		assert_eq!(
 			OriginContext::KeyManagement.documented_event_types(),
 			["key_revoked", "rotation_failed", "disabled_by_limit"]

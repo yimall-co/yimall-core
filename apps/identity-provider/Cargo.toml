@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 aes = "0.9.4"
 aes-gcm = { version = "0.11.1", features = ["zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "password-hash"] }
 async-trait = "0.1.92"
 axum = "0.8.9"
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-ring"] }

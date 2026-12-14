@@ -56,6 +56,33 @@ impl SignalRules {
 		Self::default()
 	}
 
+	/// Reglas con los literales documentados de `identity-and-accounts`
+	/// (decisión 13): el alta de factores y la regeneración de códigos de
+	/// respaldo son cambios de credencial (FR-078). `CredentialType` no
+	/// distingue el factor por correo ni los códigos de respaldo: se
+	/// aproximan a `Totp` (duda abierta).
+	pub fn documented() -> Self {
+		Self::none()
+			.with_credential_changes([
+				(
+					"second_factor_enrolled",
+					CredentialType::Totp,
+					ChangeType::Create,
+				),
+				(
+					"second_factor_confirmed",
+					CredentialType::Totp,
+					ChangeType::Create,
+				),
+				(
+					"backup_codes_generated",
+					CredentialType::Totp,
+					ChangeType::Update,
+				),
+			])
+			.unwrap_or_default()
+	}
+
 	/// Tipos de `authorization` con causa de revocación de sesión (FR-052).
 	pub fn with_session_revocation<'a>(
 		mut self,
@@ -280,6 +307,24 @@ mod tests {
 			rules.classify(&event(OriginContext::Authorization, "pwd")),
 			None
 		);
+	}
+
+	// T-05, decisión 13: los tres literales de factores de identidad son
+	// cambios de credencial y el resto de literales publicados no generan señal
+	#[test]
+	fn the_documented_rules_map_the_identity_factor_events() {
+		let rules = SignalRules::documented();
+		let mut types = rules.types_for(OriginContext::IdentityAndAccounts);
+		types.sort_unstable();
+		assert_eq!(
+			types,
+			[
+				"backup_codes_generated",
+				"second_factor_confirmed",
+				"second_factor_enrolled"
+			]
+		);
+		assert!(rules.types_for(OriginContext::Authorization).is_empty());
 	}
 
 	#[test]

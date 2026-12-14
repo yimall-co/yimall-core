@@ -1,9 +1,11 @@
 # identity-provider
 
-Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate implementa por ahora dos bounded contexts:
+Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate implementa por ahora estos bounded contexts:
 
 - **`client-registry`**: registro dinámico de clientes OAuth 2.0 / OIDC (RFC 7591, RFC 7592 y OIDC Dynamic Client Registration 1.0).
 - **`key-management`**: generación, custodia cifrada, publicación (JWKS y descubrimiento), rotación y revocación de las claves del Identity Provider (MVP salvo US-014 y US-015; ver "Estado frente al SPEC").
+- **`audit-and-security`**: copia central, detecciones, alertas, bloqueo de IP y SSF.
+- **`identity-and-accounts`**: autorregistro de cuentas, credenciales, segundos factores y su auditoría local (ver su sección).
 
 Fuente de verdad: `docs/brain/identity-provider/client-registry/SPEC.md` (v0.3.1) y sus historias `US-001…US-022`; `docs/brain/identity-provider/key-management/SPEC.md` y sus historias. El plan, las decisiones técnicas y la evidencia de cada tarea están en `odd/tasks/identity-provider-client-registry.md` (D-1…D-59) y `odd/tasks/identity-provider-key-management.md` (decisiones 1…29).
 
@@ -209,9 +211,44 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 ### Desviaciones provisionales y pendientes
 
 - FR-008: autenticacion de administrador con token estatico, sin MFA. FR-037: clientes SSF por token estatico.
-- `reject_blocked_ip` no se aplica a ninguna ruta: aun no existen rutas de login, emision de tokens ni registro abierto que lo justifiquen.
-- El suscriptor de ciclo de vida de clientes no esta registrado: `client-registry` no tiene outbox. La copia central solo recibe los eventos de `key-management`.
+- `reject_blocked_ip` solo se aplica a `POST /accounts/register` (cableado de `identity-and-accounts`); aun no existen rutas de login ni de emision de tokens.
+- El suscriptor de ciclo de vida de clientes no esta registrado: `client-registry` no tiene outbox. La copia central recibe los eventos de `key-management` y de `identity-and-accounts`.
 - Las pruebas de PostgreSQL de este contexto requieren `TEST_DATABASE_URL`; sin ella se omiten.
+
+## `identity-and-accounts`
+
+Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (7 migraciones: cuentas, verificaciones y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
+
+### Rutas (todas con `no-store` y las cabeceras comunes)
+
+| Ruta | Quién |
+| --- | --- |
+| `POST /accounts/register` (pasa por `reject_blocked_ip`: IP bloqueada → 429), `POST /accounts/verify-email`, `POST /accounts/resend-code` | público; la IP sale del socket |
+| `GET /admin/accounts/audit-events` | administrador (`IDP_ADMIN_TOKEN`): filtros `type`, `sub`, `ip`, `from`, `to`; más reciente primero; páginas de 100 con `?page=N` y `has_more`; cada consulta se audita (`audit_queried`) y, si no puede auditarse, responde 503 sin datos |
+
+Los casos de uso de credenciales, consulta de cuentas y factores no tienen ruta HTTP: son puertos de entrada en proceso para `authentication` y `authorization` (`IdentityAdapters::verify_credentials()`, `query_account()`, `verify_totp()`…).
+
+### Eventos publicados (ADR-004, FR-107)
+
+En la misma transacción que el hecho se escriben la auditoría local y el mensaje del `outbox` con estos literales: `account_registered`, `email_verified`, `registration_code_sent`, `registration_code_failed`, `second_factor_enrolled`, `second_factor_confirmed`, `backup_codes_generated`, `backup_code_used`, `totp_verified`, `totp_rejected`, `credentials_verified`, `credentials_rejected`, `account_queried`. La carga útil de primer nivel lleva `event_type`, `sub`, `actor`, `occurred_at` y, si se conocen, `ip` y `user_agent` (saneado, ≤ 256 caracteres); nunca perfil, credenciales, códigos ni secretos. El identificador único del evento es el `event_id` que asigna el `outbox` (se guarda también como `source_event_id` en la auditoría). `audit_queried` (consulta del administrador) es solo local: no se publica. Un relay propio entrega al suscriptor de copia central de `audit-and-security` (origen `identity-and-accounts`).
+
+Las lecturas y los rechazos (`credentials_*`, `totp_rejected`, `account_queried`) se auditan en una transacción mínima y, si eso falla, **no se niega el acceso** (se registra sin datos); las escrituras (alta, verificación, factores, código aceptado) fallan si no se puede dejar el evento.
+
+### Variables
+
+`IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ACCOUNTS_TOTP_KEY` (opcional; sin ella el TOTP falla cerrado), `IDP_PASSWORD_ARGON2_MEMORY_KIB` / `_ITERATIONS` / `_PARALLELISM`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` (ver `.env.example`). Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
+
+### Tareas periódicas
+
+Relay del `outbox` (una tarea por instancia) y limpieza periódica de intentos, envíos y verificaciones vencidos; ambas se apagan con el cierre ordenado del servidor.
+
+### Desviaciones provisionales y pendientes
+
+- Administrador con `IDP_ADMIN_TOKEN` en lugar de rol de administrador + `acr` (FR-039/FR-090).
+- Correo con `DevEmailSender` (buzón en memoria, sin SMTP real).
+- `second_factor_enrolled`/`second_factor_confirmed`/`backup_codes_generated` se señalan a SSF como cambio de credencial `totp` (`CredentialType` no distingue factor por correo ni códigos de respaldo); los `credentials_rejected` y `totp_rejected` alimentan la detección de «una IP, muchas cuentas»/«una cuenta, muchas IP», pero el selector de inicios fallidos admite un solo origen, así que los fallos de `authentication` no se cuentan junto con ellos.
+- Un código de respaldo rechazado no tiene literal en el catálogo y no se audita ni se cuenta.
+- Sin probar: NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
 
 ## Estado frente al SPEC
 

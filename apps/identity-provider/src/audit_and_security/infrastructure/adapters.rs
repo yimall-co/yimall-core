@@ -176,7 +176,7 @@ impl AuditAdapters {
 			set_push_sender: Arc::new(HttpSetPushSender::new()),
 			set_signer: Arc::new(UnavailableSetSigner),
 			membership: Arc::new(StaticClientMembership::empty()),
-			signal_rules: SignalRules::none(),
+			signal_rules: SignalRules::documented(),
 			set_issuer_override: None,
 			transmitter: None,
 		}

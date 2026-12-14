@@ -51,6 +51,15 @@ use crate::client_registry::infrastructure::postgres::{
 	connect_pool_from_url, migrate,
 };
 use crate::client_registry::interface::http::{AppState, build_router};
+use crate::identity_and_accounts::infrastructure::postgres::{
+	self as identity_postgres, StorageInitError as IdentityStorageInitError,
+};
+use crate::identity_and_accounts::infrastructure::{
+	Argon2Settings, Argon2SettingsError, Argon2idPasswordHasher, HousekeepingConfigError,
+	IdentityAdapters, IdentityBackground, TotpKeyError, housekeeping_interval_from_lookup,
+	spawn_housekeeping,
+};
+use crate::identity_and_accounts::interface::http::build_router_guarding_register;
 use crate::key_management::application::ports::{
 	AdminAuthenticator as KeyAdminAuthenticator, Clock as KeyClock, DiscoveryContributor,
 	JoseCrypto, KeyGenerator, KeyMaterialQueries, UnitOfWork as KeyUnitOfWork,
@@ -362,9 +371,18 @@ impl AuditSecurity {
 	/// `key-management` no recibiría nunca esos avisos. Pendiente de
 	/// integración.
 	pub fn register_subscribers(&self, registry: SubscriberRegistry) -> SubscriberRegistry {
-		let subscriber = self
-			.adapters
-			.central_copy_subscriber(OriginContext::KeyManagement);
+		self.register_subscribers_of(OriginContext::KeyManagement, registry)
+	}
+
+	/// Igual para el origen indicado (`identity-and-accounts` usa su propio
+	/// registro de suscriptores). Suscribe los tipos documentados del origen
+	/// más los de sus reglas de detección y de señales.
+	pub fn register_subscribers_of(
+		&self,
+		origin: OriginContext,
+		registry: SubscriberRegistry,
+	) -> SubscriberRegistry {
+		let subscriber = self.adapters.central_copy_subscriber(origin);
 		subscriber
 			.approved_types()
 			.sorted()
@@ -388,6 +406,123 @@ impl AuditSecurity {
 	pub fn spawn_background(&self) -> AuditBackground {
 		self.adapters.spawn_background(self.intervals)
 	}
+}
+
+/// `identity-and-accounts` listo para cablear (T-05): adaptadores
+/// (PostgreSQL con `IDP_DATABASE_URL`, esquema `idp_identity_and_accounts`, o
+/// memoria), su propio relay del *outbox* hacia la copia central de
+/// `audit-and-security` y el intervalo de la limpieza periódica.
+pub struct IdentityAccounts {
+	pub adapters: IdentityAdapters,
+	relay: Arc<OutboxRelay>,
+	housekeeping_interval: Duration,
+}
+
+impl IdentityAccounts {
+	/// Con `IDP_DATABASE_URL` abre el pool, **aplica las migraciones** y, si
+	/// falla, el arranque falla; sin ella usa memoria y lo avisa. Lee
+	/// `IDP_ADMIN_TOKEN` (de `config`), `IDP_ACCOUNTS_TOTP_KEY`,
+	/// `IDP_PASSWORD_ARGON2_*` y `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` con
+	/// `lookup`; una variable presente pero inválida impide arrancar y el
+	/// error nombra la variable, nunca su valor.
+	pub async fn from_config(
+		config: &AppConfig,
+		audit: &AuditSecurity,
+		lookup: impl Fn(&str) -> Option<String> + Copy,
+	) -> Result<Self, IdentityInitError> {
+		let storage = match config.database_url.as_deref() {
+			Some(url) => {
+				IdentityAdapters::connect_postgres(url, identity_postgres::PoolSettings::default())
+					.await
+					.map_err(IdentityInitError::Storage)?
+			}
+			None => {
+				eprintln!(
+					"identity-provider: identity-and-accounts con almacenamiento volátil: solo \
+					 desarrollo (sin IDP_DATABASE_URL las cuentas y su auditoría se pierden al \
+					 reiniciar)"
+				);
+				IdentityAdapters::in_memory()
+			}
+		};
+		Self::with_storage(storage, config, audit, lookup)
+	}
+
+	/// Memoria (pruebas y desarrollo); no mira `IDP_DATABASE_URL`.
+	pub fn in_memory(
+		config: &AppConfig,
+		audit: &AuditSecurity,
+		lookup: impl Fn(&str) -> Option<String> + Copy,
+	) -> Result<Self, IdentityInitError> {
+		Self::with_storage(IdentityAdapters::in_memory(), config, audit, lookup)
+	}
+
+	fn with_storage(
+		storage: IdentityAdapters,
+		config: &AppConfig,
+		audit: &AuditSecurity,
+		lookup: impl Fn(&str) -> Option<String> + Copy,
+	) -> Result<Self, IdentityInitError> {
+		let argon2 = Argon2Settings::from_lookup(lookup).map_err(IdentityInitError::Argon2)?;
+		let adapters = storage
+			.with_admin_token(config.admin_token.as_deref())
+			.with_password_hasher(Arc::new(Argon2idPasswordHasher::new(argon2)))
+			.with_totp_key_from_lookup(lookup)
+			.map_err(IdentityInitError::TotpKey)?;
+		let housekeeping_interval =
+			housekeeping_interval_from_lookup(lookup).map_err(IdentityInitError::Housekeeping)?;
+		// La copia central se suscribe al outbox del contexto; el relay es
+		// propio (cada contexto tiene su outbox y su relay).
+		let subscribers = audit.register_subscribers_of(
+			OriginContext::IdentityAndAccounts,
+			SubscriberRegistry::new(),
+		);
+		let clock = adapters.clock.clone();
+		let relay = Arc::new(OutboxRelay::new(
+			adapters.outbox.clone(),
+			subscribers,
+			Arc::new(move || clock.now()),
+		));
+		Ok(Self {
+			adapters,
+			relay,
+			housekeeping_interval,
+		})
+	}
+
+	/// El relay del *outbox* del contexto (pruebas y sondeo manual).
+	pub fn outbox_relay(&self) -> Arc<OutboxRelay> {
+		self.relay.clone()
+	}
+
+	/// Arranca el relay del *outbox* (una tarea por instancia). Hay que
+	/// llamar a [`RelayHandle::shutdown`] al apagar.
+	pub fn spawn_outbox_relay(&self, interval: Duration) -> RelayHandle {
+		spawn_relay(self.relay.clone(), interval)
+	}
+
+	/// Arranca la limpieza periódica de lo vencido. Hay que llamar a
+	/// [`IdentityBackground::shutdown`] al apagar.
+	pub fn spawn_background(&self) -> IdentityBackground {
+		spawn_housekeeping(
+			Arc::new(self.adapters.purge_expired()),
+			self.housekeeping_interval,
+		)
+	}
+}
+
+/// Fallo al preparar `identity-and-accounts`; nunca cita valores de
+/// variables.
+#[derive(Debug, Error)]
+pub enum IdentityInitError {
+	#[error("no se pudo preparar el almacenamiento de identity-and-accounts: {0}")]
+	Storage(#[source] IdentityStorageInitError),
+	#[error("IDP_PASSWORD_ARGON2_* inválida: {0}")]
+	Argon2(#[source] Argon2SettingsError),
+	#[error("IDP_ACCOUNTS_TOTP_KEY inválida: {0}")]
+	TotpKey(#[source] TotpKeyError),
+	#[error("{0}")]
+	Housekeeping(#[source] HousekeepingConfigError),
 }
 
 /// `key-management` ya arrancado: el inventario consultable y el resultado
@@ -721,10 +856,8 @@ pub fn build_app_with_keys(
 /// [`AUDIT_SECURITY_EVENTS_PATH`]) y su aporte (`issuer`, `jwks_uri` y los
 /// endpoints) a `/.well-known/ssf-configuration`.
 ///
-/// **`reject_blocked_ip` no se aplica a ninguna ruta**: hoy no existe ninguna
-/// ruta de inicio de sesión, de emisión de tokens ni de registro abierto que
-/// lo justifique (`authentication` y `authorization` no existen y
-/// `client-registry` no se modifica). Pendiente de integración.
+/// `reject_blocked_ip` no se aplica aquí; lo aplica
+/// [`build_app_with_identity`] al alta abierta de cuentas.
 pub fn build_app_with_audit(
 	config: &AppConfig,
 	adapters: Adapters,
@@ -742,6 +875,30 @@ pub fn build_app_with_audit(
 		audit_http::build_router_at(audit.adapters.http_state(), AUDIT_SECURITY_EVENTS_PATH);
 	build_app_with_contributors(config, adapters, key_management, issuer, contributors)
 		.merge(audit_router)
+}
+
+/// Router completo con `identity-and-accounts` (T-05): lo de
+/// [`build_app_with_audit`] más `POST /accounts/register`,
+/// `POST /accounts/verify-email`, `POST /accounts/resend-code` y
+/// `GET /admin/accounts/audit-events`. El alta abierta pasa por
+/// `reject_blocked_ip` (FR-028): una IP bloqueada recibe 429 sin procesar la
+/// petición.
+pub fn build_app_with_identity(
+	config: &AppConfig,
+	adapters: Adapters,
+	key_management: &KeyManagement,
+	issuer: &str,
+	audit: &AuditSecurity,
+	identity: &IdentityAccounts,
+) -> Router {
+	let block_query = audit.adapters.ip_block_query();
+	let identity_router = build_router_guarding_register(identity.adapters.http_state(), |route| {
+		route.layer(axum::middleware::from_fn_with_state(
+			block_query,
+			audit_http::reject_blocked_ip,
+		))
+	});
+	build_app_with_audit(config, adapters, key_management, issuer, audit).merge(identity_router)
 }
 
 fn build_app_with_contributors(
@@ -790,6 +947,10 @@ pub enum ServeError {
 	/// Una variable de `audit-and-security` está presente pero no es válida.
 	#[error("configuración de audit-and-security inválida: {0}")]
 	AuditConfig(#[source] AuditConfigError),
+	/// No se pudo preparar `identity-and-accounts` (almacenamiento o una
+	/// variable inválida).
+	#[error("{0}")]
+	Identity(#[source] IdentityInitError),
 }
 
 /// Sirve la aplicación **solo con TLS** (NFR-004, D-22): rustls con el
@@ -827,11 +988,29 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		.await
 		.map_err(ServeError::KeyBootstrap)?;
 	audit.connect_key_management(&key_management);
-	let app = build_app_with_audit(&config, adapters, &key_management, &issuer, &audit);
+	// `identity-and-accounts`: con su propio outbox y relay hacia la copia
+	// central.
+	let identity = IdentityAccounts::from_config(&config, &audit, |name| std::env::var(name).ok())
+		.await
+		.map_err(ServeError::Identity)?;
+	let app = build_app_with_identity(
+		&config,
+		adapters,
+		&key_management,
+		&issuer,
+		&audit,
+		&identity,
+	);
 	// Programador de rotación (US-006, US-007): una tarea por instancia.
 	let rotation = key_management.spawn_rotation_scheduler(POLL_INTERVAL);
 	// Relay del outbox (ADR-004): una tarea por instancia.
 	let relay = key_management.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
+	let identity_relay = identity.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
+	let identity_background = identity.spawn_background();
+	println!(
+		"identity-provider: identity-and-accounts: tareas periódicas: {}",
+		identity_background.task_names().join(", ")
+	);
 	// Tareas de `audit-and-security` (webhook, SETs, purga, bloqueos): solo
 	// las que tienen su dependencia configurada.
 	let audit_background = audit.spawn_background();
@@ -866,6 +1045,8 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		rotation.shutdown().await;
 	}
 	relay.shutdown().await;
+	identity_relay.shutdown().await;
+	identity_background.shutdown().await;
 	audit_background.shutdown().await;
 	served
 }
