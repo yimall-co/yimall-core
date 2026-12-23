@@ -79,6 +79,13 @@ impl SignalRules {
 					CredentialType::Totp,
 					ChangeType::Update,
 				),
+				// Recuperación de contraseña (FR-078, BR-022): cambio de
+				// contraseña, solo desde `identity-and-accounts`.
+				(
+					"password_reset",
+					CredentialType::Password,
+					ChangeType::Update,
+				),
 			])
 			.unwrap_or_default()
 	}
@@ -320,6 +327,7 @@ mod tests {
 			types,
 			[
 				"backup_codes_generated",
+				"password_reset",
 				"second_factor_confirmed",
 				"second_factor_enrolled"
 			]

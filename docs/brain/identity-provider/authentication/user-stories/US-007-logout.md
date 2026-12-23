@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `ready` (re-aprobada el 2026-12-16) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-052, FR-054, FR-055, FR-056, FR-057, BR-015, BR-020, BR-026, BR-030 |
 | Depende de | [US-006](US-006-session-lifecycle.md) |
@@ -41,7 +41,8 @@ Característica: Cierre de sesión
 	Escenario: Se cierra solo la sesión indicada
 		Dado el navegador también tiene la sesión válida "s-2" de "u-7"
 		Cuando el usuario confirma el cierre de "s-1"
-		Entonces "s-1" queda cerrada y sus datos se borran
+		Entonces "s-1" queda cerrada
+		Y sus datos se borran al confirmar "authorization" el aviso
 		Y "s-2" sigue siendo válida
 
 	@FR-056
@@ -71,7 +72,7 @@ Característica: Cierre de sesión
 ## Reglas de negocio aplicadas
 
 - BR-015: el cierre de sesión cierra solo la sesión indicada; sin indicación, el usuario elige.
-- BR-020: una sesión cerrada se borra.
+- BR-020: una sesión cerrada se borra al confirmarse el aviso a `authorization`.
 - BR-026: toda sesión que termina se avisa a `authorization`, que revoca sus tokens.
 - BR-030: el cambio de contraseña es otra causa de cierre.
 
@@ -112,7 +113,7 @@ Pantalla «Confirmación de cierre de sesión» (sección 9 del SPEC): «¿Cerra
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-16).
 
 ## Definición de terminado
 

@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod audit_and_security;
+pub mod authentication;
 pub mod client_registry;
 pub mod identity_and_accounts;
 pub mod key_management;

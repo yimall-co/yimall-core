@@ -34,6 +34,11 @@ pub(super) fn constraint_of(error: &DbErr) -> Option<String> {
 	}
 }
 
+/// Una fila guardada que no se puede traducir a tipos del dominio.
+pub(super) fn corrupt() -> DomainError {
+	DomainError::unavailable("un registro guardado no tiene un formato válido")
+}
+
 /// Fallo de almacenamiento en tiempo de ejecución. Solo se conserva el
 /// código SQLSTATE (cinco caracteres, sin valores): el texto del error de
 /// PostgreSQL puede citar claves y datos (NFR-008). Un fallo al obtener una

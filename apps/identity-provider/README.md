@@ -6,6 +6,7 @@ Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate
 - **`key-management`**: generación, custodia cifrada, publicación (JWKS y descubrimiento), rotación y revocación de las claves del Identity Provider (MVP salvo US-014 y US-015; ver "Estado frente al SPEC").
 - **`audit-and-security`**: copia central, detecciones, alertas, bloqueo de IP y SSF.
 - **`identity-and-accounts`**: autorregistro de cuentas, credenciales, segundos factores y su auditoría local (ver su sección).
+- **`authentication`**: inicio de sesión, segundo factor, sesiones, cierre de sesión y recuperación de contraseña (primer corte; ver su sección).
 
 Fuente de verdad: `docs/brain/identity-provider/client-registry/SPEC.md` (v0.3.1) y sus historias `US-001…US-022`; `docs/brain/identity-provider/key-management/SPEC.md` y sus historias. El plan, las decisiones técnicas y la evidencia de cada tarea están en `odd/tasks/identity-provider-client-registry.md` (D-1…D-59) y `odd/tasks/identity-provider-key-management.md` (decisiones 1…29).
 
@@ -211,8 +212,8 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 ### Desviaciones provisionales y pendientes
 
 - FR-008: autenticacion de administrador con token estatico, sin MFA. FR-037: clientes SSF por token estatico.
-- `reject_blocked_ip` solo se aplica a `POST /accounts/register` (cableado de `identity-and-accounts`); aun no existen rutas de login ni de emision de tokens.
-- El suscriptor de ciclo de vida de clientes no esta registrado: `client-registry` no tiene outbox. La copia central recibe los eventos de `key-management` y de `identity-and-accounts`.
+- `reject_blocked_ip` se aplica a `POST /accounts/register` y a los endpoints de inicio de sesion de `authentication` (ver su seccion); aun no existen rutas de emision de tokens.
+- El suscriptor de ciclo de vida de clientes no esta registrado: `client-registry` no tiene outbox. La copia central recibe los eventos de `key-management`, `identity-and-accounts` y `authentication`.
 - Las pruebas de PostgreSQL de este contexto requieren `TEST_DATABASE_URL`; sin ella se omiten.
 
 ## `identity-and-accounts`
@@ -249,6 +250,64 @@ Relay del `outbox` (una tarea por instancia) y limpieza periódica de intentos, 
 - `second_factor_enrolled`/`second_factor_confirmed`/`backup_codes_generated` se señalan a SSF como cambio de credencial `totp` (`CredentialType` no distingue factor por correo ni códigos de respaldo); los `credentials_rejected` y `totp_rejected` alimentan la detección de «una IP, muchas cuentas»/«una cuenta, muchas IP», pero el selector de inicios fallidos admite un solo origen, así que los fallos de `authentication` no se cuentan junto con ellos.
 - Un código de respaldo rechazado no tiene literal en el catálogo y no se audita ni se cuenta.
 - Sin probar: NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
+
+## `authentication`
+
+Sesiones SSO, inicio de sesión con contraseña y segundo factor, inscripción de factor, cierre de sesión, recuperación de contraseña, avisos de seguridad y auditoría propia. Esquema PostgreSQL `idp_authentication` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/authentication/SPEC.md`; seguimiento: `odd/tasks/identity-provider-authentication.md`. Consume `identity-and-accounts` solo por sus ACL (casos de uso en proceso).
+
+### `authorization` no existe (adaptador provisional)
+
+El contrato con `authorization` (leer la solicitud pendiente, entregar el resultado, avisar sesiones terminadas) está implementado **en memoria** (`InMemoryAuthorization`, decisión 2). En un despliegue hoy nadie crea solicitudes pendientes, así que las rutas `/authn/requests/…` no encuentran ninguna y no se puede completar un inicio de sesión; los avisos de sesiones terminadas se dan por entregados dentro del proceso y la fila se borra. El contrato se validará cuando exista `authorization`.
+
+### Rutas (API JSON; todas con `no-store` y las cabeceras comunes)
+
+| Ruta | Quién |
+| --- | --- |
+| `GET /authn/csrf`; `POST /authn/requests/{id}/resolve`, `/account`, `/cancel`, `/self-registration`, `/registration-return`; `POST /authn/logout/resolve`, `/confirm`, `/reject` | usuario final |
+| Inicio de sesión (pasan por `reject_blocked_ip`): `POST /authn/requests/{id}/login`; `…/second-factor` (GET, POST) y `…/second-factor/email-code`; `…/enrollment`, `…/enrollment/totp`, `…/enrollment/email-code`; `…/recovery`, `…/recovery/code`, `…/recovery/second-factor` (GET, POST), `…/recovery/second-factor/email-code`, `…/recovery/password` | usuario final |
+| `GET /admin/authn/audit-events` | administrador (`IDP_ADMIN_TOKEN`; sin él deniega todo) |
+
+Toda petición que cambia estado exige `X-CSRF-Token` y un `Origin` igual al de `IDP_ISSUER`. Una IP bloqueada recibe 429 con `Retry-After` en los endpoints de inicio de sesión (JSON en la API, pantalla de bloqueo en las pantallas); si la consulta falla o tarda más de 2 s, la petición se atiende (FR-108).
+
+### Pantallas HTML (`/signin`, BR-021)
+
+Servidas por el propio servicio, en español y sin JavaScript. Usan los mismos casos de uso y cookies que la API JSON, que no cambia.
+
+| Ruta | Pantalla |
+| --- | --- |
+| `GET /signin/requests/{id}` | Entrada desde `authorization`: inicio de sesión, selección de cuenta, segundo factor o final |
+| `POST /signin/requests/{id}/account`, `/login`, `/cancel` | Selección de cuenta, inicio de sesión y cancelación |
+| `POST …/second-factor`, `…/second-factor/email-code` | Segundo factor (TOTP, código por correo o de respaldo) |
+| `POST …/enrollment`, `…/enrollment/totp`, `…/enrollment/email-code` | Inscripción (QR como SVG en línea y clave en texto) y códigos de respaldo |
+| `GET /signin/requests/{id}/recovery` | Recuperación: identificador (enlace «¿olvidaste tu contraseña?») |
+| `POST …/recovery`, `…/recovery/code` | Código por correo; la misma pantalla para cualquier identificador |
+| `POST …/recovery/second-factor`, `…/recovery/second-factor/email-code` | Segundo factor de la recuperación |
+| `POST …/recovery/password` | Nueva contraseña (reglas visibles, reglas incumplidas, contraseña filtrada) y final |
+| `GET /signin/logout?sid=&sub=&logout_hint=` | Confirmar el cierre, elegir la sesión o «no hay sesión» (parámetros opcionales y provisionales) |
+| `POST /signin/logout/confirm`, `/reject` | Cierre hecho o rechazado |
+| `GET /signin/style.css` | Única hoja de estilos |
+
+- Los formularios llevan el token CSRF en el campo `csrf_token` (misma cookie). `Referrer-Policy: no-referrer` hace que el navegador envíe `Origin: null`; solo se acepta junto con `Sec-Fetch-Site: same-origin`.
+- `Content-Security-Policy`: `default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`.
+- Las rutas de recuperación pasan por `reject_blocked_ip`; las de cierre de sesión, no.
+- La página de error (mensaje genérico e identificador de correlación) la usan todas las pantallas.
+- Pendiente: el enlace «crear cuenta» (el autorregistro no tiene pantalla a la que ir) y la redirección de vuelta a `authorization` (se muestra «Vuelve a la aplicación»; el rechazo del cierre tampoco se le comunica).
+
+### Variables
+
+`IDP_AUTHN_HIBP_URL` (opcional, solo `https`; sin ella no se llama a ningún tercero y decide solo la lista local de `identity-and-accounts`) e `IDP_AUTHN_MAINTENANCE_INTERVAL_SECS` (por defecto 60), además de `IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ISSUER` e `IDP_MAX_BODY_BYTES`. Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
+
+### Tareas periódicas
+
+Cuando una ruta asigna el identificador de navegador (`GET /authn/csrf`, `POST …/login`, `…/recovery` y `…/recovery/code` sin la cookie `__Host-idp_browser`), las sesiones válidas que la petición demuestra con sus cookies de ranura se asocian al nuevo identificador (FR-110) sin cambiar `sid`, instantes, ranura ni cookie; si no se puede, responde 503 sin fijar la cookie.
+
+Relay del `outbox` hacia la copia central y mantenimiento de sesiones (cierra las vencidas, FR-053, y avisa a `authorization`); ambas se apagan con el cierre ordenado. El mantenimiento purga además, en lotes y sin generar eventos, lo que ya no puede decidir nada: fallos fuera de la ventana de 5 minutos y bloqueos terminados, logins pendientes y recuperaciones vencidos (10 minutos), códigos de correo vencidos o agotados, envíos fuera de la ventana de 15 minutos y navegadores conocidos pasados 90 días desde la última autenticación.
+
+### Desviaciones provisionales y pendientes
+
+- Correo con `DevEmailSender` (buzón en memoria, sin SMTP real): los códigos y avisos **no llegan** a nadie.
+- Administrador con token estático, sin rol ni `acr`.
+- Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); las pantallas en un navegador real; NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
 
 ## Estado frente al SPEC
 

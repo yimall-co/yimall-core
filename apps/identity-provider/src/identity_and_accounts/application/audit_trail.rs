@@ -176,7 +176,7 @@ mod tests {
 		);
 	}
 
-	// Solo los trece literales de la decisión 13 se publican
+	// Solo `audit_queried` queda en local; el resto se publica
 	#[test]
 	fn only_the_published_kinds_have_a_message() {
 		for kind in AuditKind::ALL {

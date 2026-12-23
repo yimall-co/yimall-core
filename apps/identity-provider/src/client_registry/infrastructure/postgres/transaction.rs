@@ -7,14 +7,16 @@ use async_trait::async_trait;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{
 	ActiveValue::{NotSet, Set},
-	ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QuerySelect, Statement,
+	ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+	Statement,
+	prelude::DateTimeUtc,
 };
 
 use super::codec::{
-	client_from_model, client_to_active, to_datetime, token_from_model, token_to_active,
+	client_from_model, client_to_active, to_datetime, to_timestamp, token_from_model,
+	token_to_active,
 };
-use super::entity::{audit_event, client, initial_access_token};
-use super::error::corrupt_data;
+use super::entity::{audit_event, client, initial_access_token, registration_attempt};
 use super::pool::PgPool;
 use super::session::Session;
 use crate::client_registry::application::ports::{RegistrationAttemptLog, Transaction, UnitOfWork};
@@ -288,6 +290,8 @@ impl PgRegistrationAttempts {
 	/// misma IP hasta que terminen (`pg_advisory_xact_lock`), para que el
 	/// «contar y luego anotar» del límite de 5 por hora no tenga carreras
 	/// (BR-005). Es reentrante dentro de la transacción.
+	///
+	/// SQL a mano (ADR-005): SeaORM no expresa los candados consultivos.
 	async fn lock_ip(&self, ip_text: &str) -> Result<(), DomainError> {
 		self.session.track(
 			self.session
@@ -313,42 +317,31 @@ impl RegistrationAttemptLog for PgRegistrationAttempts {
 	) -> Result<Vec<Timestamp>, DomainError> {
 		let ip_text = ip.to_string();
 		self.lock_ip(&ip_text).await?;
-		// `ip` es `inet`: se enlaza como texto y se convierte en el servidor
-		// (la entidad no expone `inet` sin otra dependencia).
 		let rows = self.session.track(
-			self.session
-				.txn()
-				.query_all_raw(Statement::from_sql_and_values(
-					DbBackend::Postgres,
-					"SELECT EXTRACT(EPOCH FROM completed_at)::bigint AS completed_at \
-					 FROM registration_attempts \
-					 WHERE ip = $1::text::inet AND completed_at >= to_timestamp($2::bigint) \
-					 ORDER BY completed_at",
-					[ip_text.into(), since.epoch_secs().into()],
-				))
+			registration_attempt::Entity::find()
+				.select_only()
+				.column(registration_attempt::Column::CompletedAt)
+				.filter(registration_attempt::Column::Ip.eq(ip_text))
+				.filter(registration_attempt::Column::CompletedAt.gte(to_datetime(since)?))
+				.order_by_asc(registration_attempt::Column::CompletedAt)
+				.into_tuple::<DateTimeUtc>()
+				.all(self.session.txn())
 				.await,
 		)?;
-		rows.iter()
-			.map(|row| {
-				row.try_get::<i64>("", "completed_at")
-					.map(Timestamp::from_epoch_secs)
-					.map_err(|_| corrupt_data())
-			})
-			.collect()
+		Ok(rows.into_iter().map(to_timestamp).collect())
 	}
 
 	async fn record_completed(&mut self, ip: IpAddr, at: Timestamp) -> Result<(), DomainError> {
 		let ip_text = ip.to_string();
 		self.lock_ip(&ip_text).await?;
+		let row = registration_attempt::ActiveModel {
+			id: NotSet,
+			ip: Set(ip_text),
+			completed_at: Set(to_datetime(at)?),
+		};
 		self.session.track(
-			self.session
-				.txn()
-				.execute_raw(Statement::from_sql_and_values(
-					DbBackend::Postgres,
-					"INSERT INTO registration_attempts (ip, completed_at) \
-					 VALUES ($1::text::inet, to_timestamp($2::bigint))",
-					[ip_text.into(), at.epoch_secs().into()],
-				))
+			registration_attempt::Entity::insert(row)
+				.exec_without_returning(self.session.txn())
 				.await,
 		)?;
 		Ok(())

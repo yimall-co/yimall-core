@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use sea_orm::sea_query::{Expr, ExprTrait, OnConflict};
+use sea_orm::sea_query::extension::postgres::PgBinOper;
+use sea_orm::sea_query::{Asterisk, Expr, ExprTrait, OnConflict};
 use sea_orm::{
 	ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, DbBackend, EntityTrait, QueryFilter,
 	QueryOrder, QuerySelect, Statement,
@@ -242,13 +243,13 @@ impl PgCentralEvents {
 	async fn count_window(
 		&self,
 		condition: Condition,
-		distinct_expr: &'static str,
+		distinct: central_event::Column,
 	) -> Result<WindowCount, DomainError> {
 		let row = self.session.track(
 			central_event::Entity::find()
 				.select_only()
-				.column_as(Expr::cust("count(*)"), "failures")
-				.column_as(Expr::cust(distinct_expr), "distinct_count")
+				.column_as(Expr::col(Asterisk).count(), "failures")
+				.column_as(Expr::col(distinct).count_distinct(), "distinct_count")
 				.filter(condition)
 				.into_tuple::<(i64, i64)>()
 				.one(self.session.txn())
@@ -275,7 +276,8 @@ impl DetectionWindowReader for PgCentralEvents {
 		}
 		let condition =
 			failures_condition(selector, window)?.add(central_event::Column::Ip.eq(ip.to_string()));
-		self.count_window(condition, "count(DISTINCT sub)").await
+		self.count_window(condition, central_event::Column::Sub)
+			.await
 	}
 
 	async fn failures_against_account(
@@ -289,7 +291,8 @@ impl DetectionWindowReader for PgCentralEvents {
 		}
 		let condition =
 			failures_condition(selector, window)?.add(central_event::Column::Sub.eq(sub.as_str()));
-		self.count_window(condition, "count(DISTINCT ip)").await
+		self.count_window(condition, central_event::Column::Ip)
+			.await
 	}
 }
 
@@ -303,6 +306,8 @@ impl AlertRepository for PgAlerts {
 	/// ingesta que evalúe el mismo sujeto espera a que la primera confirme y
 	/// entonces ve su alerta y sus eventos (READ COMMITTED), así que no se
 	/// crean dos alertas dentro de la ventana.
+	///
+	/// SQL a mano (ADR-005): SeaORM no expresa los candados consultivos.
 	async fn lock_latest_raised_at(
 		&mut self,
 		detection: DetectionType,
@@ -373,6 +378,8 @@ impl IpBlockRepository for PgIpBlocks {
 	/// Candado consultivo de transacción por IP: quien bloquee, reinicie o
 	/// desbloquee la misma IP espera a que la primera transacción termine y
 	/// entonces ve su resultado (READ COMMITTED).
+	///
+	/// SQL a mano (ADR-005): SeaORM no expresa los candados consultivos.
 	async fn lock_open(&mut self, ip: &ClientIp) -> Result<Option<IpBlock>, DomainError> {
 		let key = format!("ip_block:{ip}");
 		self.session.track(
@@ -536,7 +543,16 @@ impl CorrelatedEventReader for PgCentralEvents {
 			central_event::Entity::find()
 				.filter(central_event::Column::SourceContext.eq(origin.as_str()))
 				.filter(central_event::Column::EventType.is_in(names))
-				.filter(Expr::cust("payload ->> 'correlation_id'").eq(correlation_id))
+				// La clave va como constante y no como parámetro para que el
+				// planificador pueda usar el índice de expresión.
+				.filter(
+					Expr::col(central_event::Column::Payload)
+						.binary(
+							PgBinOper::CastJsonField,
+							Expr::Constant("correlation_id".into()),
+						)
+						.eq(correlation_id),
+				)
 				.order_by_asc(central_event::Column::Id)
 				.all(self.session.txn())
 				.await,
@@ -567,7 +583,7 @@ impl PendingSetRepository for PgPendingSets {
 		let pending = self.session.track(
 			pending_set::Entity::find()
 				.select_only()
-				.column_as(Expr::cust("count(*)"), "pending")
+				.column_as(Expr::col(Asterisk).count(), "pending")
 				.filter(pending_set::Column::ClientId.eq(client_id.as_str()))
 				.filter(pending_set::Column::State.eq(SetState::Pending.as_str()))
 				.into_tuple::<i64>()

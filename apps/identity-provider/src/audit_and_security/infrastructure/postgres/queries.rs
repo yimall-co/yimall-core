@@ -1,10 +1,10 @@
 //! `CentralEventQueries` y `AlertQueries` sobre PostgreSQL (SeaORM).
 
 use async_trait::async_trait;
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::{Expr, LockBehavior, LockType, Query, SelectStatement};
 use sea_orm::{
-	ActiveValue, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, DbBackend,
-	EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Statement,
+	ActiveValue, ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
+	QuerySelect, QueryTrait,
 };
 
 use super::codec::{
@@ -24,9 +24,9 @@ use crate::audit_and_security::application::ports::{
 	WebhookDeliveryStore,
 };
 use crate::audit_and_security::domain::{
-	AlertId, AlertSubject, AuditEvent, ClientId, ClientIp, IpBlock, Jti, PendingSet,
-	SET_DELIVERY_LEASE_SECS, SET_SIGN_LEASE_SECS, SetState, Stream, WEBHOOK_LEASE_SECS,
-	WebhookDelivery,
+	AlertId, AlertSubject, AuditEvent, ClientId, ClientIp, DeliveryMethod, IpBlock, Jti,
+	PendingSet, SET_DELIVERY_LEASE_SECS, SET_SIGN_LEASE_SECS, SetState, Stream, StreamStatus,
+	WEBHOOK_LEASE_SECS, WebhookDelivery,
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 
@@ -343,33 +343,28 @@ impl WebhookDeliveryStore for PostgresWebhookDeliveryStore {
 		now: Timestamp,
 		limit: u32,
 	) -> Result<Vec<WebhookDelivery>, DomainError> {
-		let statement = Statement::from_sql_and_values(
-			DbBackend::Postgres,
-			"UPDATE webhook_deliveries SET next_attempt_at = $2 \
-			 WHERE id IN (\
-				SELECT id FROM webhook_deliveries \
-				WHERE delivered_at IS NULL AND next_attempt_at <= $1 \
-				ORDER BY next_attempt_at, id LIMIT $3 FOR UPDATE SKIP LOCKED) \
-			 RETURNING id, alert_id, body, created_at, failed_attempts, next_attempt_at, delivered_at",
-			[
-				to_datetime(now)?.into(),
-				to_datetime(now.plus_secs(WEBHOOK_LEASE_SECS))?.into(),
-				i64::from(limit).into(),
-			],
-		);
-		let rows = self
-			.pool
-			.db()
-			.query_all_raw(statement)
+		let due = webhook_delivery::Entity::find()
+			.select_only()
+			.column(webhook_delivery::Column::Id)
+			.filter(webhook_delivery::Column::DeliveredAt.is_null())
+			.filter(webhook_delivery::Column::NextAttemptAt.lte(to_datetime(now)?))
+			.order_by_asc(webhook_delivery::Column::NextAttemptAt)
+			.order_by_asc(webhook_delivery::Column::Id)
+			.limit(u64::from(limit))
+			.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+			.into_query();
+		let rows = webhook_delivery::Entity::update_many()
+			.col_expr(
+				webhook_delivery::Column::NextAttemptAt,
+				Expr::value(to_datetime(now.plus_secs(WEBHOOK_LEASE_SECS))?),
+			)
+			.filter(webhook_delivery::Column::Id.in_subquery(due))
+			.exec_with_returning(self.pool.db())
 			.await
 			.map_err(|error| storage_error(&error))?;
 		let mut claimed = rows
 			.into_iter()
-			.map(|row| {
-				webhook_delivery::Model::from_query_result(&row, "")
-					.map_err(|error| storage_error(&error))
-					.and_then(delivery_from_model)
-			})
+			.map(delivery_from_model)
 			.collect::<Result<Vec<_>, _>>()?;
 		// `RETURNING` no garantiza orden: del más antiguo al más reciente.
 		claimed.sort_by_key(|delivery| (delivery.created_at(), delivery.next_attempt_at()));
@@ -434,6 +429,32 @@ impl StreamQueries for PostgresStreamQueries {
 	}
 }
 
+/// `state = 'pending'` con el literal en la sentencia (índices parciales).
+fn pending_state() -> Expr {
+	use sea_orm::sea_query::ExprTrait;
+
+	Expr::col((pending_set::Entity, pending_set::Column::State))
+		.eq(Expr::Constant(SetState::Pending.as_str().into()))
+}
+
+/// Subconsulta correlacionada: el stream del cliente del SET con ese método.
+fn stream_of_set(method: DeliveryMethod) -> SelectStatement {
+	use sea_orm::sea_query::ExprTrait;
+
+	Query::select()
+		.expr(Expr::val(1))
+		.from(stream::Entity)
+		.and_where(
+			Expr::col((stream::Entity, stream::Column::ClientId))
+				.equals((pending_set::Entity, pending_set::Column::ClientId)),
+		)
+		.and_where(
+			Expr::col((stream::Entity, stream::Column::DeliveryMethod))
+				.eq(Expr::Constant(method.as_str().into())),
+		)
+		.to_owned()
+}
+
 /// SETs pendientes fuera de la transacción de la ingesta (firma con
 /// reintentos y entrega, T-06).
 #[derive(Clone)]
@@ -457,35 +478,31 @@ impl PendingSetStore for PostgresPendingSetStore {
 		now: Timestamp,
 		limit: u32,
 	) -> Result<Vec<PendingSet>, DomainError> {
-		let statement = Statement::from_sql_and_values(
-			DbBackend::Postgres,
-			"UPDATE pending_sets SET next_sign_attempt_at = $2 \
-			 WHERE id IN (\
-				SELECT id FROM pending_sets \
-				WHERE state = 'pending' AND jws IS NULL AND next_sign_attempt_at <= $1 \
-				ORDER BY next_sign_attempt_at, id LIMIT $3 FOR UPDATE SKIP LOCKED) \
-			 RETURNING id, jti, client_id, event_uri, claims, jws, generated_at, state, \
-				sign_attempts, next_sign_attempt_at, delivery_attempts, \
-				next_delivery_attempt_at, resolved_at, discard_reason",
-			[
-				to_datetime(now)?.into(),
-				to_datetime(now.plus_secs(SET_SIGN_LEASE_SECS))?.into(),
-				i64::from(limit).into(),
-			],
-		);
-		let rows = self
-			.pool
-			.db()
-			.query_all_raw(statement)
+		// Los literales van como constantes para que el planificador pueda usar
+		// el índice parcial.
+		let due = pending_set::Entity::find()
+			.select_only()
+			.column(pending_set::Column::Id)
+			.filter(pending_state())
+			.filter(pending_set::Column::Jws.is_null())
+			.filter(pending_set::Column::NextSignAttemptAt.lte(to_datetime(now)?))
+			.order_by_asc(pending_set::Column::NextSignAttemptAt)
+			.order_by_asc(pending_set::Column::Id)
+			.limit(u64::from(limit))
+			.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+			.into_query();
+		let rows = pending_set::Entity::update_many()
+			.col_expr(
+				pending_set::Column::NextSignAttemptAt,
+				Expr::value(to_datetime(now.plus_secs(SET_SIGN_LEASE_SECS))?),
+			)
+			.filter(pending_set::Column::Id.in_subquery(due))
+			.exec_with_returning(self.pool.db())
 			.await
 			.map_err(|error| storage_error(&error))?;
 		let mut claimed = rows
 			.into_iter()
-			.map(|row| {
-				pending_set::Model::from_query_result(&row, "")
-					.map_err(|error| storage_error(&error))
-					.and_then(pending_set_from_model)
-			})
+			.map(pending_set_from_model)
 			.collect::<Result<Vec<_>, _>>()?;
 		// `RETURNING` no garantiza orden: del más antiguo al más reciente.
 		claimed.sort_by_key(|set| (set.generated_at(), set.next_sign_attempt_at()));
@@ -578,38 +595,43 @@ impl PendingSetStore for PostgresPendingSetStore {
 		now: Timestamp,
 		limit: u32,
 	) -> Result<Vec<PendingSet>, DomainError> {
-		let statement = Statement::from_sql_and_values(
-			DbBackend::Postgres,
-			"UPDATE pending_sets SET next_delivery_attempt_at = $2 \
-			 WHERE id IN (\
-				SELECT p.id FROM pending_sets p \
-				WHERE p.state = 'pending' AND p.jws IS NOT NULL \
-				AND (p.next_delivery_attempt_at IS NULL OR p.next_delivery_attempt_at <= $1) \
-				AND EXISTS (SELECT 1 FROM streams s WHERE s.client_id = p.client_id \
-					AND s.delivery_method = 'push' AND s.status = 'enabled') \
-				ORDER BY p.generated_at, p.id LIMIT $3 FOR UPDATE OF p SKIP LOCKED) \
-			 RETURNING id, jti, client_id, event_uri, claims, jws, generated_at, state, \
-				sign_attempts, next_sign_attempt_at, delivery_attempts, \
-				next_delivery_attempt_at, resolved_at, discard_reason",
-			[
-				to_datetime(now)?.into(),
-				to_datetime(now.plus_secs(SET_DELIVERY_LEASE_SECS))?.into(),
-				i64::from(limit).into(),
-			],
+		// `ExprTrait` importado en el módulo vuelve ambiguo `u32::max`.
+		use sea_orm::sea_query::ExprTrait;
+
+		let mut enabled_push = stream_of_set(DeliveryMethod::Push);
+		enabled_push.and_where(
+			Expr::col((stream::Entity, stream::Column::Status))
+				.eq(Expr::Constant(StreamStatus::Enabled.as_str().into())),
 		);
-		let rows = self
-			.pool
-			.db()
-			.query_all_raw(statement)
+		let due = pending_set::Entity::find()
+			.select_only()
+			.column(pending_set::Column::Id)
+			.filter(pending_state())
+			.filter(pending_set::Column::Jws.is_not_null())
+			.filter(
+				Condition::any()
+					.add(pending_set::Column::NextDeliveryAttemptAt.is_null())
+					.add(pending_set::Column::NextDeliveryAttemptAt.lte(to_datetime(now)?)),
+			)
+			.filter(Expr::exists(enabled_push))
+			.order_by_asc(pending_set::Column::GeneratedAt)
+			.order_by_asc(pending_set::Column::Id)
+			.limit(u64::from(limit))
+			// El bloqueo no alcanza la subconsulta `EXISTS`: solo los SETs.
+			.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+			.into_query();
+		let rows = pending_set::Entity::update_many()
+			.col_expr(
+				pending_set::Column::NextDeliveryAttemptAt,
+				Expr::value(to_datetime(now.plus_secs(SET_DELIVERY_LEASE_SECS))?),
+			)
+			.filter(pending_set::Column::Id.in_subquery(due))
+			.exec_with_returning(self.pool.db())
 			.await
 			.map_err(|error| storage_error(&error))?;
 		let mut claimed = rows
 			.into_iter()
-			.map(|row| {
-				pending_set::Model::from_query_result(&row, "")
-					.map_err(|error| storage_error(&error))
-					.and_then(pending_set_from_model)
-			})
+			.map(pending_set_from_model)
 			.collect::<Result<Vec<_>, _>>()?;
 		// `RETURNING` no garantiza orden: del más antiguo al más reciente.
 		claimed.sort_by_key(|set| set.generated_at());
@@ -621,33 +643,17 @@ impl PendingSetStore for PostgresPendingSetStore {
 		generated_before: Timestamp,
 		limit: u32,
 	) -> Result<Vec<PendingSet>, DomainError> {
-		let statement = Statement::from_sql_and_values(
-			DbBackend::Postgres,
-			"SELECT p.id, p.jti, p.client_id, p.event_uri, p.claims, p.jws, p.generated_at, \
-				p.state, p.sign_attempts, p.next_sign_attempt_at, p.delivery_attempts, \
-				p.next_delivery_attempt_at, p.resolved_at, p.discard_reason \
-			 FROM pending_sets p \
-			 WHERE p.state = 'pending' AND p.jws IS NOT NULL AND p.generated_at <= $1 \
-				AND EXISTS (SELECT 1 FROM streams s WHERE s.client_id = p.client_id \
-					AND s.delivery_method = 'poll') \
-			 ORDER BY p.generated_at, p.id LIMIT $2",
-			[
-				to_datetime(generated_before)?.into(),
-				i64::from(limit).into(),
-			],
-		);
-		let rows = self
-			.pool
-			.db()
-			.query_all_raw(statement)
+		let rows = pending_set::Entity::find()
+			.filter(pending_state())
+			.filter(pending_set::Column::Jws.is_not_null())
+			.filter(pending_set::Column::GeneratedAt.lte(to_datetime(generated_before)?))
+			.filter(Expr::exists(stream_of_set(DeliveryMethod::Poll).to_owned()))
+			.order_by_asc(pending_set::Column::GeneratedAt)
+			.order_by_asc(pending_set::Column::Id)
+			.limit(u64::from(limit))
+			.all(self.pool.db())
 			.await
 			.map_err(|error| storage_error(&error))?;
-		rows.into_iter()
-			.map(|row| {
-				pending_set::Model::from_query_result(&row, "")
-					.map_err(|error| storage_error(&error))
-					.and_then(pending_set_from_model)
-			})
-			.collect()
+		rows.into_iter().map(pending_set_from_model).collect()
 	}
 }

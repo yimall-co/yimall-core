@@ -58,6 +58,15 @@ impl AccountState {
 		self.can_authenticate()
 	}
 
+	/// ¿Se puede guardar una contraseña nueva en una cuenta en este estado
+	/// (recuperación de contraseña, FR-039, FR-059)? Solo la `activa`: es la
+	/// única a la que `authentication` envía un código de recuperación. La
+	/// SPEC no dice qué pasa con la desactivada o la `en borrado` al guardar
+	/// (decisión provisional que falla cerrada, anotada como duda).
+	pub fn can_recover_password(self) -> bool {
+		self == Self::Active
+	}
+
 	pub fn parse(raw: &str) -> Option<Self> {
 		Some(match raw {
 			"pending" => Self::Pending,
@@ -137,6 +146,11 @@ pub enum AccountEvent {
 		account_id: AccountId,
 		at: Timestamp,
 	},
+	/// La contraseña se reemplazó por una nueva ya validada (FR-039).
+	PasswordReset {
+		account_id: AccountId,
+		at: Timestamp,
+	},
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -149,6 +163,9 @@ pub enum AccountError {
 	EmailMismatch,
 	#[error("la cuenta no está pendiente de verificación")]
 	NotPending,
+	/// Solo una cuenta `activa` admite una contraseña nueva por recuperación.
+	#[error("la cuenta no está activa")]
+	NotActive,
 }
 
 /// Datos con los que se rehidrata una cuenta guardada.
@@ -281,6 +298,26 @@ impl Account {
 	/// (US-008).
 	pub fn rehash_password(&mut self, upgraded: PasswordHash) {
 		self.password_hash = upgraded;
+	}
+
+	/// Reemplaza la contraseña por una nueva **ya validada** (política y
+	/// filtradas) y hasheada (FR-039, BR-013). Solo una cuenta que
+	/// [`AccountState::can_recover_password`]. No toca `updated_at` (claim
+	/// del perfil, como el rehash) y registra [`AccountEvent::PasswordReset`].
+	pub fn reset_password(
+		&mut self,
+		new_hash: PasswordHash,
+		now: Timestamp,
+	) -> Result<(), AccountError> {
+		if !self.state.can_recover_password() {
+			return Err(AccountError::NotActive);
+		}
+		self.password_hash = new_hash;
+		self.events.push(AccountEvent::PasswordReset {
+			account_id: self.id.clone(),
+			at: now,
+		});
+		Ok(())
 	}
 
 	/// Rol `admin` y estado, tal como los necesita la comprobación de
@@ -562,6 +599,70 @@ mod tests {
 		assert_eq!(account.password_hash(), &hash("nuevo"));
 		assert_eq!(account.updated_at(), at(10));
 		assert!(account.pull_events().is_empty());
+	}
+
+	// US-011 @FR-039 @FR-059: solo una cuenta activa admite una contraseña
+	// nueva por recuperación
+	#[test]
+	fn only_an_active_account_can_recover_its_password() {
+		assert!(AccountState::Active.can_recover_password());
+		for state in [
+			AccountState::Pending,
+			AccountState::Deactivated,
+			AccountState::PendingDeletion,
+			AccountState::Deleted,
+		] {
+			assert!(!state.can_recover_password(), "{state:?}");
+		}
+	}
+
+	#[test]
+	fn resetting_the_password_swaps_the_hash_and_records_the_event() {
+		let mut account = pending();
+		account.verify_email(at(30)).unwrap();
+		account.pull_events();
+		account.reset_password(hash("nuevo"), at(40)).unwrap();
+		assert_eq!(account.password_hash(), &hash("nuevo"));
+		assert_eq!(account.state(), AccountState::Active);
+		// el claim `updated_at` es del perfil
+		assert_eq!(account.updated_at(), at(30));
+		assert_eq!(
+			account.pull_events(),
+			vec![AccountEvent::PasswordReset {
+				account_id: account.id().clone(),
+				at: at(40),
+			}]
+		);
+	}
+
+	#[test]
+	fn a_non_active_account_refuses_a_password_reset_and_keeps_its_hash() {
+		for state in [
+			AccountState::Pending,
+			AccountState::Deactivated,
+			AccountState::PendingDeletion,
+			AccountState::Deleted,
+		] {
+			let mut account = Account::restore(RestoredAccount {
+				id: AccountId::generate().unwrap(),
+				state,
+				origin: AccountOrigin::SelfRegistration,
+				email_verified: false,
+				admin_role: AdminRole::NotGranted,
+				profile: profile(None),
+				password_hash: hash("a"),
+				terms: terms("2026-12"),
+				created_at: at(0),
+				updated_at: at(0),
+			});
+			assert_eq!(
+				account.reset_password(hash("b"), at(5)),
+				Err(AccountError::NotActive),
+				"{state:?}"
+			);
+			assert_eq!(account.password_hash(), &hash("a"));
+			assert!(account.pull_events().is_empty());
+		}
 	}
 
 	#[test]

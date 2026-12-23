@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `ready` (re-aprobada el 2026-12-16) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-040, FR-041, FR-042, FR-043, FR-044, FR-088, FR-089, BR-029 |
+| Requisitos cubiertos | FR-040, FR-041, FR-042, FR-043, FR-044, FR-088, FR-089, FR-127, FR-128, FR-129, FR-130, BR-029 |
 | Depende de | [US-011](US-011-password-verification-for-authentication.md) |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-`authentication` genera el secreto TOTP y confirma el primer código durante la inscripción; después lo entrega para guardarlo junto con ese código ya usado. Desde entonces el secreto no sale de este contexto.
+Este contexto genera el secreto TOTP, lo guarda como pendiente y lo entrega una sola vez a `authentication`, que lo muestra y envía el primer código para confirmar. Desde entonces el secreto no sale de este contexto.
 
 ## Criterios de aceptación
 
@@ -27,14 +27,46 @@ Característica: Factores y códigos de respaldo
 		Dado la cuenta activa "u-42"
 
 	@FR-041 @FR-040
-	Esquema del escenario: Guardar y listar un factor
-		Cuando "authentication" pide guardar un factor "<tipo>" para "u-42"
-		Entonces al pedir sus factores recibe el tipo "<tipo>"
+	Escenario: Guardar y listar el factor de correo
+		Cuando "authentication" pide guardar un factor "correo" para "u-42"
+		Entonces al pedir sus factores recibe el tipo "correo"
+
+	@FR-127
+	Escenario: Iniciar la inscripción TOTP
+		Cuando "authentication" pide iniciar la inscripción TOTP de "u-42"
+		Entonces recibe un secreto nuevo y su URI "otpauth"
+		Y el factor queda pendiente
+
+	@FR-127
+	Escenario: Una inscripción nueva sustituye a la pendiente
+		Dado "u-42" tiene una inscripción TOTP pendiente
+		Cuando "authentication" pide iniciarla de nuevo
+		Entonces solo el secreto nuevo permite confirmar
+
+	@FR-128 @FR-040
+	Escenario: Confirmar la inscripción TOTP
+		Dado "u-42" tiene una inscripción TOTP pendiente
+		Cuando "authentication" envía un código válido de su secreto
+		Entonces al pedir sus factores recibe el tipo "totp"
+
+	@FR-129
+	Escenario: Cuenta con TOTP ya activo
+		Dado "u-42" tiene un factor TOTP
+		Cuando "authentication" pide iniciar la inscripción TOTP
+		Entonces la petición se rechaza
+		Y el factor no cambia
+
+	@FR-130
+	Esquema del escenario: Confirmación rechazada
+		Dado <situación>
+		Cuando "authentication" envía <código>
+		Entonces la confirmación se rechaza
+		Y no se activa ningún factor
 
 		Ejemplos:
-			| tipo   |
-			| totp   |
-			| correo |
+			| situación                                  | código               |
+			| "u-42" tiene una inscripción TOTP pendiente | un código no válido  |
+			| "u-42" no tiene inscripción pendiente       | un código cualquiera |
 
 	@FR-040
 	Escenario: Cuenta sin factores
@@ -104,7 +136,9 @@ N/A — interfaz interna sin pantalla.
 
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
-| Guardar factor | `sub`, tipo, secreto TOTP y código de la inscripción | FR-041, FR-089 |
+| Iniciar inscripción TOTP | `sub` → secreto y URI `otpauth` | FR-127, FR-129 |
+| Confirmar inscripción TOTP | `sub`, código → activado o rechazado | FR-128, FR-130, FR-089 |
+| Guardar factor de correo | `sub` | FR-041 |
 | Comprobar TOTP | `sub`, código → válido o no | SHA-1, 6 dígitos, 30 segundos, ±1 paso (BR-009 de `authentication`) |
 
 ## Fuera del alcance de esta historia
@@ -131,7 +165,7 @@ N/A — interfaz interna sin pantalla.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (2026-12-06).
+- [x] Aprobada por el usuario o responsable de producto (2026-12-16).
 
 ## Definición de terminado
 

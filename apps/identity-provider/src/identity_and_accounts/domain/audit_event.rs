@@ -31,12 +31,16 @@ pub enum AuditKind {
 	CredentialsVerified,
 	CredentialsRejected,
 	AccountQueried,
+	/// La contraseña se reemplazó por una nueva (FR-039; recuperación de
+	/// `authentication`). Literal provisional: la SPEC no lo fija y
+	/// `audit-and-security` aún no lo registra (T-07 de `authentication`).
+	PasswordReset,
 	/// El administrador consultó esta auditoría (FR-073). No se publica.
 	AuditQueried,
 }
 
 impl AuditKind {
-	pub const ALL: [AuditKind; 14] = [
+	pub const ALL: [AuditKind; 15] = [
 		Self::AccountRegistered,
 		Self::EmailVerified,
 		Self::RegistrationCodeSent,
@@ -50,6 +54,7 @@ impl AuditKind {
 		Self::CredentialsVerified,
 		Self::CredentialsRejected,
 		Self::AccountQueried,
+		Self::PasswordReset,
 		Self::AuditQueried,
 	];
 
@@ -69,6 +74,7 @@ impl AuditKind {
 			Self::CredentialsVerified => "credentials_verified",
 			Self::CredentialsRejected => "credentials_rejected",
 			Self::AccountQueried => "account_queried",
+			Self::PasswordReset => "password_reset",
 			Self::AuditQueried => "audit_queried",
 		}
 	}
@@ -269,7 +275,8 @@ pub struct RestoredAuditEvent {
 mod tests {
 	use super::*;
 
-	// Decisión 13 del ODD: literales exactos
+	// Decisión 13 del ODD: literales exactos, más `password_reset` (T-05 de
+	// `authentication`, provisional)
 	#[test]
 	fn the_literals_are_the_ones_of_decision_13() {
 		let published: Vec<&str> = AuditKind::ALL
@@ -293,6 +300,7 @@ mod tests {
 				"credentials_verified",
 				"credentials_rejected",
 				"account_queried",
+				"password_reset",
 			]
 		);
 		assert_eq!(AuditKind::AuditQueried.as_str(), "audit_queried");

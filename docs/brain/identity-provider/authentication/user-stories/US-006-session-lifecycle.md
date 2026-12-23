@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (re-aprobada el 2026-12-16) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-046, FR-047, FR-048, FR-049, FR-050, FR-051, FR-053, BR-006, BR-007, BR-020, BR-025, BR-026 |
+| Requisitos cubiertos | FR-046, FR-047, FR-048, FR-049, FR-050, FR-051, FR-053, FR-110, BR-006, BR-007, BR-020, BR-025, BR-026 |
 | Depende de | [US-001](US-001-authorization-contract.md), [US-003](US-003-password-login.md) |
 
 ## Historia
@@ -78,11 +78,18 @@ Característica: Ciclo de vida de la sesión
 		Entonces se le pide cerrar una de las 5 sesiones antes de crear la nueva
 		Y la sesión de "u-42" no se crea hasta que cierre una
 
+	@FR-110 @BR-007
+	Escenario: Reasociación de sesiones al perder la cookie de navegador
+		Dado el navegador conserva la cookie de la sesión válida "s-1" y perdió la cookie de navegador
+		Cuando se le asigna un nuevo identificador de navegador
+		Entonces "s-1" queda asociada al nuevo identificador
+
 	@FR-051 @BR-020
 	Escenario: Una sesión expirada se borra
 		Dado la sesión "s-1" de "u-42" con su IP y navegador guardados
 		Cuando "s-1" expira
-		Entonces los datos de "s-1", incluidos IP y navegador, se borran
+		Entonces "s-1" deja de ser válida
+		Y al confirmar "authorization" el aviso se borran sus datos, incluidos IP y navegador
 
 	@FR-053 @BR-026
 	Escenario: Al expirar se avisa a authorization
@@ -95,7 +102,7 @@ Característica: Ciclo de vida de la sesión
 
 - BR-006: 30 min / 12 h sin «recordarme»; 7 días / 30 días con «recordarme».
 - BR-007: máximo 5 sesiones válidas por navegador; sin límite por usuario entre navegadores.
-- BR-020: una sesión cerrada o expirada se borra.
+- BR-020: una sesión cerrada o expirada deja de ser válida de inmediato y se borra al confirmarse el aviso a `authorization`.
 - BR-025: reautenticar la misma cuenta en el mismo navegador conserva el `sid`.
 - BR-026: toda sesión que termina se avisa a `authorization`, que revoca sus tokens, incluidos los de `offline_access`.
 
@@ -137,7 +144,7 @@ Pantalla «Límite de cuentas» (sección 9 del SPEC): con 5 sesiones en el nave
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26).
+- [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26; re-aprobada el 2026-12-16).
 
 ## Definición de terminado
 

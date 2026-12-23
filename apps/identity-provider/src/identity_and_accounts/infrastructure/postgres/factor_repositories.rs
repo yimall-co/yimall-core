@@ -1,24 +1,24 @@
 //! Repositorios PostgreSQL de segundos factores y códigos de respaldo
-//! (US-012). Mismo estilo que `repositories.rs`: SQL parametrizado, instantes
-//! como segundos de época y secretos solo como `bytea` cifrado o hash.
+//! (US-012). Mismo estilo que `repositories.rs`: entidades SeaORM y secretos
+//! solo como `bytea` cifrado o hash.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::OnConflict;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 
-use super::repositories::{advisory_lock, corrupt, statement, ts};
+use super::codec::{
+	backup_codes_from_models, backup_codes_to_active, factor_from_model, factor_to_active,
+};
+use super::entity::{backup_code, second_factor};
+use super::repositories::advisory_lock;
 use super::session::Session;
 use crate::identity_and_accounts::domain::{
-	AccountId, BACKUP_CODE_COUNT, BackupCodeEntry, BackupCodeRepository, BackupCodeSet,
-	EncryptedSecret, FactorKind, FactorStatus, PasswordHash, RestoredFactor, SecondFactor,
+	AccountId, BackupCodeRepository, BackupCodeSet, FactorKind, SecondFactor,
 	SecondFactorRepository,
 };
-use crate::shared_kernel::{DomainError, Timestamp};
-
-const FACTOR_COLUMNS: &str = "account_id, kind, status, secret_encrypted, last_accepted_step, \
-	extract(epoch FROM created_at)::bigint AS created_at, \
-	extract(epoch FROM confirmed_at)::bigint AS confirmed_at";
+use crate::shared_kernel::DomainError;
 
 pub(super) struct PgSecondFactors {
 	session: Arc<Session>,
@@ -27,25 +27,6 @@ pub(super) struct PgSecondFactors {
 impl PgSecondFactors {
 	pub(super) fn new(session: Arc<Session>) -> Self {
 		Self { session }
-	}
-
-	fn factor_from(&self, row: &sea_orm::QueryResult) -> Result<SecondFactor, DomainError> {
-		let s = &self.session;
-		let text = |column: &str| s.track(row.try_get_by::<String, _>(column));
-		let secret: Option<Vec<u8>> = s.track(row.try_get_by("secret_encrypted"))?;
-		let confirmed: Option<i64> = s.track(row.try_get_by("confirmed_at"))?;
-		Ok(SecondFactor::restore(RestoredFactor {
-			account_id: AccountId::restore(&text("account_id")?).map_err(|_| corrupt())?,
-			kind: FactorKind::parse(&text("kind")?).ok_or_else(corrupt)?,
-			status: FactorStatus::parse(&text("status")?).ok_or_else(corrupt)?,
-			secret: secret
-				.map(EncryptedSecret::restore)
-				.transpose()
-				.map_err(|_| corrupt())?,
-			last_accepted_step: s.track(row.try_get_by("last_accepted_step"))?,
-			created_at: ts(s.track(row.try_get_by::<i64, _>("created_at"))?),
-			confirmed_at: confirmed.map(ts),
-		}))
 	}
 }
 
@@ -60,62 +41,42 @@ impl SecondFactorRepository for PgSecondFactors {
 		account: &AccountId,
 		kind: FactorKind,
 	) -> Result<Option<SecondFactor>, DomainError> {
-		let s = &self.session;
-		let row = s.track(
-			s.txn()
-				.query_one_raw(statement(
-					&format!(
-						"SELECT {FACTOR_COLUMNS} FROM second_factors \
-						 WHERE account_id = $1 AND kind = $2"
-					),
-					[
-						account.as_str().to_owned().into(),
-						kind.as_str().to_owned().into(),
-					],
-				))
+		let row = self.session.track(
+			second_factor::Entity::find()
+				.filter(second_factor::Column::AccountId.eq(account.as_str()))
+				.filter(second_factor::Column::Kind.eq(kind.as_str()))
+				.one(self.session.txn())
 				.await,
 		)?;
-		row.map(|row| self.factor_from(&row)).transpose()
+		row.map(factor_from_model).transpose()
 	}
 
 	async fn list(&mut self, account: &AccountId) -> Result<Vec<SecondFactor>, DomainError> {
-		let s = &self.session;
-		let rows = s.track(
-			s.txn()
-				.query_all_raw(statement(
-					&format!(
-						"SELECT {FACTOR_COLUMNS} FROM second_factors \
-						 WHERE account_id = $1 ORDER BY kind"
-					),
-					[account.as_str().to_owned().into()],
-				))
+		let rows = self.session.track(
+			second_factor::Entity::find()
+				.filter(second_factor::Column::AccountId.eq(account.as_str()))
+				.order_by_asc(second_factor::Column::Kind)
+				.all(self.session.txn())
 				.await,
 		)?;
-		rows.iter().map(|row| self.factor_from(row)).collect()
+		rows.into_iter().map(factor_from_model).collect()
 	}
 
 	async fn save(&mut self, factor: &SecondFactor) -> Result<(), DomainError> {
-		let s = &self.session;
-		s.track(
-			s.txn()
-				.execute_raw(statement(
-					"INSERT INTO second_factors (account_id, kind, status, secret_encrypted, \
-					 last_accepted_step, created_at, confirmed_at) \
-					 VALUES ($1, $2, $3, $4, $5, to_timestamp($6::bigint), to_timestamp($7::bigint)) \
-					 ON CONFLICT (account_id, kind) DO UPDATE SET status = EXCLUDED.status, \
-					 secret_encrypted = EXCLUDED.secret_encrypted, \
-					 last_accepted_step = EXCLUDED.last_accepted_step, \
-					 created_at = EXCLUDED.created_at, confirmed_at = EXCLUDED.confirmed_at",
-					[
-						factor.account_id().as_str().to_owned().into(),
-						factor.kind().as_str().to_owned().into(),
-						factor.status().as_str().to_owned().into(),
-						factor.secret().map(|s| s.as_bytes().to_vec()).into(),
-						factor.last_accepted_step().into(),
-						factor.created_at().epoch_secs().into(),
-						factor.confirmed_at().map(|at| at.epoch_secs()).into(),
-					],
-				))
+		use second_factor::Column;
+		let on_conflict = OnConflict::columns([Column::AccountId, Column::Kind])
+			.update_columns([
+				Column::Status,
+				Column::SecretEncrypted,
+				Column::LastAcceptedStep,
+				Column::CreatedAt,
+				Column::ConfirmedAt,
+			])
+			.to_owned();
+		self.session.track(
+			second_factor::Entity::insert(factor_to_active(factor)?)
+				.on_conflict(on_conflict)
+				.exec_without_returning(self.session.txn())
 				.await,
 		)?;
 		Ok(())
@@ -135,62 +96,29 @@ impl PgBackupCodes {
 #[async_trait]
 impl BackupCodeRepository for PgBackupCodes {
 	async fn find(&mut self, account: &AccountId) -> Result<Option<BackupCodeSet>, DomainError> {
-		let s = &self.session;
-		let rows = s.track(
-			s.txn()
-				.query_all_raw(statement(
-					"SELECT code_hash, extract(epoch FROM issued_at)::bigint AS issued_at, \
-					 extract(epoch FROM used_at)::bigint AS used_at \
-					 FROM backup_codes WHERE account_id = $1 ORDER BY slot",
-					[account.as_str().to_owned().into()],
-				))
+		let rows = self.session.track(
+			backup_code::Entity::find()
+				.filter(backup_code::Column::AccountId.eq(account.as_str()))
+				.order_by_asc(backup_code::Column::Slot)
+				.all(self.session.txn())
 				.await,
 		)?;
-		if rows.is_empty() {
-			return Ok(None);
-		}
-		let mut issued_at: Option<Timestamp> = None;
-		let mut entries = Vec::with_capacity(BACKUP_CODE_COUNT);
-		for row in &rows {
-			let hash: String = s.track(row.try_get_by("code_hash"))?;
-			let used: Option<i64> = s.track(row.try_get_by("used_at"))?;
-			issued_at = Some(ts(s.track(row.try_get_by::<i64, _>("issued_at"))?));
-			entries.push(BackupCodeEntry::restore(
-				PasswordHash::restore(&hash).map_err(|_| corrupt())?,
-				used.map(ts),
-			));
-		}
-		let issued_at = issued_at.ok_or_else(corrupt)?;
-		BackupCodeSet::restore(account.clone(), issued_at, entries)
-			.map(Some)
-			.map_err(|_| corrupt())
+		backup_codes_from_models(account, rows)
 	}
 
 	async fn save(&mut self, set: &BackupCodeSet) -> Result<(), DomainError> {
 		let s = &self.session;
+		let rows = backup_codes_to_active(set)?;
 		s.track(
-			s.txn()
-				.execute_raw(statement(
-					"DELETE FROM backup_codes WHERE account_id = $1",
-					[set.account_id().as_str().to_owned().into()],
-				))
+			backup_code::Entity::delete_many()
+				.filter(backup_code::Column::AccountId.eq(set.account_id().as_str()))
+				.exec(s.txn())
 				.await,
 		)?;
-		for (slot, entry) in set.entries().iter().enumerate() {
-			let slot = i16::try_from(slot).map_err(|_| corrupt())?;
+		for row in rows {
 			s.track(
-				s.txn()
-					.execute_raw(statement(
-						"INSERT INTO backup_codes (account_id, slot, code_hash, issued_at, used_at) \
-						 VALUES ($1, $2, $3, to_timestamp($4::bigint), to_timestamp($5::bigint))",
-						[
-							set.account_id().as_str().to_owned().into(),
-							slot.into(),
-							entry.hash().as_phc().to_owned().into(),
-							set.issued_at().epoch_secs().into(),
-							entry.used_at().map(|at| at.epoch_secs()).into(),
-						],
-					))
+				backup_code::Entity::insert(row)
+					.exec_without_returning(s.txn())
 					.await,
 			)?;
 		}

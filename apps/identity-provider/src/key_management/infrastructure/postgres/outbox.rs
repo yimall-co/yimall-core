@@ -13,10 +13,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use sea_orm::sea_query::OnConflict;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait, LockBehavior, LockType, OnConflict, Query};
 use sea_orm::{
 	ActiveValue::{NotSet, Set},
-	ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, Statement, Value,
+	ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select,
 };
 
 use super::codec::{to_datetime, to_timestamp};
@@ -112,45 +112,40 @@ fn with_resolved(
 		.collect()
 }
 
-/// SQL de reclamo de cabezas de agregado. Todos los valores van como
-/// parámetros enlazados.
-fn claim_statement(event_types: &[String], exclude: &[EventId], limit: usize) -> Statement {
-	let mut values: Vec<Value> = Vec::new();
-	let mut placeholders = |items: Vec<String>| -> String {
-		items
-			.into_iter()
-			.map(|item| {
-				values.push(item.into());
-				format!("${}", values.len())
-			})
-			.collect::<Vec<_>>()
-			.join(", ")
-	};
-	let types = placeholders(event_types.to_vec());
-	let excluded = if exclude.is_empty() {
-		String::new()
-	} else {
-		let list = placeholders(exclude.iter().map(|id| id.as_str().to_owned()).collect());
-		format!("AND o.event_id NOT IN ({list})")
-	};
-	values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
-	let limit_placeholder = format!("${}", values.len());
+/// Reclamo de las cabezas de agregado con `FOR UPDATE SKIP LOCKED`.
+fn claim_query(
+	event_types: &[String],
+	exclude: &[EventId],
+	limit: usize,
+) -> Select<outbox_message::Entity> {
+	use outbox_message::{Column, Entity};
+	let earlier = Alias::new("earlier");
 	// La cabeza es el primer evento de los tipos con suscriptores de su
 	// agregado; sigue bloqueando a los posteriores aunque esté excluida
 	// (espera de reintento) o reclamada por otra instancia.
-	let sql = format!(
-		"SELECT o.* FROM outbox o \
-		 WHERE o.event_type IN ({types}) {excluded} \
-		 AND NOT EXISTS (SELECT 1 FROM outbox e \
-			WHERE e.aggregate_type = o.aggregate_type \
-			AND e.aggregate_id = o.aggregate_id \
-			AND e.seq < o.seq \
-			AND e.event_type IN ({types})) \
-		 ORDER BY o.seq \
-		 LIMIT {limit_placeholder} \
-		 FOR UPDATE OF o SKIP LOCKED"
-	);
-	Statement::from_sql_and_values(DbBackend::Postgres, sql, values)
+	let has_earlier = Query::select()
+		.expr(Expr::val(1))
+		.from_as(Entity, earlier.clone())
+		.and_where(
+			Expr::col((earlier.clone(), Column::AggregateType))
+				.equals((Entity, Column::AggregateType)),
+		)
+		.and_where(
+			Expr::col((earlier.clone(), Column::AggregateId)).equals((Entity, Column::AggregateId)),
+		)
+		.and_where(Expr::col((earlier.clone(), Column::Seq)).lt(Expr::col((Entity, Column::Seq))))
+		.and_where(Expr::col((earlier, Column::EventType)).is_in(event_types.iter().cloned()))
+		.to_owned();
+	let mut query = Entity::find()
+		.filter(Column::EventType.is_in(event_types.iter().cloned()))
+		.filter(Expr::exists(has_earlier).not());
+	if !exclude.is_empty() {
+		query = query.filter(Column::EventId.is_not_in(exclude.iter().map(EventId::as_str)));
+	}
+	query
+		.order_by_asc(Column::Seq)
+		.limit(u64::try_from(limit).unwrap_or(u64::MAX))
+		.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
 }
 
 #[async_trait]
@@ -169,8 +164,7 @@ impl OutboxStore for PostgresOutboxStore {
 		}
 		let session = Session::begin(&self.pool).await?;
 		let rows = session.track(
-			outbox_message::Entity::find()
-				.from_raw_sql(claim_statement(event_types, exclude, limit))
+			claim_query(event_types, exclude, limit)
 				.all(session.txn())
 				.await,
 		)?;

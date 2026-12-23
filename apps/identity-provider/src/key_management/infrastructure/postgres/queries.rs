@@ -39,7 +39,8 @@ impl PostgresKeyQueries {
 #[async_trait]
 impl KeyQueries for PostgresKeyQueries {
 	async fn list_keys(&self) -> Result<Vec<KeyView>, DomainError> {
-		// `COLLATE "C"` replica el orden por bytes del adaptador en memoria.
+		// `COLLATE "C"` replica el orden por bytes del adaptador en memoria; va
+		// como fragmento SQL (ADR-005) porque SeaORM no expresa `COLLATE`.
 		let rows = key::Entity::find()
 			.order_by(key::Column::GeneratedAt, Order::Asc)
 			.order_by(Expr::cust("kid COLLATE \"C\""), Order::Asc)
@@ -67,6 +68,7 @@ impl KeyQueries for PostgresKeyQueries {
 	) -> Result<Option<(Kid, EncryptedPrivateKey)>, DomainError> {
 		let row = key::Entity::find()
 			.filter(key::Column::PrivateCiphertext.is_not_null())
+			// Fragmento SQL (ADR-005): SeaORM no expresa `COLLATE`.
 			.order_by(key::Column::GeneratedAt, Order::Asc)
 			.order_by(Expr::cust("kid COLLATE \"C\""), Order::Asc)
 			.one(self.db())

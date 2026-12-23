@@ -25,10 +25,10 @@ use crate::identity_and_accounts::application::ports::{
 };
 use crate::identity_and_accounts::application::ports::{AuditEventFilter, AuditEventPage};
 use crate::identity_and_accounts::application::{
-	CheckAdministrator, ConfirmTotp, EnrollTotp, GenerateBackupCodes, ListSecondFactors,
-	PurgeExpired, QueryAccount, QueryAccountAuditEvents, RegisterAccount, RegistrationPolicy,
-	ResendVerificationCode, StoreEmailFactor, StoreTotpFactor, UseBackupCode, ValidateAccountData,
-	VerifyCredentials, VerifyEmail, VerifyTotp,
+	CheckAdministrator, ConfirmTotp, EnrollTotp, FindAccountByEmail, GenerateBackupCodes,
+	ListSecondFactors, PurgeExpired, QueryAccount, QueryAccountAuditEvents, RegisterAccount,
+	RegistrationPolicy, ResendVerificationCode, SetPassword, StoreEmailFactor, StoreTotpFactor,
+	UseBackupCode, ValidateAccountData, VerifyCredentials, VerifyEmail, VerifyTotp,
 };
 use crate::identity_and_accounts::domain::{AccountId, AdministratorStanding};
 use crate::identity_and_accounts::interface::http::IdentityHttpState;
@@ -259,6 +259,25 @@ impl IdentityAdapters {
 			self.password_hasher.clone(),
 			self.unit_of_work.clone(),
 			self.clock.clone(),
+		)
+	}
+
+	/// Búsqueda de la cuenta de un correo para la recuperación de contraseña
+	/// de `authentication` (US-011, FR-038). Solo lectura.
+	pub fn find_account_by_email(&self) -> FindAccountByEmail {
+		FindAccountByEmail::new(self.unit_of_work.clone())
+	}
+
+	/// Guarda la contraseña nueva de una cuenta ya verificada por
+	/// `authentication` en la recuperación (US-011, FR-039). Valida con la
+	/// política y la lista de filtradas del contexto (se construye con el
+	/// verificador vigente al llamarla).
+	pub fn set_password(&self) -> SetPassword {
+		SetPassword::new(
+			self.clock.clone(),
+			self.password_hasher.clone(),
+			self.validate_account_data(),
+			self.unit_of_work.clone(),
 		)
 	}
 

@@ -69,6 +69,23 @@ impl OriginContext {
 				"credentials_verified",
 				"credentials_rejected",
 				"account_queried",
+				// Cambio de contraseña por recuperación (FR-078, BR-022;
+				// decisión 5 de `authentication`).
+				"password_reset",
+			],
+			// Literales que `authentication` publica por su outbox (FR-106,
+			// BR-034; T-07a). Solo documentados: ninguno es cambio de
+			// credencial (FR-077, BR-022) ni selector de inicios fallidos
+			// (su único origen es `identity-and-accounts`).
+			Self::Authentication => &[
+				"login_succeeded",
+				"login_blocked",
+				"email_code_rejected",
+				"backup_code_rejected",
+				"factor_enrolled",
+				"backup_codes_issued",
+				"password_changed",
+				"session_closed",
 			],
 			_ => &[],
 		}
@@ -112,14 +129,28 @@ mod tests {
 				"credentials_verified",
 				"credentials_rejected",
 				"account_queried",
+				"password_reset",
 			]
 		);
 		assert_eq!(
 			OriginContext::KeyManagement.documented_event_types(),
 			["key_revoked", "rotation_failed", "disabled_by_limit"]
 		);
+		assert_eq!(
+			OriginContext::Authentication.documented_event_types(),
+			[
+				"login_succeeded",
+				"login_blocked",
+				"email_code_rejected",
+				"backup_code_rejected",
+				"factor_enrolled",
+				"backup_codes_issued",
+				"password_changed",
+				"session_closed",
+			]
+		);
 		assert!(
-			OriginContext::Authentication
+			OriginContext::Authorization
 				.documented_event_types()
 				.is_empty()
 		);

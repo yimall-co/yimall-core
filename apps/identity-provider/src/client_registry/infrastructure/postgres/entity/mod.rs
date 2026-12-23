@@ -5,3 +5,4 @@
 pub mod audit_event;
 pub mod client;
 pub mod initial_access_token;
+pub mod registration_attempt;

@@ -125,6 +125,8 @@ pub async fn migrate(pool: &PgPool) -> Result<(), StorageInitError> {
 }
 
 async fn run_migrations(pool: &PgPool) -> Result<(), sea_orm::DbErr> {
+	// SQL a mano (ADR-005): es el arranque de las migraciones, y SeaORM no
+	// expresa candados consultivos, consultas al catálogo ni `CREATE SCHEMA`.
 	let txn = pool.db.begin().await?;
 	txn.execute_raw(Statement::from_sql_and_values(
 		DbBackend::Postgres,

@@ -8,16 +8,21 @@
 //!   permite el bloqueo en mutaciones; aquí solo en la transacción de
 //!   escritura del relay). Varias instancias no se pisan, y como solo se
 //!   entrega la cabeza de cada agregado, tampoco se adelantan sus eventos
-//!   posteriores. Mismo diseño que el de `key-management`, con SQL crudo.
+//!   posteriores. Mismo diseño que el de `key-management`.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use sea_orm::{ConnectionTrait, QueryResult, Value};
+use sea_orm::sea_query::{Alias, Expr, ExprTrait, LockBehavior, LockType, OnConflict, Query};
+use sea_orm::{
+	ActiveValue::{NotSet, Set},
+	ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select,
+};
 
-use super::error::storage_error;
+use super::codec::{failed_from_model, message_from_model, to_datetime};
+use super::entity::{outbox_confirmation, outbox_failed_event, outbox_message};
+use super::error::{corrupt, storage_error};
 use super::pool::PgPool;
-use super::repositories::{corrupt, statement, ts};
 use super::session::Session;
 use crate::outbox::{
 	EventId, FailedEvent, NewOutboxMessage, OutboxMessage, OutboxStore, OutboxWriter,
@@ -27,9 +32,6 @@ use crate::shared_kernel::{DomainError, Timestamp};
 
 const DELIVERED: &str = "delivered";
 const SET_ASIDE: &str = "set_aside";
-
-const MESSAGE_COLUMNS: &str = "seq, event_id, schema_version, event_type, aggregate_type, \
-	aggregate_id, payload, extract(epoch FROM occurred_at)::bigint AS occurred_at";
 
 // ---- Escritura dentro de la transacción local --------------------------------
 
@@ -49,23 +51,21 @@ impl OutboxWriter for PgOutboxWriter {
 		let event_id = EventId::generate()?;
 		let version = i16::try_from(message.schema_version)
 			.map_err(|_| DomainError::unavailable("versión de evento fuera de rango"))?;
-		let s = &self.session;
-		s.track(
-			s.txn()
-				.execute_raw(statement(
-					"INSERT INTO outbox (event_id, schema_version, event_type, aggregate_type, \
-					 aggregate_id, payload, occurred_at) \
-					 VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7::bigint))",
-					[
-						event_id.as_str().to_owned().into(),
-						version.into(),
-						message.event_type.into(),
-						message.aggregate_type.into(),
-						message.aggregate_id.into(),
-						message.payload.into(),
-						message.occurred_at.epoch_secs().into(),
-					],
-				))
+		let row = outbox_message::ActiveModel {
+			seq: NotSet,
+			event_id: Set(event_id.as_str().to_owned()),
+			schema_version: Set(version),
+			event_type: Set(message.event_type),
+			aggregate_type: Set(message.aggregate_type),
+			aggregate_id: Set(message.aggregate_id),
+			payload: Set(message.payload),
+			occurred_at: Set(to_datetime(message.occurred_at)?),
+			// el valor por omisión de la base: now()
+			created_at: NotSet,
+		};
+		self.session.track(
+			outbox_message::Entity::insert(row)
+				.exec_without_returning(self.session.txn())
 				.await,
 		)?;
 		Ok(event_id)
@@ -86,120 +86,71 @@ impl PostgresOutboxStore {
 	}
 }
 
-fn message_from_row(row: &QueryResult) -> Result<OutboxMessage, DomainError> {
-	let get = |column: &str| row.try_get_by::<String, _>(column).map_err(|_| corrupt());
-	let version: i16 = row.try_get_by("schema_version").map_err(|_| corrupt())?;
-	Ok(OutboxMessage {
-		seq: row.try_get_by("seq").map_err(|_| corrupt())?,
-		event_id: EventId::parse(&get("event_id")?)?,
-		schema_version: u16::try_from(version).map_err(|_| corrupt())?,
-		event_type: get("event_type")?,
-		aggregate_type: get("aggregate_type")?,
-		aggregate_id: get("aggregate_id")?,
-		payload: row
-			.try_get_by::<serde_json::Value, _>("payload")
-			.map_err(|_| corrupt())?,
-		occurred_at: ts(row.try_get_by("occurred_at").map_err(|_| corrupt())?),
-	})
-}
-
-/// Parámetros enlazados `$n..` para una lista de textos.
-fn placeholders(values: &mut Vec<Value>, items: impl IntoIterator<Item = String>) -> String {
-	items
-		.into_iter()
-		.map(|item| {
-			values.push(item.into());
-			format!("${}", values.len())
-		})
-		.collect::<Vec<_>>()
-		.join(", ")
-}
-
 /// Une cada mensaje con los suscriptores que ya lo resolvieron.
 async fn with_resolved<C: ConnectionTrait>(
 	db: &C,
-	rows: &[QueryResult],
+	rows: Vec<outbox_message::Model>,
 ) -> Result<Vec<PendingMessage>, DomainError> {
 	let messages = rows
-		.iter()
-		.map(message_from_row)
-		.collect::<Result<Vec<_>, _>>()?;
+		.into_iter()
+		.map(message_from_model)
+		.collect::<Result<Vec<OutboxMessage>, _>>()?;
 	if messages.is_empty() {
 		return Ok(Vec::new());
 	}
-	let mut values: Vec<Value> = Vec::new();
-	let list = placeholders(
-		&mut values,
-		messages.iter().map(|m| m.event_id.as_str().to_owned()),
-	);
-	let confirmations = db
-		.query_all_raw(statement(
-			&format!(
-				"SELECT event_id, subscriber FROM outbox_confirmations WHERE event_id IN ({list})"
-			),
-			values,
-		))
+	let ids = messages.iter().map(|m| m.event_id.as_str().to_owned());
+	let confirmations = outbox_confirmation::Entity::find()
+		.filter(outbox_confirmation::Column::EventId.is_in(ids))
+		.all(db)
 		.await
 		.map_err(|error| storage_error(&error))?;
-	let resolved: Vec<(String, String)> = confirmations
-		.iter()
-		.map(|row| {
-			Ok((
-				row.try_get_by::<String, _>("event_id")
-					.map_err(|_| corrupt())?,
-				row.try_get_by::<String, _>("subscriber")
-					.map_err(|_| corrupt())?,
-			))
-		})
-		.collect::<Result<_, DomainError>>()?;
 	Ok(messages
 		.into_iter()
 		.map(|message| PendingMessage {
-			resolved: resolved
+			resolved: confirmations
 				.iter()
-				.filter(|(id, _)| id == message.event_id.as_str())
-				.map(|(_, subscriber)| subscriber.clone())
+				.filter(|c| c.event_id == message.event_id.as_str())
+				.map(|c| c.subscriber.clone())
 				.collect(),
 			message,
 		})
 		.collect())
 }
 
-/// SQL de reclamo de cabezas de agregado. Todos los valores van como
-/// parámetros enlazados.
-fn claim_statement(
+/// Reclamo de las cabezas de agregado con `FOR UPDATE SKIP LOCKED`.
+fn claim_query(
 	event_types: &[String],
 	exclude: &[EventId],
 	limit: usize,
-) -> sea_orm::Statement {
-	let mut values: Vec<Value> = Vec::new();
-	let types = placeholders(&mut values, event_types.iter().cloned());
-	let excluded = if exclude.is_empty() {
-		String::new()
-	} else {
-		let list = placeholders(&mut values, exclude.iter().map(|id| id.as_str().to_owned()));
-		format!("AND o.event_id NOT IN ({list})")
-	};
-	values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
-	let limit_placeholder = format!("${}", values.len());
+) -> Select<outbox_message::Entity> {
+	use outbox_message::{Column, Entity};
+	let earlier = Alias::new("earlier");
 	// La cabeza es el primer evento de los tipos con suscriptores de su
 	// agregado; sigue bloqueando a los posteriores aunque esté excluida
 	// (espera de reintento) o reclamada por otra instancia.
-	let sql = format!(
-		"SELECT o.seq, o.event_id, o.schema_version, o.event_type, o.aggregate_type, \
-		 o.aggregate_id, o.payload, extract(epoch FROM o.occurred_at)::bigint AS occurred_at \
-		 FROM outbox o \
-		 WHERE o.event_type IN ({types}) {excluded} \
-		 AND NOT EXISTS (SELECT 1 FROM outbox e \
-			WHERE e.aggregate_type = o.aggregate_type \
-			AND e.aggregate_id = o.aggregate_id \
-			AND e.seq < o.seq \
-			AND e.event_type IN ({types})) \
-		 ORDER BY o.seq \
-		 LIMIT {limit_placeholder} \
-		 FOR UPDATE OF o SKIP LOCKED"
-	);
-	statement(&sql, values)
+	let has_earlier = Query::select()
+		.expr(Expr::val(1))
+		.from_as(Entity, earlier.clone())
+		.and_where(
+			Expr::col((earlier.clone(), Column::AggregateType))
+				.equals((Entity, Column::AggregateType)),
+		)
+		.and_where(
+			Expr::col((earlier.clone(), Column::AggregateId)).equals((Entity, Column::AggregateId)),
+		)
+		.and_where(Expr::col((earlier.clone(), Column::Seq)).lt(Expr::col((Entity, Column::Seq))))
+		.and_where(Expr::col((earlier, Column::EventType)).is_in(event_types.iter().cloned()))
+		.to_owned();
+	let mut query = Entity::find()
+		.filter(Column::EventType.is_in(event_types.iter().cloned()))
+		.filter(Expr::exists(has_earlier).not());
+	if !exclude.is_empty() {
+		query = query.filter(Column::EventId.is_not_in(exclude.iter().map(EventId::as_str)));
+	}
+	query
+		.order_by_asc(Column::Seq)
+		.limit(u64::try_from(limit).unwrap_or(u64::MAX))
+		.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
 }
 
 #[async_trait]
@@ -218,12 +169,11 @@ impl OutboxStore for PostgresOutboxStore {
 		}
 		let session = Session::begin(&self.pool).await?;
 		let rows = session.track(
-			session
-				.txn()
-				.query_all_raw(claim_statement(event_types, exclude, limit))
+			claim_query(event_types, exclude, limit)
+				.all(session.txn())
 				.await,
 		)?;
-		let messages = with_resolved(session.txn(), &rows).await?;
+		let messages = with_resolved(session.txn(), rows).await?;
 		Ok(Box::new(PgRelayBatch {
 			session: Some(session),
 			messages,
@@ -231,52 +181,21 @@ impl OutboxStore for PostgresOutboxStore {
 	}
 
 	async fn pending(&self) -> Result<Vec<PendingMessage>, DomainError> {
-		let rows = self
-			.pool
-			.db()
-			.query_all_raw(statement(
-				&format!("SELECT {MESSAGE_COLUMNS} FROM outbox ORDER BY seq"),
-				[],
-			))
+		let rows = outbox_message::Entity::find()
+			.order_by_asc(outbox_message::Column::Seq)
+			.all(self.pool.db())
 			.await
 			.map_err(|error| storage_error(&error))?;
-		with_resolved(self.pool.db(), &rows).await
+		with_resolved(self.pool.db(), rows).await
 	}
 
 	async fn failed(&self) -> Result<Vec<FailedEvent>, DomainError> {
-		let rows = self
-			.pool
-			.db()
-			.query_all_raw(statement(
-				"SELECT event_id, subscriber, schema_version, event_type, aggregate_type, \
-				 aggregate_id, payload, extract(epoch FROM occurred_at)::bigint AS occurred_at, \
-				 reason, extract(epoch FROM failed_at)::bigint AS failed_at \
-				 FROM outbox_failed_events ORDER BY id",
-				[],
-			))
+		let rows = outbox_failed_event::Entity::find()
+			.order_by_asc(outbox_failed_event::Column::Id)
+			.all(self.pool.db())
 			.await
 			.map_err(|error| storage_error(&error))?;
-		rows.iter()
-			.map(|row| {
-				let text =
-					|column: &str| row.try_get_by::<String, _>(column).map_err(|_| corrupt());
-				let version: i16 = row.try_get_by("schema_version").map_err(|_| corrupt())?;
-				Ok(FailedEvent {
-					event_id: EventId::parse(&text("event_id")?)?,
-					subscriber: text("subscriber")?,
-					schema_version: u16::try_from(version).map_err(|_| corrupt())?,
-					event_type: text("event_type")?,
-					aggregate_type: text("aggregate_type")?,
-					aggregate_id: text("aggregate_id")?,
-					payload: row
-						.try_get_by::<serde_json::Value, _>("payload")
-						.map_err(|_| corrupt())?,
-					occurred_at: ts(row.try_get_by("occurred_at").map_err(|_| corrupt())?),
-					reason: text("reason")?,
-					failed_at: ts(row.try_get_by("failed_at").map_err(|_| corrupt())?),
-				})
-			})
-			.collect()
+		rows.into_iter().map(failed_from_model).collect()
 	}
 }
 
@@ -301,19 +220,16 @@ impl PgRelayBatch {
 		at: Timestamp,
 	) -> Result<(), DomainError> {
 		let session = self.session()?;
+		let row = outbox_confirmation::ActiveModel {
+			event_id: Set(event_id.as_str().to_owned()),
+			subscriber: Set(subscriber.to_owned()),
+			outcome: Set(outcome.to_owned()),
+			confirmed_at: Set(to_datetime(at)?),
+		};
 		session.track(
-			session
-				.txn()
-				.execute_raw(statement(
-					"INSERT INTO outbox_confirmations (event_id, subscriber, outcome, confirmed_at) \
-					 VALUES ($1, $2, $3, to_timestamp($4::bigint)) ON CONFLICT DO NOTHING",
-					[
-						event_id.as_str().to_owned().into(),
-						subscriber.to_owned().into(),
-						outcome.to_owned().into(),
-						at.epoch_secs().into(),
-					],
-				))
+			outbox_confirmation::Entity::insert(row)
+				.on_conflict(OnConflict::new().do_nothing().to_owned())
+				.exec_without_returning(session.txn())
 				.await,
 		)?;
 		Ok(())
@@ -350,29 +266,23 @@ impl RelayBatch for PgRelayBatch {
 			.map(|pending| pending.message.clone())
 			.ok_or_else(|| DomainError::not_found("el evento no está en el lote"))?;
 		let session = self.session()?;
+		let row = outbox_failed_event::ActiveModel {
+			id: NotSet,
+			event_id: Set(event_id.as_str().to_owned()),
+			subscriber: Set(subscriber.to_owned()),
+			schema_version: Set(i16::try_from(message.schema_version).map_err(|_| corrupt())?),
+			event_type: Set(message.event_type),
+			aggregate_type: Set(message.aggregate_type),
+			aggregate_id: Set(message.aggregate_id),
+			payload: Set(message.payload),
+			occurred_at: Set(to_datetime(message.occurred_at)?),
+			reason: Set(reason.to_owned()),
+			failed_at: Set(to_datetime(at)?),
+		};
 		session.track(
-			session
-				.txn()
-				.execute_raw(statement(
-					"INSERT INTO outbox_failed_events (event_id, subscriber, schema_version, \
-					 event_type, aggregate_type, aggregate_id, payload, occurred_at, reason, failed_at) \
-					 VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, \
-					 to_timestamp($10::bigint)) ON CONFLICT DO NOTHING",
-					[
-						event_id.as_str().to_owned().into(),
-						subscriber.to_owned().into(),
-						i16::try_from(message.schema_version)
-							.map_err(|_| corrupt())?
-							.into(),
-						message.event_type.into(),
-						message.aggregate_type.into(),
-						message.aggregate_id.into(),
-						message.payload.into(),
-						message.occurred_at.epoch_secs().into(),
-						reason.to_owned().into(),
-						at.epoch_secs().into(),
-					],
-				))
+			outbox_failed_event::Entity::insert(row)
+				.on_conflict(OnConflict::new().do_nothing().to_owned())
+				.exec_without_returning(session.txn())
 				.await,
 		)?;
 		self.record_confirmation(event_id, subscriber, SET_ASIDE, at)
@@ -382,12 +292,9 @@ impl RelayBatch for PgRelayBatch {
 	async fn remove(&mut self, event_id: &EventId) -> Result<(), DomainError> {
 		let session = self.session()?;
 		session.track(
-			session
-				.txn()
-				.execute_raw(statement(
-					"DELETE FROM outbox WHERE event_id = $1",
-					[event_id.as_str().to_owned().into()],
-				))
+			outbox_message::Entity::delete_many()
+				.filter(outbox_message::Column::EventId.eq(event_id.as_str()))
+				.exec(session.txn())
 				.await,
 		)?;
 		Ok(())

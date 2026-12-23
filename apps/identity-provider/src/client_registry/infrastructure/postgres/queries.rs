@@ -1,7 +1,8 @@
 //! `ClientQueries` sobre PostgreSQL (SeaORM).
 
 use async_trait::async_trait;
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::extension::postgres::PgBinOper;
+use sea_orm::sea_query::{Expr, ExprTrait};
 use sea_orm::{
 	DatabaseConnection, EntityTrait, FromQueryResult, Order, QueryOrder, QuerySelect,
 	prelude::DateTimeUtc,
@@ -51,12 +52,16 @@ struct SummaryRow {
 #[async_trait]
 impl ClientQueries for PostgresClientQueries {
 	async fn list_clients(&self) -> Result<Vec<ClientSummary>, DomainError> {
-		// `COLLATE "C"` replica el orden por bytes del adaptador en memoria.
+		// `COLLATE "C"` replica el orden por bytes del adaptador en memoria; va
+		// como fragmento SQL (ADR-005) porque SeaORM no expresa `COLLATE`.
 		let rows = client::Entity::find()
 			.select_only()
 			.column(client::Column::ClientId)
 			.column_as(
-				Expr::cust(format!("metadata ->> '{CLIENT_NAME_KEY}'")),
+				Expr::col(client::Column::Metadata).binary(
+					PgBinOper::CastJsonField,
+					Expr::Constant(CLIENT_NAME_KEY.into()),
+				),
 				"client_name",
 			)
 			.column(client::Column::Status)

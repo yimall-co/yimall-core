@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.9.1 |
+| Versión | 0.10.0 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-09 |
+| Última actualización | 2026-12-16 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
@@ -239,7 +239,11 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | FR-096 | Cuando `authentication` consulta una cuenta por su `sub`, el servicio de cuentas deberá devolver su correo y su estado. | FR-016, FR-030 y FR-092 de `authentication`: prellenar el identificador y enviar códigos. | prueba |
 | FR-039 | Cuando `authentication` pide guardar una contraseña ya validada, el servicio de cuentas deberá reemplazar la actual y confirmarlo. | FR-066 de `authentication`. | prueba |
 | FR-040 | Cuando `authentication` pide los factores de una cuenta, el servicio de cuentas deberá devolver sus tipos. | FR-026 de `authentication`. | prueba |
-| FR-041 | Cuando `authentication` pide guardar un factor TOTP o de correo, el servicio de cuentas deberá guardarlo. | FR-042 y FR-043 de `authentication`. | prueba |
+| FR-041 | Cuando `authentication` pide guardar un factor de correo, el servicio de cuentas deberá guardarlo. | FR-043 de `authentication`. | prueba |
+| FR-127 | Cuando `authentication` pide iniciar la inscripción TOTP de una cuenta activa, el servicio de cuentas deberá generar un secreto, guardarlo cifrado como pendiente, sustituyendo cualquier pendiente anterior, y devolverlo una sola vez junto con su URI `otpauth`. | FR-041 de `authentication`; BR-029. | prueba |
+| FR-128 | Cuando `authentication` envía un código válido para el factor TOTP pendiente de una cuenta, el servicio de cuentas deberá activar el factor y registrar ese código como aceptado. | FR-042 de `authentication`; BR-029. | prueba |
+| FR-129 | Si la cuenta ya tiene un factor TOTP activo cuando `authentication` pide iniciar la inscripción, entonces el servicio de cuentas deberá rechazar la petición sin modificar el factor. | BR-029. | prueba |
+| FR-130 | Si no hay un factor TOTP pendiente o el código de confirmación no es válido, entonces el servicio de cuentas deberá rechazar la confirmación sin activar ningún factor. | FR-042 de `authentication`; BR-029. | prueba |
 | FR-088 | Cuando `authentication` envía un código TOTP de una cuenta, el servicio de cuentas deberá responder si es válido según la BR-009 de `authentication`, sin entregar el secreto. | BR-029. | prueba |
 | FR-089 | Si el código TOTP ya se aceptó antes para esa cuenta, incluido el que confirmó la inscripción, entonces el servicio de cuentas deberá responder que no es válido. | BR-029; BR-009 de `authentication`. | prueba |
 | FR-042 | Cuando `authentication` pide guardar 10 códigos de respaldo, el servicio de cuentas deberá reemplazar los anteriores. | FR-044 de `authentication`. | prueba |
@@ -363,7 +367,7 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | BR-026 | Las contraseñas se guardan con Argon2id (mínimo 19 MiB, 2 iteraciones, paralelismo 1), los códigos de respaldo solo como hash y el secreto TOTP cifrado con una clave fuera de la base de datos. | NFR-004 a NFR-006 | Usuario, 2026-12-02 |
 | BR-027 | Se llega al autorregistro por el enlace «crear cuenta» del inicio de sesión o con `prompt=create`. Tras verificar el correo, el usuario inicia sesión; el alta no crea una sesión. El enlace «ya tengo cuenta / iniciar sesión» vuelve al inicio de sesión de la misma solicitud pendiente o, si no la hay, lleva a «Mi cuenta». | FR-083 a FR-085, FR-100, FR-106 | Usuario, 2026-12-02 (OQ-001) |
 | BR-028 | El correo y el alias siguen ocupados durante la gracia y quedan libres al eliminar los datos. La aceptación de términos se conserva con `sub`, versión e instante. Las copias de seguridad caducan a los 90 días. | FR-034, FR-087, NFR-015 | Usuario, 2026-12-02 (OQ-006, OQ-008) |
-| BR-029 | El servicio de cuentas comprueba el código TOTP y evita su reutilización. El secreto no sale de este contexto tras la inscripción. | FR-041, FR-088, FR-089 | Usuario, 2026-12-02 (OQ-004) |
+| BR-029 | El servicio de cuentas comprueba el código TOTP y evita su reutilización. Genera el secreto y lo entrega una sola vez al iniciar la inscripción; después no sale de este contexto. | FR-088, FR-089, FR-127 a FR-130 | Usuario, 2026-12-02 (OQ-004) |
 | BR-030 | La API de administración rechaza con el formato de la BR-019 de `authorization` y estos códigos: 400 `invalid_request`, 401 `unauthenticated` o, si un administrador se autenticó sin `mfa`, 401 `insufficient_user_authentication` (RFC 9470), 403 `forbidden`, 404 `not_found`, 409 `conflict` o `invalid_state_transition`. | FR-057, FR-063, FR-064, FR-067, FR-068, FR-090 a FR-093, FR-099, FR-102, FR-103 | Alineado con BR-019 de `authorization` y BR-022 de `client-registry` (OQ-005) |
 | BR-031 | Las consultas del administrador filtran por valor exacto y paginan de 100 en 100. La auditoría se ordena por instante descendente. | FR-069, FR-080 | Usuario, 2026-12-02 (OQ-012) |
 | BR-032 | Si falla un correo, la operación sigue sin reintento y se audita. Los códigos y los enlaces de alta se pueden reenviar. Si falla el correo del borrado, solo un administrador puede cancelarlo. | FR-073, FR-081 | Usuario, 2026-12-02 (OQ-013) |
@@ -531,7 +535,7 @@ sequenceDiagram
 
 | Interfaz / recurso | Propósito | Enlace / contrato |
 | --- | --- | --- |
-| `authentication` | Credenciales, factores, términos, avisos de baja, cierre por cambio de contraseña y paso desde y hacia el autorregistro. | FR-028, FR-036 a FR-044, FR-096, FR-049, FR-058 a FR-061, FR-083, FR-084, FR-088, FR-089, FR-100 |
+| `authentication` | Credenciales, factores, términos, avisos de baja, cierre por cambio de contraseña y paso desde y hacia el autorregistro. | FR-028, FR-036 a FR-044, FR-096, FR-049, FR-058 a FR-061, FR-083, FR-084, FR-088, FR-089, FR-100, FR-127 a FR-130 |
 | `authorization` | Claims, estado, avisos de baja y flujo de las páginas de cuenta. | FR-020, FR-045 a FR-050 |
 | `consent-and-grants` | Avisos de baja. | FR-049, FR-050; [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, FR-038 y FR-039 |
 | `audit-and-security` | Eventos de seguridad por el `EventBus` con Transactional Outbox y cabeceras de seguridad comunes. | FR-107, FR-108; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado); BR-001 y FR-030 a FR-035 de [audit-and-security](../audit-and-security/SPEC.md) |
@@ -619,6 +623,10 @@ sequenceDiagram
 | FR-039 | [US-011](user-stories/US-011-password-verification-for-authentication.md) | cubierto |
 | FR-040 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
 | FR-041 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
+| FR-127 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
+| FR-128 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
+| FR-129 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
+| FR-130 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
 | FR-042 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
 | FR-043 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
 | FR-044 | [US-012](user-stories/US-012-second-factors-and-backup-codes.md) | cubierto |
@@ -764,3 +772,4 @@ sequenceDiagram
 | 0.8.0 | 2026-12-06 | `consent-and-grants` añadido al actor «Contextos con API de administración» (usa FR-062 y FR-095; FR-034 de `consent-and-grants`; Usuario, 2026-12-06). Sin cambio de requisitos | Usuario y Claude |
 | 0.9.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-107 (publicación de los eventos de cambio de correo, contraseña, factor, estado y rol por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-108 (cabeceras de seguridad comunes), BR-033 y BR-034. `audit-and-security` añadido al actor «Contextos con API de administración» (FR-062 y FR-095; FR-008 de ese contexto) y como actor interno. Actualizados glosario, dependencias, casos límite, interfaces, entrega y trazabilidad; añadida US-025; US-017 cita a `audit-and-security` sin cambio de requisitos | Usuario y Claude |
 | 0.9.1 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
+| 0.10.0 | 2026-12-16 | La inscripción TOTP pasa a este contexto: genera y guarda el secreto pendiente y confirma el primer código (Usuario, 2026-12-16; alinea con `authentication` v0.11.0). Añadidos FR-127 a FR-130; modificados FR-041 y BR-029. US-012 re-aprobada el 2026-12-16 | Usuario y Claude |

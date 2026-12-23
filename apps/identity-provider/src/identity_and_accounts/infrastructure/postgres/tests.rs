@@ -11,10 +11,11 @@ use super::{
 };
 
 // Base (esquema propio) + cuentas y verificaciones + contadores de T-02 + rol
-// de administrador de T-03 + segundos factores y códigos de respaldo de T-04.
+// de administrador de T-03 + segundos factores y códigos de respaldo de T-04
+// + salida/auditoría de T-05 + tipo de auditoría `password_reset`.
 #[test]
 fn the_context_ships_the_base_and_registration_migrations() {
-	assert_eq!(migration_count(), 7);
+	assert_eq!(migration_count(), 8);
 }
 
 // ADR-002: esquema `<app>_<contexto>`

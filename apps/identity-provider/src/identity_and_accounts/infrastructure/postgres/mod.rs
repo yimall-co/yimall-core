@@ -1,5 +1,8 @@
 //! Adaptador PostgreSQL (ADR-002, ADR-003): implementa `UnitOfWork` con
-//! SeaORM asíncrono. SeaORM no sale de `infrastructure`.
+//! SeaORM asíncrono. SeaORM no sale de `infrastructure`: las tablas se
+//! acceden con las entidades de `entity/`, que se traducen a tipos del
+//! dominio en `codec.rs`. El único SQL escrito a mano de los repositorios es
+//! el candado consultivo (`pg_advisory_xact_lock`), que el ORM no expresa.
 //!
 //! - Esquema: todo vive en `idp_identity_and_accounts` ([`SCHEMA`]): las
 //!   tablas y su propia `seaql_migrations`. Cada conexión fija `search_path`
@@ -37,6 +40,8 @@
 //! privada. Pregunta abierta heredada, sin cambios.
 
 mod audit;
+mod codec;
+mod entity;
 mod error;
 mod factor_repositories;
 mod migration;

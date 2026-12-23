@@ -24,6 +24,19 @@ use crate::audit_and_security::infrastructure::{
 	DeferredSetSigner,
 };
 use crate::audit_and_security::interface::http as audit_http;
+use crate::authentication::application::ports::Clock as AuthnClock;
+use crate::authentication::infrastructure::memory::InMemoryAuthorization;
+use crate::authentication::infrastructure::postgres::{
+	self as authn_postgres, StorageInitError as AuthnStorageInitError,
+};
+use crate::authentication::infrastructure::{
+	AuthenticationAdapters, AuthnBackground, AuthnConfig, AuthnConfigError, IdentityAccountsAcl,
+	IdentityFactorUseCases, IdentityRecoveryAcl, IdentitySecondFactorsAcl,
+	spawn_session_maintenance,
+};
+use crate::authentication::interface::http::{
+	AllowedOrigin, AuthnHttpState, InvalidOrigin, build_router_guarding_sign_in,
+};
 use crate::client_registry::application::ports::{
 	AdminAuthenticator, AlgorithmCatalogPort, Clock, EventPublisher, JwksFetcher, SecretGenerator,
 	SecretHasher, UnitOfWork,
@@ -525,6 +538,171 @@ pub enum IdentityInitError {
 	Housekeeping(#[source] HousekeepingConfigError),
 }
 
+/// `authentication` listo para cablear (T-07b): adaptadores (PostgreSQL con
+/// `IDP_DATABASE_URL`, esquema `idp_authentication`, o memoria), las ACL hacia
+/// `identity-and-accounts`, su relay del *outbox* hacia la copia central y el
+/// mantenimiento periódico de sesiones.
+///
+/// Los adaptadores se pueden sustituir antes de construir el router o de
+/// arrancar las tareas (las pruebas inyectan reloj y correo).
+pub struct Authentication {
+	pub adapters: AuthenticationAdapters,
+	/// Contrato **provisional** con `authorization`, en memoria (decisión 2):
+	/// ese contexto no existe, así que en ejecución nadie crea solicitudes
+	/// pendientes y los avisos de sesiones terminadas no salen del proceso.
+	pub authorization: InMemoryAuthorization,
+	allowed_origin: AllowedOrigin,
+	relay: Arc<OutboxRelay>,
+	maintenance_interval: Duration,
+}
+
+impl Authentication {
+	/// Con `IDP_DATABASE_URL` abre el pool, **aplica las migraciones** y, si
+	/// falla, el arranque falla; sin ella usa memoria y lo avisa. Lee
+	/// `IDP_AUTHN_*` con `lookup`; una variable presente pero inválida impide
+	/// arrancar y el error nombra la variable, nunca su valor. `issuer`
+	/// (`IDP_ISSUER`) es el único origen que puede cambiar estado (NFR-011).
+	pub async fn from_config(
+		config: &AppConfig,
+		audit: &AuditSecurity,
+		identity: &IdentityAccounts,
+		issuer: &str,
+		lookup: impl Fn(&str) -> Option<String>,
+	) -> Result<Self, AuthnInitError> {
+		let storage = match config.database_url.as_deref() {
+			Some(url) => AuthenticationAdapters::connect_postgres(
+				url,
+				authn_postgres::PoolSettings::default(),
+			)
+			.await
+			.map_err(AuthnInitError::Storage)?,
+			None => {
+				eprintln!(
+					"identity-provider: authentication con almacenamiento volátil: solo \
+					 desarrollo (sin IDP_DATABASE_URL las sesiones y su auditoría se pierden al \
+					 reiniciar)"
+				);
+				AuthenticationAdapters::in_memory()
+			}
+		};
+		Self::with_storage(storage, config, audit, identity, issuer, lookup)
+	}
+
+	/// Memoria (pruebas y desarrollo); no mira `IDP_DATABASE_URL`.
+	pub fn in_memory(
+		config: &AppConfig,
+		audit: &AuditSecurity,
+		identity: &IdentityAccounts,
+		issuer: &str,
+		lookup: impl Fn(&str) -> Option<String>,
+	) -> Result<Self, AuthnInitError> {
+		Self::with_storage(
+			AuthenticationAdapters::in_memory(),
+			config,
+			audit,
+			identity,
+			issuer,
+			lookup,
+		)
+	}
+
+	fn with_storage(
+		storage: AuthenticationAdapters,
+		config: &AppConfig,
+		audit: &AuditSecurity,
+		identity: &IdentityAccounts,
+		issuer: &str,
+		lookup: impl Fn(&str) -> Option<String>,
+	) -> Result<Self, AuthnInitError> {
+		let settings = AuthnConfig::from_lookup(lookup).map_err(AuthnInitError::Config)?;
+		let allowed_origin = AllowedOrigin::from_issuer(issuer).map_err(AuthnInitError::Origin)?;
+		let authorization = InMemoryAuthorization::new(storage.clock.clone());
+		let source = &identity.adapters;
+		let mut adapters = storage
+			.with_admin_token(config.admin_token.as_deref())
+			.with_authorization(
+				Arc::new(authorization.clone()),
+				Arc::new(authorization.clone()),
+			)
+			.with_identity(IdentityAccountsAcl::new(
+				source.verify_credentials(),
+				source.list_second_factors(),
+				source.account_query.clone(),
+			))
+			.with_identity_factors(IdentitySecondFactorsAcl::new(IdentityFactorUseCases {
+				list: source.list_second_factors(),
+				verify_totp: source.verify_totp(),
+				use_backup_code: source.use_backup_code(),
+				enroll_totp: source.enroll_totp(),
+				confirm_totp: source.confirm_totp(),
+				store_email: source.store_email_factor(),
+				generate_backup_codes: source.generate_backup_codes(),
+			}))
+			.with_identity_recovery(IdentityRecoveryAcl::new(
+				source.find_account_by_email(),
+				source.set_password(),
+			));
+		if let Some(probe) = settings.leaked_password_probe {
+			adapters = adapters.with_leaked_password_probe(Arc::new(probe));
+		}
+		let subscribers =
+			audit.register_subscribers_of(OriginContext::Authentication, SubscriberRegistry::new());
+		let clock: Arc<dyn AuthnClock> = adapters.clock.clone();
+		let relay = Arc::new(OutboxRelay::new(
+			adapters.outbox.clone(),
+			subscribers,
+			Arc::new(move || clock.now()),
+		));
+		Ok(Self {
+			adapters,
+			authorization,
+			allowed_origin,
+			relay,
+			maintenance_interval: settings.maintenance_interval,
+		})
+	}
+
+	/// Estado del router HTTP, con la recuperación y la consulta de auditoría.
+	fn http_state(&self, max_body_bytes: usize) -> AuthnHttpState {
+		AuthnHttpState::new(
+			self.adapters.login_flow(),
+			self.adapters.second_factor_flow(),
+			self.allowed_origin.clone(),
+		)
+		.with_recovery(self.adapters.recovery_flow())
+		.with_audit_query(self.adapters.query_audit_events())
+		.with_max_body_bytes(max_body_bytes)
+	}
+
+	/// El relay del *outbox* del contexto (pruebas y sondeo manual).
+	pub fn outbox_relay(&self) -> Arc<OutboxRelay> {
+		self.relay.clone()
+	}
+
+	/// Arranca el relay del *outbox*. Hay que llamar a
+	/// [`RelayHandle::shutdown`] al apagar.
+	pub fn spawn_outbox_relay(&self, interval: Duration) -> RelayHandle {
+		spawn_relay(self.relay.clone(), interval)
+	}
+
+	/// Arranca el mantenimiento periódico de sesiones (FR-053). Hay que llamar
+	/// a [`AuthnBackground::shutdown`] al apagar.
+	pub fn spawn_background(&self) -> AuthnBackground {
+		spawn_session_maintenance(self.adapters.login_flow(), self.maintenance_interval)
+	}
+}
+
+/// Fallo al preparar `authentication`; nunca cita valores de variables.
+#[derive(Debug, Error)]
+pub enum AuthnInitError {
+	#[error("no se pudo preparar el almacenamiento de authentication: {0}")]
+	Storage(#[source] AuthnStorageInitError),
+	#[error("configuración de authentication inválida: {0}")]
+	Config(#[source] AuthnConfigError),
+	#[error("IDP_ISSUER no sirve como origen de authentication: {0}")]
+	Origin(#[source] InvalidOrigin),
+}
+
 /// `key-management` ya arrancado: el inventario consultable y el resultado
 /// del arranque (claves generadas o modo degradado).
 ///
@@ -901,6 +1079,33 @@ pub fn build_app_with_identity(
 	build_app_with_audit(config, adapters, key_management, issuer, audit).merge(identity_router)
 }
 
+/// Router completo con `authentication` (T-07b): lo de
+/// [`build_app_with_identity`] más las rutas `/authn/…` y
+/// `GET /admin/authn/audit-events`. Los endpoints de inicio de sesión
+/// (contraseña, segundo factor, inscripción de factor y recuperación) pasan por
+/// `reject_blocked_ip` (FR-107, FR-108): 429 sin procesar la petición, y falla
+/// abierto si la consulta no responde.
+pub fn build_app_with_authentication(
+	config: &AppConfig,
+	adapters: Adapters,
+	key_management: &KeyManagement,
+	issuer: &str,
+	audit: &AuditSecurity,
+	identity: &IdentityAccounts,
+	authentication: &Authentication,
+) -> Router {
+	let block_query = audit.adapters.ip_block_query();
+	let authn_router =
+		build_router_guarding_sign_in(authentication.http_state(config.max_body_bytes), |route| {
+			route.layer(axum::middleware::from_fn_with_state(
+				block_query.clone(),
+				audit_http::reject_blocked_ip,
+			))
+		});
+	build_app_with_identity(config, adapters, key_management, issuer, audit, identity)
+		.merge(authn_router)
+}
+
 fn build_app_with_contributors(
 	config: &AppConfig,
 	adapters: Adapters,
@@ -951,6 +1156,10 @@ pub enum ServeError {
 	/// variable inválida).
 	#[error("{0}")]
 	Identity(#[source] IdentityInitError),
+	/// No se pudo preparar `authentication` (almacenamiento o una variable
+	/// inválida).
+	#[error("{0}")]
+	Authentication(#[source] AuthnInitError),
 }
 
 /// Sirve la aplicación **solo con TLS** (NFR-004, D-22): rustls con el
@@ -993,13 +1202,21 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	let identity = IdentityAccounts::from_config(&config, &audit, |name| std::env::var(name).ok())
 		.await
 		.map_err(ServeError::Identity)?;
-	let app = build_app_with_identity(
+	// `authentication`: consume identidad por sus ACL y publica por su propio
+	// outbox.
+	let authentication = Authentication::from_config(&config, &audit, &identity, &issuer, |name| {
+		std::env::var(name).ok()
+	})
+	.await
+	.map_err(ServeError::Authentication)?;
+	let app = build_app_with_authentication(
 		&config,
 		adapters,
 		&key_management,
 		&issuer,
 		&audit,
 		&identity,
+		&authentication,
 	);
 	// Programador de rotación (US-006, US-007): una tarea por instancia.
 	let rotation = key_management.spawn_rotation_scheduler(POLL_INTERVAL);
@@ -1010,6 +1227,12 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	println!(
 		"identity-provider: identity-and-accounts: tareas periódicas: {}",
 		identity_background.task_names().join(", ")
+	);
+	let authentication_relay = authentication.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
+	let authentication_background = authentication.spawn_background();
+	println!(
+		"identity-provider: authentication: tareas periódicas: {}",
+		authentication_background.task_names().join(", ")
 	);
 	// Tareas de `audit-and-security` (webhook, SETs, purga, bloqueos): solo
 	// las que tienen su dependencia configurada.
@@ -1047,6 +1270,8 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	relay.shutdown().await;
 	identity_relay.shutdown().await;
 	identity_background.shutdown().await;
+	authentication_relay.shutdown().await;
+	authentication_background.shutdown().await;
 	audit_background.shutdown().await;
 	served
 }

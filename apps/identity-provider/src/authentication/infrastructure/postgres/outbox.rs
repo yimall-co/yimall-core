@@ -1,0 +1,316 @@
+//! Outbox over PostgreSQL (ADR-004): the writer of the local transaction and
+//! the store of the relay. The tables live in `idp_authentication`.
+//!
+//! - **Write** ([`PgOutboxWriter`]): `INSERT` in the same transaction as the
+//!   fact and the local audit (FR-106).
+//! - **Relay** ([`PostgresOutboxStore`]): a batch is a transaction that claims
+//!   the aggregate heads with `FOR UPDATE SKIP LOCKED` (ADR-002 allows the lock
+//!   in mutations; here only in the write transaction of the relay). Several
+//!   instances do not step on each other and, as only the head of each
+//!   aggregate is delivered, they do not overtake its later events either.
+//!   Same design as the other contexts, own copy (ADR-002).
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait, LockBehavior, LockType, OnConflict, Query};
+use sea_orm::{
+	ActiveValue::{NotSet, Set},
+	ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select,
+};
+
+use super::codec::{failed_from_model, message_from_model, to_datetime};
+use super::entity::{outbox_confirmation, outbox_failed_event, outbox_message};
+use super::error::{corrupt, storage_error};
+use super::pool::PgPool;
+use super::session::Session;
+use crate::outbox::{
+	EventId, FailedEvent, NewOutboxMessage, OutboxMessage, OutboxStore, OutboxWriter,
+	PendingMessage, RelayBatch,
+};
+use crate::shared_kernel::{DomainError, Timestamp};
+
+const DELIVERED: &str = "delivered";
+const SET_ASIDE: &str = "set_aside";
+
+// ---- Write inside the local transaction ------------------------------------
+
+pub(super) struct PgOutboxWriter {
+	session: Arc<Session>,
+}
+
+impl PgOutboxWriter {
+	pub(super) fn new(session: Arc<Session>) -> Self {
+		Self { session }
+	}
+}
+
+#[async_trait]
+impl OutboxWriter for PgOutboxWriter {
+	async fn enqueue(&mut self, message: NewOutboxMessage) -> Result<EventId, DomainError> {
+		let event_id = EventId::generate()?;
+		let version = i16::try_from(message.schema_version)
+			.map_err(|_| DomainError::unavailable("event version out of range"))?;
+		let row = outbox_message::ActiveModel {
+			seq: NotSet,
+			event_id: Set(event_id.as_str().to_owned()),
+			schema_version: Set(version),
+			event_type: Set(message.event_type),
+			aggregate_type: Set(message.aggregate_type),
+			aggregate_id: Set(message.aggregate_id),
+			payload: Set(message.payload),
+			occurred_at: Set(to_datetime(message.occurred_at)?),
+			// the database default: now()
+			created_at: NotSet,
+		};
+		self.session.track(
+			outbox_message::Entity::insert(row)
+				.exec_without_returning(self.session.txn())
+				.await,
+		)?;
+		Ok(event_id)
+	}
+}
+
+// ---- Relay -----------------------------------------------------------------
+
+/// Store of the relay over the pool of the context.
+#[derive(Clone)]
+pub struct PostgresOutboxStore {
+	pool: PgPool,
+}
+
+impl PostgresOutboxStore {
+	pub fn new(pool: PgPool) -> Self {
+		Self { pool }
+	}
+}
+
+/// Joins each message with the subscribers that already resolved it.
+async fn with_resolved<C: ConnectionTrait>(
+	db: &C,
+	rows: Vec<outbox_message::Model>,
+) -> Result<Vec<PendingMessage>, DomainError> {
+	let messages = rows
+		.into_iter()
+		.map(message_from_model)
+		.collect::<Result<Vec<OutboxMessage>, _>>()?;
+	if messages.is_empty() {
+		return Ok(Vec::new());
+	}
+	let ids = messages.iter().map(|m| m.event_id.as_str().to_owned());
+	let confirmations = outbox_confirmation::Entity::find()
+		.filter(outbox_confirmation::Column::EventId.is_in(ids))
+		.all(db)
+		.await
+		.map_err(|error| storage_error(&error))?;
+	Ok(messages
+		.into_iter()
+		.map(|message| PendingMessage {
+			resolved: confirmations
+				.iter()
+				.filter(|c| c.event_id == message.event_id.as_str())
+				.map(|c| c.subscriber.clone())
+				.collect(),
+			message,
+		})
+		.collect())
+}
+
+/// Claims aggregate heads with `FOR UPDATE SKIP LOCKED`.
+fn claim_query(
+	event_types: &[String],
+	exclude: &[EventId],
+	limit: usize,
+) -> Select<outbox_message::Entity> {
+	use outbox_message::{Column, Entity};
+	let earlier = Alias::new("earlier");
+	// The head is the first event of the types with subscribers of its
+	// aggregate; it keeps blocking the later ones even if it is excluded
+	// (waiting for a retry) or claimed by another instance.
+	let has_earlier = Query::select()
+		.expr(Expr::val(1))
+		.from_as(Entity, earlier.clone())
+		.and_where(
+			Expr::col((earlier.clone(), Column::AggregateType))
+				.equals((Entity, Column::AggregateType)),
+		)
+		.and_where(
+			Expr::col((earlier.clone(), Column::AggregateId)).equals((Entity, Column::AggregateId)),
+		)
+		.and_where(Expr::col((earlier.clone(), Column::Seq)).lt(Expr::col((Entity, Column::Seq))))
+		.and_where(Expr::col((earlier, Column::EventType)).is_in(event_types.iter().cloned()))
+		.to_owned();
+	let mut query = Entity::find()
+		.filter(Column::EventType.is_in(event_types.iter().cloned()))
+		.filter(Expr::exists(has_earlier).not());
+	if !exclude.is_empty() {
+		query = query.filter(Column::EventId.is_not_in(exclude.iter().map(EventId::as_str)));
+	}
+	query
+		.order_by_asc(Column::Seq)
+		.limit(u64::try_from(limit).unwrap_or(u64::MAX))
+		.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+}
+
+#[async_trait]
+impl OutboxStore for PostgresOutboxStore {
+	async fn begin_batch(
+		&self,
+		event_types: &[String],
+		exclude: &[EventId],
+		limit: usize,
+	) -> Result<Box<dyn RelayBatch + '_>, DomainError> {
+		if event_types.is_empty() {
+			return Ok(Box::new(PgRelayBatch {
+				session: None,
+				messages: Vec::new(),
+			}));
+		}
+		let session = Session::begin(&self.pool).await?;
+		let rows = session.track(
+			claim_query(event_types, exclude, limit)
+				.all(session.txn())
+				.await,
+		)?;
+		let messages = with_resolved(session.txn(), rows).await?;
+		Ok(Box::new(PgRelayBatch {
+			session: Some(session),
+			messages,
+		}))
+	}
+
+	async fn pending(&self) -> Result<Vec<PendingMessage>, DomainError> {
+		let rows = outbox_message::Entity::find()
+			.order_by_asc(outbox_message::Column::Seq)
+			.all(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		with_resolved(self.pool.db(), rows).await
+	}
+
+	async fn failed(&self) -> Result<Vec<FailedEvent>, DomainError> {
+		let rows = outbox_failed_event::Entity::find()
+			.order_by_asc(outbox_failed_event::Column::Id)
+			.all(self.pool.db())
+			.await
+			.map_err(|error| storage_error(&error))?;
+		rows.into_iter().map(failed_from_model).collect()
+	}
+}
+
+struct PgRelayBatch {
+	/// `None` when there were no types with subscribers: no transaction is opened.
+	session: Option<Session>,
+	messages: Vec<PendingMessage>,
+}
+
+impl PgRelayBatch {
+	fn session(&self) -> Result<&Session, DomainError> {
+		self.session
+			.as_ref()
+			.ok_or_else(|| DomainError::unavailable("relay batch without a transaction"))
+	}
+
+	async fn record_confirmation(
+		&self,
+		event_id: &EventId,
+		subscriber: &str,
+		outcome: &str,
+		at: Timestamp,
+	) -> Result<(), DomainError> {
+		let session = self.session()?;
+		let row = outbox_confirmation::ActiveModel {
+			event_id: Set(event_id.as_str().to_owned()),
+			subscriber: Set(subscriber.to_owned()),
+			outcome: Set(outcome.to_owned()),
+			confirmed_at: Set(to_datetime(at)?),
+		};
+		session.track(
+			outbox_confirmation::Entity::insert(row)
+				.on_conflict(OnConflict::new().do_nothing().to_owned())
+				.exec_without_returning(session.txn())
+				.await,
+		)?;
+		Ok(())
+	}
+}
+
+#[async_trait]
+impl RelayBatch for PgRelayBatch {
+	fn messages(&self) -> &[PendingMessage] {
+		&self.messages
+	}
+
+	async fn confirm(
+		&mut self,
+		event_id: &EventId,
+		subscriber: &str,
+		at: Timestamp,
+	) -> Result<(), DomainError> {
+		self.record_confirmation(event_id, subscriber, DELIVERED, at)
+			.await
+	}
+
+	async fn set_aside(
+		&mut self,
+		event_id: &EventId,
+		subscriber: &str,
+		reason: &str,
+		at: Timestamp,
+	) -> Result<(), DomainError> {
+		let message = self
+			.messages
+			.iter()
+			.find(|pending| pending.message.event_id == *event_id)
+			.map(|pending| pending.message.clone())
+			.ok_or_else(|| DomainError::not_found("the event is not in the batch"))?;
+		let session = self.session()?;
+		let row = outbox_failed_event::ActiveModel {
+			id: NotSet,
+			event_id: Set(event_id.as_str().to_owned()),
+			subscriber: Set(subscriber.to_owned()),
+			schema_version: Set(i16::try_from(message.schema_version).map_err(|_| corrupt())?),
+			event_type: Set(message.event_type),
+			aggregate_type: Set(message.aggregate_type),
+			aggregate_id: Set(message.aggregate_id),
+			payload: Set(message.payload),
+			occurred_at: Set(to_datetime(message.occurred_at)?),
+			reason: Set(reason.to_owned()),
+			failed_at: Set(to_datetime(at)?),
+		};
+		session.track(
+			outbox_failed_event::Entity::insert(row)
+				.on_conflict(OnConflict::new().do_nothing().to_owned())
+				.exec_without_returning(session.txn())
+				.await,
+		)?;
+		self.record_confirmation(event_id, subscriber, SET_ASIDE, at)
+			.await
+	}
+
+	async fn remove(&mut self, event_id: &EventId) -> Result<(), DomainError> {
+		let session = self.session()?;
+		session.track(
+			outbox_message::Entity::delete_many()
+				.filter(outbox_message::Column::EventId.eq(event_id.as_str()))
+				.exec(session.txn())
+				.await,
+		)?;
+		Ok(())
+	}
+
+	async fn commit(self: Box<Self>) -> Result<(), DomainError> {
+		match self.session {
+			Some(session) => session.commit().await,
+			None => Ok(()),
+		}
+	}
+
+	async fn rollback(self: Box<Self>) -> Result<(), DomainError> {
+		match self.session {
+			Some(session) => session.rollback().await,
+			None => Ok(()),
+		}
+	}
+}
