@@ -61,13 +61,17 @@ impl Forms<'_> {
 
 /// A whole page. `title` is shown as the only `h1`.
 pub(super) fn page(status: StatusCode, title: &'static str, content: Html) -> Response {
+	document(status, title, Html::default(), content)
+}
+
+fn document(status: StatusCode, title: &'static str, head: Html, content: Html) -> Response {
 	let document = Html::fill(
 		"<!doctype html>\n<html lang=\"es\"><head><meta charset=\"utf-8\">\
 		 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
 		 <title>{} · Yimall</title>\
-		 <link rel=\"stylesheet\" href=\"/signin/style.css\"></head>\
+		 <link rel=\"stylesheet\" href=\"/signin/style.css\">{}</head>\
 		 <body><header class=\"brand\">Yimall</header><main><h1>{}</h1>{}</main></body></html>",
-		&[&Html::of(title), &Html::of(title), &content],
+		&[&Html::of(title), &head, &Html::of(title), &content],
 	);
 	let mut response = (status, document.into_string()).into_response();
 	let headers = response.headers_mut();
@@ -415,7 +419,8 @@ pub(super) fn enrollment(
 }
 
 /// FR-044: the backup codes, shown once. The user is already authenticated.
-pub(super) fn backup_codes(codes: &[SecretText]) -> Response {
+/// No automatic refresh here: the user needs time to keep them.
+pub(super) fn backup_codes(codes: &[SecretText], location: &str) -> Response {
 	let items = Html::join(
 		codes
 			.iter()
@@ -427,37 +432,59 @@ pub(super) fn backup_codes(codes: &[SecretText]) -> Response {
 		Html::fill(
 			"<p>Cada código sirve una sola vez si pierdes tu segundo factor. \
 			 <strong>No volverán a mostrarse.</strong></p><ul class=\"codes\">{}</ul>\
-			 <p>Cuando los hayas guardado, vuelve a la aplicación.</p>",
-			&[&items],
+			 <p>Cuando los hayas guardado, vuelve a la aplicación.</p>{}",
+			&[&items, &continue_to(location)],
 		),
 	)
 }
 
 // --- ends and failures ---
 
-/// The outcome was registered for `authorization`. The SPEC does not say how
-/// the browser returns there, so no redirect is made up.
-pub(super) fn handed_over() -> Response {
-	page(
+// The way back to `authorization` after a form post is a `meta` refresh and a
+// link, never an HTTP redirect: browsers apply `form-action 'self'` to the
+// whole redirect chain of a form, and that chain ends at the client's origin.
+
+/// The link of the hand-over.
+fn continue_to(location: &str) -> Html {
+	Html::fill("<p><a href=\"{}\">Continuar</a></p>", &[&location])
+}
+
+/// A page that sends the browser back on its own, without JavaScript.
+pub(super) fn returning(title: &'static str, message: Html, location: &str) -> Response {
+	let refresh = Html::fill(
+		"<meta http-equiv=\"refresh\" content=\"0; url={}\">",
+		&[&location],
+	);
+	document(
 		StatusCode::OK,
+		title,
+		refresh,
+		Html::join([message, continue_to(location)]),
+	)
+}
+
+/// The outcome was registered for `authorization`.
+pub(super) fn handed_over(location: &str) -> Response {
+	returning(
 		"Vuelve a la aplicación",
 		Html::of("<p>Ya puedes continuar en la aplicación desde la que llegaste.</p>"),
+		location,
 	)
 }
 
-pub(super) fn signed_in() -> Response {
-	page(
-		StatusCode::OK,
+pub(super) fn signed_in(location: &str) -> Response {
+	returning(
 		"Has iniciado sesión",
 		Html::of("<p>Vuelve a la aplicación desde la que llegaste.</p>"),
+		location,
 	)
 }
 
-pub(super) fn cancelled() -> Response {
-	page(
-		StatusCode::OK,
+pub(super) fn cancelled(location: &str) -> Response {
+	returning(
 		"Inicio de sesión cancelado",
 		Html::of("<p>Vuelve a la aplicación desde la que llegaste.</p>"),
+		location,
 	)
 }
 

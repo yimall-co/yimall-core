@@ -10,6 +10,7 @@
 //! El dominio nunca ve secretos ni tokens en claro: recibe hashes ya
 //! calculados por un puerto de la capa de aplicación.
 
+use super::scope_catalog::is_only_ssf_manage;
 use super::{
 	Actor, ClientEvent, ClientId, ClientMetadata, ClientSecretHash, ClientStatus, GrantType,
 	RegistrationOrigin, ScopeCatalog, TokenHash, TrustLevel,
@@ -43,6 +44,9 @@ pub struct Client {
 	secret_hash: Option<ClientSecretHash>,
 	/// Registration access token vigente; `None` tras revocar el cliente.
 	registration_token_hash: Option<TokenHash>,
+	/// Los tokens emitidos hasta este instante quedan revocados: lo fija la
+	/// suspensión y la reactivación no lo borra (BR-012 de `authorization`).
+	tokens_invalid_before: Option<Timestamp>,
 	events: Vec<ClientEvent>,
 }
 
@@ -62,6 +66,7 @@ pub struct ClientSnapshot {
 	pub issued_at: Timestamp,
 	pub secret_hash: Option<ClientSecretHash>,
 	pub registration_token_hash: Option<TokenHash>,
+	pub tokens_invalid_before: Option<Timestamp>,
 }
 
 impl Client {
@@ -109,6 +114,7 @@ impl Client {
 			issued_at,
 			secret_hash,
 			registration_token_hash: Some(registration_token_hash),
+			tokens_invalid_before: None,
 			events,
 		})
 	}
@@ -137,6 +143,12 @@ impl Client {
 
 	pub fn issued_at(&self) -> Timestamp {
 		self.issued_at
+	}
+
+	/// Instante desde el que los tokens anteriores están revocados; `None` si
+	/// el cliente nunca se suspendió.
+	pub fn tokens_invalid_before(&self) -> Option<Timestamp> {
+		self.tokens_invalid_before
 	}
 
 	pub fn has_secret(&self) -> bool {
@@ -252,6 +264,8 @@ impl Client {
 	/// Activo → suspendido (FR-075, BR-009).
 	pub fn suspend(&mut self, now: Timestamp, actor: Actor) -> Result<(), DomainError> {
 		self.transition_to(ClientStatus::Suspended, "suspender")?;
+		// Nunca retrocede, aunque el reloj lo haga.
+		self.tokens_invalid_before = self.tokens_invalid_before.max(Some(now));
 		self.events.push(ClientEvent::Suspended {
 			client_id: self.id.clone(),
 			occurred_at: now,
@@ -365,6 +379,7 @@ impl Client {
 			issued_at: self.issued_at,
 			secret_hash: self.secret_hash.clone(),
 			registration_token_hash: self.registration_token_hash.clone(),
+			tokens_invalid_before: self.tokens_invalid_before,
 		}
 	}
 
@@ -387,6 +402,7 @@ impl Client {
 			issued_at,
 			secret_hash,
 			registration_token_hash,
+			tokens_invalid_before,
 		} = snapshot;
 		let uses_secret = metadata.token_endpoint_auth_method().uses_secret();
 		if uses_secret != secret_hash.is_some() {
@@ -408,6 +424,7 @@ impl Client {
 			issued_at,
 			secret_hash,
 			registration_token_hash,
+			tokens_invalid_before,
 			events: Vec::new(),
 		})
 	}
@@ -464,7 +481,10 @@ impl Client {
 				target.as_str()
 			)));
 		}
-		self.metadata = self.metadata.trimmed_to(&catalog.allowed_for(target));
+		let method = self.metadata.token_endpoint_auth_method();
+		self.metadata = self
+			.metadata
+			.trimmed_to(&catalog.allowed_for(target, method));
 		self.trust_level = target;
 		Ok(())
 	}
@@ -479,6 +499,8 @@ fn ensure_origin_allows_grants(
 		.grant_types()
 		.contains(&GrantType::ClientCredentials)
 		&& !origin.allows_client_credentials()
+		&& !(metadata.token_endpoint_auth_method().is_confidential()
+			&& is_only_ssf_manage(metadata.scope()))
 	{
 		return Err(DomainError::invalid_client_metadata(
 			"BR-002: un cliente de registro abierto no puede usar client_credentials",
@@ -1298,5 +1320,21 @@ mod tests {
 		revoked.revoke(ts(1500), admin()).unwrap();
 		assert_conflict(revoked.rotate_secret(secret_hash(2), ts(2000), admin()));
 		assert!(revoked.secret_matches(&secret_hash(1)));
+	}
+
+	// BR-012 de `authorization`: el instante nunca retrocede y la revocación
+	// no lo fija
+	#[test]
+	fn suspension_sets_tokens_invalid_before_monotonically() {
+		let mut client = secret_client();
+		assert_eq!(client.tokens_invalid_before(), None);
+		client.suspend(ts(2000), admin()).unwrap();
+		client.reactivate(ts(3000), admin()).unwrap();
+		client.suspend(ts(1500), admin()).unwrap();
+		assert_eq!(client.tokens_invalid_before(), Some(ts(2000)));
+
+		let mut revoked = secret_client();
+		revoked.revoke(ts(2000), admin()).unwrap();
+		assert_eq!(revoked.tokens_invalid_before(), None);
 	}
 }

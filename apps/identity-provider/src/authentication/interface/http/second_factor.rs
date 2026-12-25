@@ -25,7 +25,8 @@ use super::cookies::{
 };
 use super::error::{factor_name, step_error_response};
 use super::login::{
-	bad, guard, read_object, request_context, request_id, text_field, with_cookies,
+	bad, guard, read_object, request_context, request_id, return_to_authorization, text_field,
+	with_cookies,
 };
 use super::state::AuthnHttpState;
 use crate::authentication::application::ports::FactorKind;
@@ -52,8 +53,7 @@ fn step_context(parts: &Parts, id: &str) -> Result<StepContext, Box<Response>> {
 	})
 }
 
-fn authenticated(completed: &Completed, extra: Value) -> Response {
-	let mut body = json!({"action": "return_to_authorization"});
+fn authenticated(mut body: Value, completed: &Completed, extra: Value) -> Response {
 	if let (Some(target), Value::Object(extra)) = (body.as_object_mut(), extra) {
 		target.extend(extra);
 	}
@@ -176,7 +176,11 @@ pub(super) async fn verify(
 		Err(response) => return *response,
 	};
 	match state.second_factor.verify(&ctx, kind, &code).await {
-		Ok(completed) => authenticated(&completed, json!({})),
+		Ok(completed) => authenticated(
+			return_to_authorization(&state, &ctx.request_id),
+			&completed,
+			json!({}),
+		),
 		Err(error) => step_error_response(error),
 	}
 }
@@ -251,7 +255,11 @@ pub(super) async fn confirm_enrollment(
 				.iter()
 				.map(|code| code.expose())
 				.collect();
-			authenticated(&enrolled.completed, json!({"backup_codes": codes}))
+			authenticated(
+				return_to_authorization(&state, &ctx.request_id),
+				&enrolled.completed,
+				json!({"backup_codes": codes}),
+			)
 		}
 		Err(error) => step_error_response(error),
 	}

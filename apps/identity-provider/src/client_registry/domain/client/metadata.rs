@@ -6,6 +6,7 @@
 //! La accesibilidad del `jwks_uri` (FR-092) no se comprueba aquí: requiere
 //! E/S y es del puerto `JwksFetcher` de la capa de aplicación.
 
+use super::scope_catalog::is_only_ssf_manage;
 use super::{
 	AbsoluteUrl, AlgorithmPolicy, ApplicationType, ClientMetadataDraft, ClientMetadataPrimitives,
 	EncryptionAlgorithms, EncryptionPrimitives, GrantType, Jwks, JwksSource, OptionalSigningAlg,
@@ -113,8 +114,14 @@ impl ClientMetadata {
 			token_endpoint_auth_method.as_deref(),
 			TokenEndpointAuthMethod::parse,
 		)?;
-		// FR-021, FR-022, FR-040 (BR-002, BR-003)
-		check_client_credentials(&grant_types, token_endpoint_auth_method, ctx.origin)?;
+		// FR-021, FR-022, FR-040, FR-101 (BR-002, BR-003)
+		let requested_scope = requested_scopes(scope.as_deref())?;
+		check_client_credentials(
+			&grant_types,
+			token_endpoint_auth_method,
+			ctx.origin,
+			requested_scope.as_ref(),
+		)?;
 		// FR-029…FR-034 (BR-016)
 		let redirect_uris =
 			parse_redirect_uris(redirect_uris.as_deref(), &grant_types, application_type)?;
@@ -125,8 +132,12 @@ impl ClientMetadata {
 			.transpose()?;
 		// FR-025, FR-026, FR-052
 		let jwks_source = parse_jwks_source(jwks, jwks_uri.as_deref(), token_endpoint_auth_method)?;
-		// FR-037…FR-039 (BR-006, BR-021, D-7, D-24)
-		let scope = effective_scope(scope.as_deref(), ctx)?;
+		// FR-037…FR-039, FR-100 (BR-006, BR-021, D-7, D-24)
+		let scope = ctx.scope_catalog.effective_scopes(
+			requested_scope.as_ref(),
+			ctx.trust_level,
+			token_endpoint_auth_method,
+		);
 		// FR-041…FR-044 (BR-013, BR-014)
 		let id_token_signed_response_alg = match id_token_signed_response_alg.as_deref() {
 			Some(raw) => resolve_signing("id_token_signed_response_alg", raw, policy)?,
@@ -592,16 +603,19 @@ fn grant_and_response_types(
 	Ok((grant_types, response_types))
 }
 
-/// BR-002, BR-003 (FR-021, FR-022, FR-040).
+/// BR-002, BR-003 (FR-021, FR-022, FR-040, FR-101).
 fn check_client_credentials(
 	grant_types: &[GrantType],
 	method: TokenEndpointAuthMethod,
 	origin: RegistrationOrigin,
+	requested_scope: Option<&ScopeSet>,
 ) -> Result<(), DomainError> {
 	if !grant_types.contains(&GrantType::ClientCredentials) {
 		return Ok(());
 	}
-	if !origin.allows_client_credentials() {
+	// FR-101: sin initial access token solo pidiendo exactamente `ssf.manage`.
+	let ssf_exception = method.is_confidential() && requested_scope.is_some_and(is_only_ssf_manage);
+	if !origin.allows_client_credentials() && !ssf_exception {
 		return Err(invalid(
 			"BR-002: un cliente de registro abierto no puede usar client_credentials",
 		));
@@ -649,23 +663,16 @@ fn parse_jwks_source(
 	Ok(source)
 }
 
-/// FR-037…FR-039: sin scopes pedidos (o lista vacía, D-24) se parte de los
-/// base; siempre se recorta al nivel de confianza (D-7: puede quedar vacío).
-fn effective_scope(
-	requested: Option<&[String]>,
-	ctx: &ValidationContext<'_>,
-) -> Result<ScopeSet, DomainError> {
-	let requested = match requested {
-		Some(raws) if !raws.is_empty() => Some(ScopeSet::new(
+/// Scopes pedidos; `None` si faltan o la lista está vacía (FR-039, D-24).
+fn requested_scopes(requested: Option<&[String]>) -> Result<Option<ScopeSet>, DomainError> {
+	match requested {
+		Some(raws) if !raws.is_empty() => Ok(Some(ScopeSet::new(
 			raws.iter()
 				.map(|raw| Scope::parse(raw))
 				.collect::<Result<Vec<_>, _>>()?,
-		)),
-		_ => None,
-	};
-	Ok(ctx
-		.scope_catalog
-		.effective_scopes(requested.as_ref(), ctx.trust_level))
+		))),
+		_ => Ok(None),
+	}
 }
 
 /// FR-045…FR-047 para un par `*_alg` / `*_enc`.
@@ -1914,7 +1921,10 @@ mod tests {
 		.unwrap();
 		assert_eq!(metadata.scope().to_space_delimited(), "openid profile X");
 
-		let base = env.catalog.allowed_for(TrustLevel::ThirdParty);
+		let base = env.catalog.allowed_for(
+			TrustLevel::ThirdParty,
+			metadata.token_endpoint_auth_method(),
+		);
 		let trimmed = metadata.trimmed_to(&base);
 		assert_eq!(trimmed.scope().to_space_delimited(), "openid profile");
 		// El original no cambia y el resto de campos se conserva.

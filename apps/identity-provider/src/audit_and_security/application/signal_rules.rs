@@ -1,11 +1,9 @@
 //! Clasificación de los eventos de entrada que generan señales (BR-016,
 //! BR-022, BR-023).
 //!
-//! Igual que [`DetectionRules`](super::DetectionRules): los eventos de
-//! `authorization` e `identity-and-accounts` que disparan señales no tienen
-//! nombre literal documentado hoy (decisión 13), así que **no se inventan**:
-//! se inyectan por configuración, atados a su contexto de origen, y por
-//! defecto no hay ninguno. Un tipo con el mismo nombre en otro contexto no
+//! Igual que [`DetectionRules`](super::DetectionRules): cada tipo va atado a
+//! su contexto de origen; [`SignalRules::documented`] usa los literales que
+//! publican `identity-and-accounts` y `authorization`. Un tipo con el mismo nombre en otro contexto no
 //! cuenta; en particular los eventos de `authentication` jamás generan
 //! `credential-change` (FR-077).
 
@@ -45,6 +43,13 @@ pub struct SignalRules {
 	account_reactivation: Vec<EventType>,
 }
 
+fn documented_types(names: &[&str]) -> Vec<EventType> {
+	names
+		.iter()
+		.filter_map(|name| EventType::parse(name).ok())
+		.collect()
+}
+
 fn parse_all<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Vec<EventType>, InvalidValue> {
 	names.into_iter().map(EventType::parse).collect()
 }
@@ -62,7 +67,21 @@ impl SignalRules {
 	/// distingue el factor por correo ni los códigos de respaldo: se
 	/// aproximan a `Totp` (duda abierta).
 	pub fn documented() -> Self {
-		Self::none()
+		let mut rules = Self::none();
+		// `authorization`, one type per cause (FR-052 to FR-055, FR-080).
+		// Client request, client suspension and password recovery raise no
+		// signal of their own (BR-016).
+		rules.session_revocation = documented_types(&[
+			"tokens_revoked_logout",
+			"tokens_revoked_session_expiration",
+			"tokens_revoked_administrator",
+			"tokens_revoked_grant_revocation",
+			"tokens_revoked_code_reuse",
+			"tokens_revoked_refresh_token_reuse",
+		]);
+		rules.password_change_revocation = documented_types(&["tokens_revoked_password_change"]);
+		rules.account_removal = documented_types(&["tokens_revoked_account_deactivation"]);
+		rules
 			.with_credential_changes([
 				(
 					"second_factor_enrolled",
@@ -332,7 +351,43 @@ mod tests {
 				"second_factor_enrolled"
 			]
 		);
-		assert!(rules.types_for(OriginContext::Authorization).is_empty());
+	}
+
+	// T-13, FR-052 a FR-055: las causas de revocación de `authorization`
+	#[test]
+	fn the_documented_rules_map_the_authorization_revocations() {
+		let rules = SignalRules::documented();
+		let classify = |cause: &str| {
+			rules.classify(&event(
+				OriginContext::Authorization,
+				&format!("tokens_revoked_{cause}"),
+			))
+		};
+		for cause in [
+			"logout",
+			"session_expiration",
+			"administrator",
+			"grant_revocation",
+			"code_reuse",
+			"refresh_token_reuse",
+		] {
+			assert_eq!(
+				classify(cause),
+				Some(SignalSource::SessionRevocation),
+				"{cause}"
+			);
+		}
+		assert_eq!(
+			classify("password_change"),
+			Some(SignalSource::PasswordChangeRevocation)
+		);
+		assert_eq!(
+			classify("account_deactivation"),
+			Some(SignalSource::AccountRemoval)
+		);
+		for cause in ["client_request", "client_suspension", "password_recovery"] {
+			assert_eq!(classify(cause), None, "{cause}");
+		}
 	}
 
 	#[test]

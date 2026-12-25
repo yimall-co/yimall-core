@@ -92,14 +92,22 @@ pub(super) fn with_cookies(
 	response
 }
 
-fn step_response(step: NextStep) -> Response {
+/// The body of a hand-over: the client sends the browser to `location`.
+pub(super) fn return_to_authorization(state: &AuthnHttpState, id: &PendingRequestId) -> Value {
+	json!({
+		"action": "return_to_authorization",
+		"location": state.flow.return_location(id),
+	})
+}
+
+fn step_response(state: &AuthnHttpState, id: &PendingRequestId, step: NextStep) -> Response {
 	// The pending-login handle travels in a cookie, never in the body (NFR-007).
 	let pending_cookie = match &step {
 		NextStep::SecondFactor { pending } => Some(set_pending_login_cookie(pending)),
 		_ => None,
 	};
 	let body = match step {
-		NextStep::ReturnToAuthorization => json!({"action": "return_to_authorization"}),
+		NextStep::ReturnToAuthorization => return_to_authorization(state, id),
 		NextStep::Login { prefill } => json!({
 			"action": "login",
 			"login_hint": prefill.as_ref().map(|email| email.as_str()),
@@ -177,7 +185,7 @@ pub(super) async fn resolve(
 		.resolve(&id, &session_cookies(&parts.headers))
 		.await
 	{
-		Ok(step) => step_response(step),
+		Ok(step) => step_response(&state, &id, step),
 		Err(error) => request_error_response(error),
 	}
 }
@@ -210,7 +218,7 @@ pub(super) async fn choose_account(
 		.choose_account(&id, &session_cookies(&parts.headers), choice)
 		.await
 	{
-		Ok(step) => step_response(step),
+		Ok(step) => step_response(&state, &id, step),
 		Err(ChooseError::NotASession) => {
 			invalid_request("la cuenta elegida no tiene una sesión en este navegador")
 		}
@@ -232,7 +240,7 @@ pub(super) async fn cancel(
 		Err(response) => return *response,
 	};
 	match state.flow.cancel(&id).await {
-		Ok(step) => step_response(step),
+		Ok(step) => step_response(&state, &id, step),
 		Err(error) => request_error_response(error),
 	}
 }
@@ -254,7 +262,7 @@ pub(super) async fn start_self_registration(
 		Err(response) => return *response,
 	};
 	match state.flow.start_self_registration(&id).await {
-		Ok(step) => step_response(step),
+		Ok(step) => step_response(&state, &id, step),
 		Err(error) => request_error_response(error),
 	}
 }
@@ -276,7 +284,7 @@ pub(super) async fn return_from_self_registration(
 		Err(response) => return *response,
 	};
 	match state.flow.return_from_self_registration(&id).await {
-		Ok(step) => step_response(step),
+		Ok(step) => step_response(&state, &id, step),
 		Err(error) => request_error_response(error),
 	}
 }
@@ -310,7 +318,7 @@ pub(super) async fn login(
 	};
 	let remember = fields.remember;
 	let command = LoginCommand {
-		request_id,
+		request_id: request_id.clone(),
 		identifier: fields.identifier,
 		password: fields.password,
 		remember,
@@ -333,11 +341,14 @@ pub(super) async fn login(
 			]
 			.into_iter()
 			.flatten();
-			with_cookies(step_response(NextStep::ReturnToAuthorization), cookies)
+			with_cookies(
+				step_response(&state, &request_id, NextStep::ReturnToAuthorization),
+				cookies,
+			)
 		}
 		// The handle travels in a cookie, never in the body (NFR-007).
 		Ok(LoginOutcome::SecondFactorRequired { pending }) => with_cookies(
-			step_response(NextStep::SecondFactor { pending }),
+			step_response(&state, &request_id, NextStep::SecondFactor { pending }),
 			browser_cookie,
 		),
 		Ok(LoginOutcome::EnrollmentRequired { pending }) => with_cookies(

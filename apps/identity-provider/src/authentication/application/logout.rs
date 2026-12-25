@@ -19,6 +19,7 @@
 use super::audit_trail::{closing_event, record};
 use super::flow::{LoginFlow, RequestError};
 use super::password_login::OpenSession;
+use super::ports::{PendingRequestId, ResultSinkError};
 use crate::authentication::domain::{
 	CloseCause, EmailAddress, RequestContext, SessionId, SessionSlot, SlotCookie, Subject,
 };
@@ -73,6 +74,36 @@ impl From<RequestError> for LogoutError {
 }
 
 impl LoginFlow {
+	/// What `authorization` asked to close with the logout `id`: its hints
+	/// replace any the browser could send.
+	pub async fn requested_logout(
+		&self,
+		id: &PendingRequestId,
+	) -> Result<LogoutHints, RequestError> {
+		match self.bounded(self.pending.find_logout(id)).await {
+			Some(Ok(Some(requested))) => Ok(LogoutHints {
+				sid: None,
+				sub: requested.sub,
+				logout_hint: requested.logout_hint,
+			}),
+			Some(Ok(None)) => Err(RequestError::NotFound),
+			Some(Err(_)) | None => Err(RequestError::Unavailable),
+		}
+	}
+
+	/// Tells `authorization` that the logout `id` proceeded (the session was
+	/// closed, or there was none) and answers where the browser goes next.
+	pub async fn finish_requested_logout(
+		&self,
+		id: &PendingRequestId,
+	) -> Result<String, RequestError> {
+		match self.bounded(self.results.logout_done(id)).await {
+			Some(Ok(())) => Ok(self.results.logout_return_location(id)),
+			Some(Err(ResultSinkError::RequestGone)) => Err(RequestError::NotFound),
+			Some(Err(ResultSinkError::Unavailable)) | None => Err(RequestError::Unavailable),
+		}
+	}
+
 	/// FR-054, FR-055, BR-015: what the confirmation shows for the sessions the
 	/// browser proves with its slot cookies. Writes nothing.
 	pub async fn prepare_logout(

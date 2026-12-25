@@ -303,7 +303,10 @@ async fn a_good_login_sets_the_session_cookie_and_returns_to_authorization() {
 	api.h.request("req-1", "");
 	let reply = api.login(&client, "req-1", ANA, ANA_PASSWORD).await;
 	assert_eq!(reply.status, StatusCode::OK);
-	assert_eq!(reply.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		reply.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-1"})
+	);
 	let session = reply
 		.cookie("__Host-idp_session_0")
 		.expect("session cookie of the first slot");
@@ -588,7 +591,10 @@ async fn resolve_cancel_and_account_choice_answer_the_next_step() {
 			Some(PEER),
 		)
 		.await;
-	assert_eq!(none.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		none.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-none"})
+	);
 
 	let cancel = api
 		.send(
@@ -596,7 +602,10 @@ async fn resolve_cancel_and_account_choice_answer_the_next_step() {
 			Some(PEER),
 		)
 		.await;
-	assert_eq!(cancel.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		cancel.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-1"})
+	);
 
 	let other = api
 		.send(
@@ -635,7 +644,10 @@ async fn resolve_cancel_and_account_choice_answer_the_next_step() {
 			Some(PEER),
 		)
 		.await;
-	assert_eq!(sso.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		sso.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-3"})
+	);
 	let delivered = api.h.delivered(
 		&identity_provider::authentication::application::ports::PendingRequestId::parse("req-3")
 			.unwrap(),
@@ -711,7 +723,7 @@ async fn each_open_session_has_its_own_slot_cookie_and_only_those_authenticate()
 	api.h.request("r-luis", "");
 	assert_eq!(
 		resolve(&luis_only, "r-luis").await.body,
-		json!({"action": "return_to_authorization"})
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/r-luis"})
 	);
 
 	// the browser cookie alone authenticates nobody
@@ -721,7 +733,10 @@ async fn each_open_session_has_its_own_slot_cookie_and_only_those_authenticate()
 	assert_eq!(reply.body["action"], "login");
 	api.h.request("r-silent", "none");
 	let silent = resolve(&browser_only, "r-silent").await;
-	assert_eq!(silent.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		silent.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/r-silent"})
+	);
 	let delivered = api.h.delivered(
 		&identity_provider::authentication::application::ports::PendingRequestId::parse("r-silent")
 			.unwrap(),

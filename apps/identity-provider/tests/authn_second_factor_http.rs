@@ -312,7 +312,10 @@ async fn a_good_code_sets_the_session_cookie_and_clears_the_pending_one() {
 		)
 		.await;
 	assert_eq!(reply.status, StatusCode::OK, "{}", reply.raw);
-	assert_eq!(reply.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		reply.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-1"})
+	);
 	let session = reply
 		.cookie("__Host-idp_session_0")
 		.expect("session cookie");
@@ -609,7 +612,10 @@ async fn a_step_up_sets_the_pending_cookie_then_rotates_the_slot_cookie() {
 		)
 		.await;
 	assert_eq!(done.status, StatusCode::OK, "{}", done.raw);
-	assert_eq!(done.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		done.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-2"})
+	);
 	let rotated = done.cookie("__Host-idp_session_0").expect("rotated cookie");
 	for part in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"] {
 		assert!(rotated.contains(part), "{rotated}");
@@ -647,7 +653,10 @@ async fn a_step_up_sets_the_pending_cookie_then_rotates_the_slot_cookie() {
 	api.h
 		.request_with("req-4", |r| r.acr_values = vec![Acr::Mfa]);
 	let fresh = api.send(with_cookie(&new_pair, "req-4"), Some(PEER)).await;
-	assert_eq!(fresh.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		fresh.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-4"})
+	);
 }
 
 // Decision 17: a browser that lost its browser cookie keeps its presented

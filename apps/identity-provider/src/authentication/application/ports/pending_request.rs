@@ -1,13 +1,7 @@
-//! **Provisional** contract with `authorization` (decision 2 of the feature
-//! document; FR-001, FR-003, FR-004, FR-005, BR-019).
-//!
-//! `authorization` does not exist yet and its SPEC only says that both
-//! contexts pass control by browser redirection with an opaque identifier
-//! (BR-019). These two ports model the only things this context needs from
-//! it, with fields taken **only** from FR-001 and FR-003 and from sections 11
-//! and 15 of the SPEC. They are validated against the real contract when
-//! `authorization` exists. How the browser is redirected to the return point
-//! is not stated by the SPEC and is not modeled here.
+//! Contract with `authorization` (FR-001, FR-003, FR-004, FR-005, BR-019):
+//! both contexts pass control by browser redirection with an opaque
+//! identifier. These two ports model what this context needs from it; the
+//! adapter is `infrastructure::AuthorizationAcl`.
 
 use async_trait::async_trait;
 use thiserror::Error;
@@ -111,6 +105,14 @@ pub struct PendingRequest {
 	pub client_id: Option<String>,
 }
 
+/// What `authorization` asks to close (FR-101 of that context).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestedLogout {
+	/// `sub` of the `id_token_hint`, already validated by `authorization`.
+	pub sub: Option<Subject>,
+	pub logout_hint: Option<String>,
+}
+
 /// `authorization` did not answer (FR-090): the caller fails closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("authorization did not answer")]
@@ -126,6 +128,13 @@ pub trait PendingAuthorizationRequest: Send + Sync {
 		&self,
 		id: &PendingRequestId,
 	) -> Result<Option<PendingRequest>, PendingRequestUnavailable>;
+
+	/// The logout with that identifier, or `None` if it does not exist,
+	/// expired or was already answered.
+	async fn find_logout(
+		&self,
+		id: &PendingRequestId,
+	) -> Result<Option<RequestedLogout>, PendingRequestUnavailable>;
 }
 
 /// An authenticated user (FR-003). The `amr` is not stored: it derives from
@@ -168,8 +177,8 @@ pub enum ResultSinkError {
 /// Write side: "return to `authorization`" (FR-003, FR-004, FR-005).
 #[async_trait]
 pub trait AuthorizationResultSink: Send + Sync {
-	/// Registers the outcome in the pending request. Redirecting the browser to
-	/// the return point is up to the interface.
+	/// Registers the outcome in the pending request. The interface then sends
+	/// the browser to [`Self::return_location`].
 	async fn deliver(
 		&self,
 		id: &PendingRequestId,
@@ -188,6 +197,17 @@ pub trait AuthorizationResultSink: Send + Sync {
 		sid: &SessionId,
 		cause: CloseCause,
 	) -> Result<(), ResultSinkError>;
+
+	/// Where the browser goes once the outcome of `id` was delivered
+	/// (BR-019).
+	fn return_location(&self, id: &PendingRequestId) -> String;
+
+	/// The requested logout proceeded: its session was closed, or there was
+	/// none to close.
+	async fn logout_done(&self, id: &PendingRequestId) -> Result<(), ResultSinkError>;
+
+	/// Where the browser goes after [`Self::logout_done`].
+	fn logout_return_location(&self, id: &PendingRequestId) -> String;
 }
 
 #[cfg(test)]

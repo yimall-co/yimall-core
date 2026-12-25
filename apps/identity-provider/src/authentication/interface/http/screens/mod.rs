@@ -17,9 +17,9 @@
 //! The pages are answered directly to each post (no redirect), so the
 //! `SameSite=Strict` cookies never depend on a redirect chain.
 //!
-//! How the browser gets back to `authorization` is not defined by the SPEC:
-//! where the outcome was handed over, a page says to go back to the
-//! application (see [`pages::handed_over`]).
+//! Once the outcome was handed over the browser goes back to `authorization`:
+//! a redirection when it arrived by navigation, a `meta` refresh after a post
+//! (see [`pages::returning`]).
 
 mod form;
 mod handlers;

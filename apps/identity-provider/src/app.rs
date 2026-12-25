@@ -13,6 +13,13 @@ use axum::Router;
 use axum_server::tls_rustls::RustlsConfig;
 use thiserror::Error;
 
+mod authorization;
+
+pub use authorization::{
+	AUTHORIZATION_MAINTENANCE_INTERVAL_VAR, Authorization, AuthorizationInitError,
+	DEFAULT_AUTHORIZATION_MAINTENANCE_INTERVAL,
+};
+
 use crate::audit_and_security::application::TransmitterMetadata;
 use crate::audit_and_security::domain::OriginContext;
 use crate::audit_and_security::infrastructure::key_management_acl::KeyManagementSetSigner;
@@ -37,6 +44,7 @@ use crate::authentication::infrastructure::{
 use crate::authentication::interface::http::{
 	AllowedOrigin, AuthnHttpState, InvalidOrigin, build_router_guarding_sign_in,
 };
+use crate::authorization::interface::AuthorizationDiscoveryContributor;
 use crate::client_registry::application::ports::{
 	AdminAuthenticator, AlgorithmCatalogPort, Clock, EventPublisher, JwksFetcher, SecretGenerator,
 	SecretHasher, UnitOfWork,
@@ -74,8 +82,9 @@ use crate::identity_and_accounts::infrastructure::{
 };
 use crate::identity_and_accounts::interface::http::build_router_guarding_register;
 use crate::key_management::application::ports::{
-	AdminAuthenticator as KeyAdminAuthenticator, Clock as KeyClock, DiscoveryContributor,
-	JoseCrypto, KeyGenerator, KeyMaterialQueries, UnitOfWork as KeyUnitOfWork,
+	AdminAuthenticator as KeyAdminAuthenticator, Clock as KeyClock, DiscoveryContext,
+	DiscoveryContributor, JoseCrypto, KeyGenerator, KeyMaterialQueries,
+	UnitOfWork as KeyUnitOfWork,
 };
 use crate::key_management::application::{
 	AdminKeyQueries, AlgorithmCatalog, BootstrapKeys, BootstrapOutcome, Custody,
@@ -547,9 +556,10 @@ pub enum IdentityInitError {
 /// arrancar las tareas (las pruebas inyectan reloj y correo).
 pub struct Authentication {
 	pub adapters: AuthenticationAdapters,
-	/// Contrato **provisional** con `authorization`, en memoria (decisión 2):
-	/// ese contexto no existe, así que en ejecución nadie crea solicitudes
-	/// pendientes y los avisos de sesiones terminadas no salen del proceso.
+	/// Contrato **provisional** con `authorization`, en memoria: solo cuenta
+	/// mientras ese contexto está deshabilitado (entonces nadie crea
+	/// solicitudes pendientes y los avisos de sesiones terminadas no salen del
+	/// proceso). [`Authorization::connect_authentication`] lo sustituye.
 	pub authorization: InMemoryAuthorization,
 	allowed_origin: AllowedOrigin,
 	relay: Arc<OutboxRelay>,
@@ -831,6 +841,11 @@ impl KeyManagement {
 		spawn_relay(self.relay.clone(), interval)
 	}
 
+	/// El JWKS publicado, para verificar lo firmado por el emisor.
+	pub fn published_jwks(&self) -> Arc<PublishedJwks> {
+		self.jwks.clone()
+	}
+
 	/// El relay de esta instancia, para sondearlo a mano (pruebas).
 	pub fn outbox_relay(&self) -> Arc<OutboxRelay> {
 		self.relay.clone()
@@ -857,13 +872,18 @@ impl KeyManagement {
 		contributors: Vec<Arc<dyn DiscoveryContributor>>,
 		max_body_bytes: usize,
 	) -> KeyHttpState {
+		let required = contributors
+			.iter()
+			.map(|contributor| contributor.context())
+			.filter(|context| *context == DiscoveryContext::Authorization)
+			.fold(RequiredContexts::mvp(), RequiredContexts::requiring);
 		KeyHttpState {
 			jwks: self.jwks.clone(),
 			discovery: Arc::new(DiscoveryComposer::new(
 				issuer,
 				AlgorithmCatalog::mvp(),
 				contributors,
-				RequiredContexts::mvp(),
+				required,
 			)),
 			admin_queries: self.admin_queries.clone(),
 			rotate: self.rotate.clone(),
@@ -1012,12 +1032,12 @@ pub fn build_app_with(config: &AppConfig, adapters: Adapters) -> Router {
 /// Router completo: `client-registry` más `key-management` (publicación:
 /// `/jwks.json`, `/.well-known/openid-configuration`,
 /// `/.well-known/ssf-configuration`; y la API de administración
-/// `/admin/keys…`, `/admin/key-events`). Solo `client-registry` aporta
-/// campos al descubrimiento (`registration_endpoint`); `authorization` y
-/// `audit-and-security` aún no existen y no cuentan como requeridos
-/// (decisión 18): el documento OpenID sale con los campos de
-/// `client-registry` y el de SSF, sin contributor que aporte campos, responde
-/// 404 (decisión 23).
+/// `/admin/keys…`, `/admin/key-events`). Aquí solo `client-registry` aporta
+/// campos al descubrimiento (`registration_endpoint`): los demás contextos no
+/// cuentan como requeridos (decisión 18), así que el documento OpenID sale con
+/// los campos de `client-registry` y el de SSF, sin contributor que aporte
+/// campos, responde 404 (decisión 23). `authorization` se compone con
+/// [`build_app_with_authorization`].
 pub fn build_app_with_keys(
 	config: &AppConfig,
 	adapters: Adapters,
@@ -1043,12 +1063,23 @@ pub fn build_app_with_audit(
 	issuer: &str,
 	audit: &AuditSecurity,
 ) -> Router {
-	let contributors: Vec<Arc<dyn DiscoveryContributor>> = audit
-		.adapters
-		.discovery_contributor()
-		.map(|contributor| Arc::new(contributor) as Arc<dyn DiscoveryContributor>)
-		.into_iter()
-		.collect();
+	build_app_with_audit_and(config, adapters, key_management, issuer, audit, Vec::new())
+}
+
+fn build_app_with_audit_and(
+	config: &AppConfig,
+	adapters: Adapters,
+	key_management: &KeyManagement,
+	issuer: &str,
+	audit: &AuditSecurity,
+	mut contributors: Vec<Arc<dyn DiscoveryContributor>>,
+) -> Router {
+	contributors.extend(
+		audit
+			.adapters
+			.discovery_contributor()
+			.map(|contributor| Arc::new(contributor) as Arc<dyn DiscoveryContributor>),
+	);
 	let audit_router =
 		audit_http::build_router_at(audit.adapters.http_state(), AUDIT_SECURITY_EVENTS_PATH);
 	build_app_with_contributors(config, adapters, key_management, issuer, contributors)
@@ -1069,14 +1100,18 @@ pub fn build_app_with_identity(
 	audit: &AuditSecurity,
 	identity: &IdentityAccounts,
 ) -> Router {
+	build_app_with_audit(config, adapters, key_management, issuer, audit)
+		.merge(identity_router(audit, identity))
+}
+
+fn identity_router(audit: &AuditSecurity, identity: &IdentityAccounts) -> Router {
 	let block_query = audit.adapters.ip_block_query();
-	let identity_router = build_router_guarding_register(identity.adapters.http_state(), |route| {
+	build_router_guarding_register(identity.adapters.http_state(), |route| {
 		route.layer(axum::middleware::from_fn_with_state(
 			block_query,
 			audit_http::reject_blocked_ip,
 		))
-	});
-	build_app_with_audit(config, adapters, key_management, issuer, audit).merge(identity_router)
+	})
 }
 
 /// Router completo con `authentication` (T-07b): lo de
@@ -1094,16 +1129,66 @@ pub fn build_app_with_authentication(
 	identity: &IdentityAccounts,
 	authentication: &Authentication,
 ) -> Router {
-	let block_query = audit.adapters.ip_block_query();
-	let authn_router =
-		build_router_guarding_sign_in(authentication.http_state(config.max_body_bytes), |route| {
-			route.layer(axum::middleware::from_fn_with_state(
-				block_query.clone(),
-				audit_http::reject_blocked_ip,
-			))
-		});
 	build_app_with_identity(config, adapters, key_management, issuer, audit, identity)
-		.merge(authn_router)
+		.merge(authentication_router(config, audit, authentication))
+}
+
+fn authentication_router(
+	config: &AppConfig,
+	audit: &AuditSecurity,
+	authentication: &Authentication,
+) -> Router {
+	let block_query = audit.adapters.ip_block_query();
+	build_router_guarding_sign_in(authentication.http_state(config.max_body_bytes), |route| {
+		route.layer(axum::middleware::from_fn_with_state(
+			block_query.clone(),
+			audit_http::reject_blocked_ip,
+		))
+	})
+}
+
+/// Router completo con `authorization`: lo de
+/// [`build_app_with_authentication`] más sus rutas y sus campos del
+/// descubrimiento (FR-108). Con `None` (contexto deshabilitado) es
+/// exactamente [`build_app_with_authentication`].
+///
+/// Antes hay que llamar a [`Authorization::connect_authentication`] y a
+/// [`Authorization::connect_audit`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_app_with_authorization(
+	config: &AppConfig,
+	adapters: Adapters,
+	key_management: &KeyManagement,
+	issuer: &str,
+	audit: &AuditSecurity,
+	identity: &IdentityAccounts,
+	authentication: &Authentication,
+	authorization: Option<&Authorization>,
+) -> Router {
+	let Some(authorization) = authorization else {
+		return build_app_with_authentication(
+			config,
+			adapters,
+			key_management,
+			issuer,
+			audit,
+			identity,
+			authentication,
+		);
+	};
+	let contributor: Arc<dyn DiscoveryContributor> =
+		Arc::new(AuthorizationDiscoveryContributor::new(issuer));
+	build_app_with_audit_and(
+		config,
+		adapters,
+		key_management,
+		issuer,
+		audit,
+		vec![contributor],
+	)
+	.merge(identity_router(audit, identity))
+	.merge(authentication_router(config, audit, authentication))
+	.merge(authorization.router(key_management, identity, authentication, issuer, audit))
 }
 
 fn build_app_with_contributors(
@@ -1160,6 +1245,9 @@ pub enum ServeError {
 	/// inválida).
 	#[error("{0}")]
 	Authentication(#[source] AuthnInitError),
+	/// No se pudo preparar `authorization`.
+	#[error("{0}")]
+	Authorization(#[source] AuthorizationInitError),
 }
 
 /// Sirve la aplicación **solo con TLS** (NFR-004, D-22): rustls con el
@@ -1182,9 +1270,17 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	// `audit-and-security`: una variable presente pero inválida (webhook,
 	// clientes SSF, intervalos) impide arrancar.
 	let audit_config = AuditConfig::from_env().map_err(ServeError::AuditConfig)?;
-	let audit = AuditSecurity::from_config(&config, &audit_config, &issuer)
+	let mut audit = AuditSecurity::from_config(&config, &audit_config, &issuer)
 		.await
 		.map_err(ServeError::AuditStorage)?;
+	// `authorization` conecta `audit-and-security` a sus tokens: antes de
+	// registrar ningún suscriptor. Sin catálogo de resource servers queda
+	// deshabilitado.
+	let authorization = Authorization::from_config(&config, &adapters, &mut audit, |name| {
+		std::env::var(name).ok()
+	})
+	.await
+	.map_err(ServeError::Authorization)?;
 	// `key-management`: la clave maestra ausente o inválida no impide
 	// arrancar (FR-033); un fallo de almacenamiento o de generación, sí.
 	let mut key_adapters = KeyManagementAdapters::from_config(&config, &key_config)
@@ -1204,12 +1300,23 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		.map_err(ServeError::Identity)?;
 	// `authentication`: consume identidad por sus ACL y publica por su propio
 	// outbox.
-	let authentication = Authentication::from_config(&config, &audit, &identity, &issuer, |name| {
-		std::env::var(name).ok()
-	})
-	.await
-	.map_err(ServeError::Authentication)?;
-	let app = build_app_with_authentication(
+	let mut authentication =
+		Authentication::from_config(&config, &audit, &identity, &issuer, |name| {
+			std::env::var(name).ok()
+		})
+		.await
+		.map_err(ServeError::Authentication)?;
+	if authorization.is_some() && !audit_config.ssf_clients.is_empty() {
+		eprintln!(
+			"identity-provider: IDP_SSF_CLIENTS se ignora: con authorization habilitado los \
+			 receptores se autentican por introspección"
+		);
+	}
+	if let Some(authorization) = &authorization {
+		authorization.connect_authentication(&mut authentication);
+		authorization.connect_audit(&mut audit, &key_management, &identity, &issuer);
+	}
+	let app = build_app_with_authorization(
 		&config,
 		adapters,
 		&key_management,
@@ -1217,6 +1324,7 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		&audit,
 		&identity,
 		&authentication,
+		authorization.as_ref(),
 	);
 	// Programador de rotación (US-006, US-007): una tarea por instancia.
 	let rotation = key_management.spawn_rotation_scheduler(POLL_INTERVAL);
@@ -1240,6 +1348,20 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	println!(
 		"identity-provider: audit-and-security: tareas periódicas: {}",
 		audit_background.task_names().join(", ")
+	);
+	let authorization_tasks = authorization.as_ref().map(|authorization| {
+		(
+			authorization.spawn_outbox_relay(OUTBOX_POLL_INTERVAL),
+			authorization.spawn_background(),
+		)
+	});
+	println!(
+		"identity-provider: authorization: {}",
+		if authorization.is_some() {
+			"habilitado"
+		} else {
+			"deshabilitado, sin IDP_AUTHZ_RESOURCE_SERVERS"
+		}
 	);
 	println!(
 		"identity-provider: key-management: {}",
@@ -1273,5 +1395,9 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	authentication_relay.shutdown().await;
 	authentication_background.shutdown().await;
 	audit_background.shutdown().await;
+	if let Some((relay, background)) = authorization_tasks {
+		relay.shutdown().await;
+		background.shutdown().await;
+	}
 	served
 }

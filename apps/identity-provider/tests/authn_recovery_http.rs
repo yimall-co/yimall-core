@@ -418,7 +418,10 @@ async fn the_password_step_maps_every_outcome() {
 		.post(&client, &url, &json!({"password": NEW_PASSWORD}))
 		.await;
 	assert_eq!(ok.status, StatusCode::OK, "{}", ok.raw);
-	assert_eq!(ok.body, json!({"action": "return_to_authorization"}));
+	assert_eq!(
+		ok.body,
+		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-1"})
+	);
 	assert!(!ok.raw.contains(NEW_PASSWORD));
 	let cleared = ok.cookie("__Host-idp_recovery").unwrap();
 	assert!(cleared.contains("Max-Age=0"), "{cleared}");

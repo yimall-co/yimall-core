@@ -23,8 +23,8 @@ use crate::authentication::application::ports::{
 	DirectoryUnavailable, EmailSender, FactorKind, FactorsError, LeakedPasswordProbe,
 	LockoutQueries, PasswordChange, PasswordSetter, PasswordVerification, PasswordVerifier,
 	PendingAuthorizationRequest, PendingRequest, PendingRequestId, PendingRequestUnavailable,
-	ProbeUnavailable, RecoveryDirectory, RecoveryLookup, ResultSinkError, SecondFactorGateway,
-	SessionQueries, SessionView, TotpEnrollment, UnitOfWork,
+	ProbeUnavailable, RecoveryDirectory, RecoveryLookup, RequestedLogout, ResultSinkError,
+	SecondFactorGateway, SessionQueries, SessionView, TotpEnrollment, UnitOfWork,
 };
 use crate::authentication::application::{
 	LoginFlow, LoginFlowPorts, QueryAuthnAuditEvents, RecoveryFlow, RecoveryPorts,
@@ -309,6 +309,13 @@ impl PendingAuthorizationRequest for ClosedAuthorization {
 	) -> Result<Option<PendingRequest>, PendingRequestUnavailable> {
 		Err(PendingRequestUnavailable)
 	}
+
+	async fn find_logout(
+		&self,
+		_: &PendingRequestId,
+	) -> Result<Option<RequestedLogout>, PendingRequestUnavailable> {
+		Err(PendingRequestUnavailable)
+	}
 }
 
 #[async_trait]
@@ -323,6 +330,20 @@ impl AuthorizationResultSink for ClosedAuthorization {
 
 	async fn session_closed(&self, _: &SessionId, _: CloseCause) -> Result<(), ResultSinkError> {
 		Err(ResultSinkError::Unavailable)
+	}
+
+	/// Never used: nothing can be delivered.
+	fn return_location(&self, _: &PendingRequestId) -> String {
+		String::new()
+	}
+
+	async fn logout_done(&self, _: &PendingRequestId) -> Result<(), ResultSinkError> {
+		Err(ResultSinkError::Unavailable)
+	}
+
+	/// Never used, as above.
+	fn logout_return_location(&self, _: &PendingRequestId) -> String {
+		String::new()
 	}
 }
 

@@ -13,6 +13,7 @@ use sea_orm_migration::prelude::*;
 mod m20261209_000001_clients_and_initial_access_tokens;
 mod m20261209_000002_audit_events;
 mod m20261209_000003_registration_attempts;
+mod m20261223_000004_client_tokens_invalid_before;
 
 /// Migrador del contexto. `seaql_migrations` es el nombre por defecto de la
 /// tabla de historial; queda en el primer esquema del `search_path`, es
@@ -26,6 +27,7 @@ impl MigratorTrait for Migrator {
 			Box::new(m20261209_000001_clients_and_initial_access_tokens::Migration),
 			Box::new(m20261209_000002_audit_events::Migration),
 			Box::new(m20261209_000003_registration_attempts::Migration),
+			Box::new(m20261223_000004_client_tokens_invalid_before::Migration),
 		]
 	}
 }

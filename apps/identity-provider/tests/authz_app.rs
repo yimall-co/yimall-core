@@ -1,0 +1,1118 @@
+//! `authorization` in the composition root (T-13, US-018, US-025): the composed
+//! app serves the whole flow (registration, sign-in, code, tokens, userinfo,
+//! refresh, introspection, revocation, logout) with the real adapters between
+//! the contexts, publishes its discovery fields and feeds
+//! `audit-and-security` (central copy, detections, signals, introspection of
+//! the streams API and client membership).
+//!
+//! It runs in memory and, with `TEST_DATABASE_URL` (also read from
+//! `.env.local`), against PostgreSQL in a database of its own, so every context
+//! applies its real migrations in its real schema.
+
+#[path = "identity_storage_contract/harness.rs"]
+mod harness;
+
+use std::collections::{BTreeMap, HashMap};
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use harness::{Harness, PASSWORD};
+use http_body_util::BodyExt;
+use identity_provider::app::{
+	Adapters, AuditSecurity, Authentication, Authorization, IdentityAccounts, KeyManagement,
+	KeyManagementAdapters, build_app_with, build_app_with_authorization,
+};
+use identity_provider::audit_and_security::domain::{
+	Alert, AlertId, AlertSubject, ClientIp, DetectionType, IpBlock, IpBlockId, Subject,
+};
+use identity_provider::audit_and_security::infrastructure::config::AuditConfig;
+use identity_provider::client_registry::infrastructure::config::AppConfig;
+use identity_provider::identity_and_accounts::domain::{AccountState, AdminRole};
+use identity_provider::key_management::infrastructure::config::{
+	KeyManagementConfig, MASTER_KEY_VAR,
+};
+use identity_provider::shared_kernel::Timestamp;
+use sea_orm::{
+	ConnectionTrait, Database, DatabaseConnection, DatabaseTransaction, TransactionTrait,
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use url::{Url, form_urlencoded};
+
+const ISSUER: &str = "https://idp.yimall.co";
+const ADMIN: &str = "token-de-administracion-0123456789";
+const EMAIL: &str = "ana@yimall.co";
+const CB: &str = "https://app.yimall.co/callback";
+const BYE: &str = "https://app.yimall.co/bye";
+const API: &str = "https://api.yimall.co";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+/// The one of `CHALLENGE` (RFC 7636, appendix B).
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const IP: &str = "203.0.113.5";
+/// Well above the timeout of a dependency, below any patience of a client.
+const STALL_LIMIT: Duration = Duration::from_secs(8);
+const SIGNAL: &str = "https://schemas.openid.net/secevent/caep/event-type/session-revoked";
+
+struct Registered {
+	id: String,
+	secret: String,
+}
+
+impl Registered {
+	fn basic(&self) -> String {
+		format!(
+			"Basic {}",
+			STANDARD.encode(format!("{}:{}", self.id, self.secret))
+		)
+	}
+}
+
+struct App {
+	router: Router,
+	audit: AuditSecurity,
+	identity: IdentityAccounts,
+	authentication: Authentication,
+	authorization: Option<Authorization>,
+	key_management: KeyManagement,
+	/// The first party client that signs users in.
+	web: Registered,
+	/// The resource server of the catalog.
+	api: Registered,
+}
+
+struct Reply {
+	status: StatusCode,
+	headers: HeaderMap,
+	text: String,
+}
+
+impl Reply {
+	fn json(&self) -> Value {
+		serde_json::from_str(&self.text).unwrap_or_else(|_| panic!("{}", self.text))
+	}
+
+	fn location(&self) -> &str {
+		self.headers
+			.get(header::LOCATION)
+			.map_or("", |value| value.to_str().unwrap())
+	}
+
+	fn param(&self, name: &str) -> Option<String> {
+		let query = self.location().split_once('?')?.1;
+		form_urlencoded::parse(query.as_bytes())
+			.find(|(key, _)| key == name)
+			.map(|(_, value)| value.into_owned())
+	}
+
+	/// Where the `meta` refresh of the page goes.
+	fn refresh(&self) -> &str {
+		let tag = "<meta http-equiv=\"refresh\" content=\"0; url=";
+		let start = self
+			.text
+			.find(tag)
+			.unwrap_or_else(|| panic!("{}", self.text))
+			+ tag.len();
+		&self.text[start..start + self.text[start..].find('"').unwrap()]
+	}
+
+	fn hidden(&self, name: &str) -> &str {
+		let tag = format!("name=\"{name}\" value=\"");
+		let start = self
+			.text
+			.find(&tag)
+			.unwrap_or_else(|| panic!("{name}: {}", self.text))
+			+ tag.len();
+		&self.text[start..start + self.text[start..].find('"').unwrap()]
+	}
+}
+
+fn encode(pairs: &[(&str, &str)]) -> String {
+	form_urlencoded::Serializer::new(String::new())
+		.extend_pairs(pairs.iter().copied())
+		.finish()
+}
+
+async fn send(
+	router: &Router,
+	method: Method,
+	uri: &str,
+	headers: &[(&str, &str)],
+	body: String,
+) -> Reply {
+	let mut builder = Request::builder().method(method).uri(uri);
+	for (name, value) in headers {
+		builder = builder.header(*name, *value);
+	}
+	let mut request = builder.body(Body::from(body)).unwrap();
+	request.extensions_mut().insert(ConnectInfo(
+		format!("{IP}:44321").parse::<SocketAddr>().unwrap(),
+	));
+	let response = router.clone().oneshot(request).await.unwrap();
+	let (parts, body) = response.into_parts();
+	let bytes = body.collect().await.unwrap().to_bytes();
+	Reply {
+		status: parts.status,
+		headers: parts.headers,
+		text: String::from_utf8_lossy(&bytes).into_owned(),
+	}
+}
+
+const FORM: &str = "application/x-www-form-urlencoded";
+
+async fn post_form(router: &Router, uri: &str, auth: &str, pairs: &[(&str, &str)]) -> Reply {
+	let headers = [("content-type", FORM), ("authorization", auth)];
+	send(router, Method::POST, uri, &headers, encode(pairs)).await
+}
+
+async fn register(router: &Router, metadata: Value, first_party: bool) -> Registered {
+	let admin = format!("Bearer {ADMIN}");
+	let issued = send(
+		router,
+		Method::POST,
+		"/admin/initial-access-tokens",
+		&[("authorization", &admin)],
+		String::new(),
+	)
+	.await;
+	assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.text);
+	let token = format!(
+		"Bearer {}",
+		issued.json()["initial_access_token"].as_str().unwrap()
+	);
+	let registered = send(
+		router,
+		Method::POST,
+		"/register",
+		&[
+			("authorization", &token),
+			("content-type", "application/json"),
+		],
+		metadata.to_string(),
+	)
+	.await;
+	assert_eq!(
+		registered.status,
+		StatusCode::CREATED,
+		"{}",
+		registered.text
+	);
+	let body = registered.json();
+	let client = Registered {
+		id: body["client_id"].as_str().unwrap().to_owned(),
+		secret: body["client_secret"].as_str().unwrap().to_owned(),
+	};
+	if first_party {
+		let promoted = send(
+			router,
+			Method::POST,
+			&format!("/admin/clients/{}/promote", client.id),
+			&[("authorization", &admin)],
+			String::new(),
+		)
+		.await;
+		assert_eq!(promoted.status, StatusCode::OK, "{}", promoted.text);
+	}
+	client
+}
+
+fn copy(adapters: &Adapters) -> Adapters {
+	Adapters {
+		unit_of_work: adapters.unit_of_work.clone(),
+		queries: adapters.queries.clone(),
+		hasher: adapters.hasher.clone(),
+		generator: adapters.generator.clone(),
+		clock: adapters.clock.clone(),
+		jwks_fetcher: adapters.jwks_fetcher.clone(),
+		publisher: adapters.publisher.clone(),
+		admin_authenticator: adapters.admin_authenticator.clone(),
+		algorithm_catalog: adapters.algorithm_catalog.clone(),
+	}
+}
+
+/// Composes the app as `serve` does, over the storage of `database_url`.
+async fn compose(database_url: Option<String>, enabled: bool) -> App {
+	let config = AppConfig {
+		bind_addr: "127.0.0.1:0".parse().unwrap(),
+		tls_cert_path: "unused.pem".into(),
+		tls_key_path: "unused.key".into(),
+		registration_endpoint: format!("{ISSUER}/register"),
+		admin_token: Some(ADMIN.to_owned()),
+		max_body_bytes: 64 * 1024,
+		database_url,
+	};
+	let adapters = Adapters::from_config(&config)
+		.await
+		.expect("client-registry");
+	let registry = build_app_with(&config, copy(&adapters));
+	let web = register(
+		&registry,
+		json!({
+			"application_type": "web",
+			"redirect_uris": [CB],
+			"post_logout_redirect_uris": [BYE],
+			"grant_types": ["authorization_code", "refresh_token", "client_credentials"],
+			"token_endpoint_auth_method": "client_secret_basic",
+			"scope": "openid profile email offline_access ssf.manage",
+		}),
+		true,
+	)
+	.await;
+	let api = register(
+		&registry,
+		json!({
+			"application_type": "web",
+			"redirect_uris": ["https://api.yimall.co/callback"],
+			"token_endpoint_auth_method": "client_secret_basic",
+		}),
+		true,
+	)
+	.await;
+	let variables: HashMap<&str, String> = if enabled {
+		HashMap::from([
+			("IDP_AUTHZ_RESOURCE_SERVERS", format!("{}={API}", api.id)),
+			("IDP_AUTHZ_DEFAULT_RESOURCE_SERVER", API.to_owned()),
+		])
+	} else {
+		HashMap::new()
+	};
+	let audit_config = AuditConfig::from_lookup(|_| None).expect("configuration");
+	let mut audit = AuditSecurity::from_config(&config, &audit_config, ISSUER)
+		.await
+		.expect("audit");
+	let authorization = Authorization::from_config(&config, &adapters, &mut audit, |name| {
+		variables.get(name).cloned()
+	})
+	.await
+	.expect("authorization");
+	let master = STANDARD.encode([7_u8; 32]);
+	let key_config = KeyManagementConfig::from_lookup(move |name| {
+		(name == MASTER_KEY_VAR).then(|| master.clone())
+	});
+	let mut key_adapters = KeyManagementAdapters::from_config(&config, &key_config)
+		.await
+		.expect("key storage");
+	key_adapters.subscribers = audit.register_subscribers(key_adapters.subscribers);
+	let key_management = KeyManagement::start(key_adapters).await.expect("keys");
+	audit.connect_key_management(&key_management);
+	let mut identity = IdentityAccounts::from_config(&config, &audit, |_| None)
+		.await
+		.expect("identity");
+	// Same storage, fast hasher.
+	let seeds = Harness::from_adapters(
+		identity.adapters.clone(),
+		identity.adapters.unit_of_work.clone(),
+	);
+	identity.adapters = seeds.adapters.clone();
+	seeds
+		.seed_credentials(EMAIL, PASSWORD, AccountState::Active, AdminRole::NotGranted)
+		.await;
+	let mut authentication =
+		Authentication::from_config(&config, &audit, &identity, ISSUER, |_| None)
+			.await
+			.expect("authentication");
+	if let Some(authorization) = &authorization {
+		authorization.connect_authentication(&mut authentication);
+		authorization.connect_audit(&mut audit, &key_management, &identity, ISSUER);
+	}
+	let router = build_app_with_authorization(
+		&config,
+		adapters,
+		&key_management,
+		ISSUER,
+		&audit,
+		&identity,
+		&authentication,
+		authorization.as_ref(),
+	);
+	App {
+		router,
+		audit,
+		identity,
+		authentication,
+		authorization,
+		key_management,
+		web,
+		api,
+	}
+}
+
+/// A browser without JavaScript.
+struct Browser<'a> {
+	router: &'a Router,
+	cookies: BTreeMap<String, String>,
+}
+
+impl<'a> Browser<'a> {
+	fn new(router: &'a Router) -> Self {
+		Self {
+			router,
+			cookies: BTreeMap::new(),
+		}
+	}
+
+	async fn send(&mut self, method: Method, uri: &str, form: Option<String>) -> Reply {
+		let cookies = self
+			.cookies
+			.iter()
+			.map(|(name, value)| format!("{name}={value}"))
+			.collect::<Vec<_>>()
+			.join("; ");
+		let mut headers: Vec<(&str, &str)> = Vec::new();
+		if !cookies.is_empty() {
+			headers.push(("cookie", &cookies));
+		}
+		if form.is_some() {
+			headers.extend([("content-type", FORM), ("origin", ISSUER)]);
+		}
+		let reply = send(self.router, method, uri, &headers, form.unwrap_or_default()).await;
+		for value in reply.headers.get_all(header::SET_COOKIE) {
+			let pair = value.to_str().unwrap().split(';').next().unwrap();
+			let (name, value) = pair.split_once('=').unwrap();
+			if value.is_empty() {
+				self.cookies.remove(name);
+			} else {
+				self.cookies.insert(name.to_owned(), value.to_owned());
+			}
+		}
+		reply
+	}
+
+	async fn get(&mut self, uri: &str) -> Reply {
+		self.send(Method::GET, uri, None).await
+	}
+
+	/// `/authorize` and the sign-in screen: where the browser goes back to.
+	async fn until_return(&mut self, client_id: &str) -> String {
+		let query = encode(&[
+			("response_type", "code"),
+			("client_id", client_id),
+			("redirect_uri", CB),
+			("state", "xyz"),
+			("nonce", "n-1"),
+			("scope", "openid profile email offline_access"),
+			("prompt", "consent"),
+			("code_challenge", CHALLENGE),
+			("code_challenge_method", "S256"),
+		]);
+		let started = self.get(&format!("/authorize?{query}")).await;
+		assert_eq!(started.status, StatusCode::SEE_OTHER, "{}", started.text);
+		let id = started
+			.location()
+			.strip_prefix("/signin/requests/")
+			.unwrap_or_else(|| panic!("{}", started.location()))
+			.to_owned();
+		let screen = self.get(&format!("/signin/requests/{id}")).await;
+		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
+		let form = encode(&[
+			("csrf_token", screen.hidden("csrf_token")),
+			("identifier", EMAIL),
+			("password", PASSWORD),
+		]);
+		let signed = self
+			.send(
+				Method::POST,
+				&format!("/signin/requests/{id}/login"),
+				Some(form),
+			)
+			.await;
+		assert_eq!(signed.status, StatusCode::OK, "{}", signed.text);
+		let back = signed.refresh().to_owned();
+		assert_eq!(back, format!("/authorize/resume/{id}"));
+		back
+	}
+
+	/// The whole way to the code.
+	async fn sign_in(&mut self, client_id: &str) -> String {
+		let back = self.until_return(client_id).await;
+		let answer = self.get(&back).await;
+		assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
+		assert_eq!(answer.param("iss").as_deref(), Some(ISSUER));
+		assert_eq!(answer.param("state").as_deref(), Some("xyz"));
+		answer
+			.param("code")
+			.unwrap_or_else(|| panic!("{}", answer.location()))
+	}
+
+	/// RP-initiated logout, confirmed on the screen of `authentication`.
+	async fn log_out(&mut self, client_id: &str, id_token: &str) -> Reply {
+		let query = encode(&[
+			("id_token_hint", id_token),
+			("client_id", client_id),
+			("post_logout_redirect_uri", BYE),
+			("state", "bye-1"),
+		]);
+		let started = self.get(&format!("/logout?{query}")).await;
+		assert_eq!(started.status, StatusCode::SEE_OTHER, "{}", started.text);
+		let screen_uri = started.location().to_owned();
+		let id = screen_uri
+			.strip_prefix("/signin/logout?request=")
+			.unwrap_or_else(|| panic!("{screen_uri}"))
+			.to_owned();
+		let screen = self.get(&screen_uri).await;
+		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
+		let form = encode(&[
+			("csrf_token", screen.hidden("csrf_token")),
+			("sid", screen.hidden("sid")),
+			("request", screen.hidden("request")),
+		]);
+		let done = self
+			.send(Method::POST, "/signin/logout/confirm", Some(form))
+			.await;
+		assert_eq!(done.status, StatusCode::OK, "{}", done.text);
+		assert_eq!(done.refresh(), format!("/logout/resume/{id}"));
+		self.get(&format!("/logout/resume/{id}")).await
+	}
+}
+
+fn claims(jwt: &str) -> Value {
+	let payload = jwt.split('.').nth(1).unwrap();
+	serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+}
+
+impl App {
+	async fn token(&self, client: &Registered, pairs: &[(&str, &str)]) -> Reply {
+		post_form(&self.router, "/token", &client.basic(), pairs).await
+	}
+
+	async fn exchange(&self, code: &str) -> Reply {
+		self.token(
+			&self.web,
+			&[
+				("grant_type", "authorization_code"),
+				("code", code),
+				("redirect_uri", CB),
+				("code_verifier", VERIFIER),
+			],
+		)
+		.await
+	}
+
+	async fn introspect(&self, token: &str) -> Value {
+		let reply = post_form(
+			&self.router,
+			"/introspect",
+			&self.api.basic(),
+			&[("token", token)],
+		)
+		.await;
+		assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+		reply.json()
+	}
+
+	async fn userinfo(&self, token: &str) -> Reply {
+		let bearer = format!("Bearer {token}");
+		send(
+			&self.router,
+			Method::GET,
+			"/userinfo",
+			&[("authorization", &bearer)],
+			String::new(),
+		)
+		.await
+	}
+
+	async fn admin(&self, uri: &str) -> Value {
+		let bearer = format!("Bearer {ADMIN}");
+		let reply = send(
+			&self.router,
+			Method::GET,
+			uri,
+			&[("authorization", &bearer)],
+			String::new(),
+		)
+		.await;
+		assert_eq!(reply.status, StatusCode::OK, "{uri}: {}", reply.text);
+		reply.json()
+	}
+
+	async fn stream(&self, token: &str, method: Method, uri: &str, body: &str) -> Reply {
+		let bearer = format!("Bearer {token}");
+		send(
+			&self.router,
+			method,
+			uri,
+			&[("authorization", &bearer)],
+			body.to_owned(),
+		)
+		.await
+	}
+
+	/// Delivers what the outbox of `authorization` holds to the central copy.
+	async fn relay(&self) {
+		let relay = self.authorization.as_ref().expect("enabled").outbox_relay();
+		while relay.poll_once().await.expect("relay").progress() {}
+	}
+
+	async fn block_ip(&self) {
+		let at = Timestamp::from_epoch_secs(
+			std::time::SystemTime::now()
+				.duration_since(std::time::UNIX_EPOCH)
+				.unwrap()
+				.as_secs() as i64,
+		);
+		let ip = ClientIp::parse(IP).unwrap();
+		let alert = Alert::raise_threshold(
+			AlertId::parse("00000000-0000-4000-8000-000000000001").unwrap(),
+			DetectionType::IpManyAccounts,
+			AlertSubject::Ip(ip),
+			55,
+			21,
+			at,
+		)
+		.unwrap();
+		let block = IpBlock::start(
+			IpBlockId::parse("00000000-0000-4000-8000-00000000b001").unwrap(),
+			ip,
+			alert.id().clone(),
+			at,
+		);
+		let mut tx = self.audit.adapters.unit_of_work.begin().await.unwrap();
+		tx.alerts().insert(&alert).await.unwrap();
+		tx.ip_blocks().save(&block).await.unwrap();
+		tx.commit().await.unwrap();
+	}
+}
+
+/// FR-108, FR-030 of `key-management`.
+async fn check_discovery(app: &App) {
+	let reply = send(
+		&app.router,
+		Method::GET,
+		"/.well-known/openid-configuration",
+		&[],
+		String::new(),
+	)
+	.await;
+	assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+	let document = reply.json();
+	let at = |path: &str| json!(format!("{ISSUER}{path}"));
+	for (field, expected) in [
+		("issuer", json!(ISSUER)),
+		("authorization_endpoint", at("/authorize")),
+		("token_endpoint", at("/token")),
+		("userinfo_endpoint", at("/userinfo")),
+		("revocation_endpoint", at("/revoke")),
+		("introspection_endpoint", at("/introspect")),
+		("end_session_endpoint", at("/logout")),
+		("response_types_supported", json!(["code"])),
+		("response_modes_supported", json!(["query"])),
+		(
+			"grant_types_supported",
+			json!(["authorization_code", "refresh_token", "client_credentials"]),
+		),
+		("code_challenge_methods_supported", json!(["S256"])),
+		(
+			"token_endpoint_auth_methods_supported",
+			json!([
+				"none",
+				"client_secret_basic",
+				"client_secret_post",
+				"private_key_jwt"
+			]),
+		),
+		(
+			"revocation_endpoint_auth_methods_supported",
+			json!([
+				"none",
+				"client_secret_basic",
+				"client_secret_post",
+				"private_key_jwt"
+			]),
+		),
+		(
+			"introspection_endpoint_auth_methods_supported",
+			json!([
+				"client_secret_basic",
+				"client_secret_post",
+				"private_key_jwt"
+			]),
+		),
+		("subject_types_supported", json!(["public"])),
+		("claims_parameter_supported", json!(true)),
+		("request_parameter_supported", json!(true)),
+		("request_uri_parameter_supported", json!(false)),
+		("acr_values_supported", json!(["pwd", "mfa"])),
+		(
+			"prompt_values_supported",
+			json!(["none", "login", "consent", "select_account", "create"]),
+		),
+		(
+			"authorization_response_iss_parameter_supported",
+			json!(true),
+		),
+	] {
+		assert_eq!(document[field], expected, "{field}");
+	}
+	for (field, value) in [
+		("scopes_supported", "offline_access"),
+		("claims_supported", "email_verified"),
+	] {
+		assert!(
+			document[field]
+				.as_array()
+				.is_some_and(|list| list.contains(&json!(value))),
+			"{field}"
+		);
+	}
+}
+
+/// The whole life of the tokens of one user, through the composed app.
+async fn end_to_end(app: &App) {
+	check_discovery(app).await;
+	let mut browser = Browser::new(&app.router);
+	let code = browser.sign_in(&app.web.id).await;
+	let tokens = app.exchange(&code).await;
+	assert_eq!(tokens.status, StatusCode::OK, "{}", tokens.text);
+	let tokens = tokens.json();
+	let access = tokens["access_token"].as_str().unwrap().to_owned();
+	let id_token = tokens["id_token"].as_str().unwrap().to_owned();
+	let sub = claims(&access)["sub"].as_str().unwrap().to_owned();
+
+	let info = app.userinfo(&access).await;
+	assert_eq!(info.status, StatusCode::OK, "{}", info.text);
+	assert_eq!(info.json()["sub"], sub.as_str());
+	assert_eq!(info.json()["email"], EMAIL);
+
+	// FR-119: the administration API is mounted; a user that is not an
+	// administrator is refused.
+	let bearer = format!("Bearer {access}");
+	let refused = send(
+		&app.router,
+		Method::GET,
+		&format!("/admin/tokens?client_id={}", app.web.id),
+		&[("authorization", &bearer)],
+		String::new(),
+	)
+	.await;
+	assert!(
+		[StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN].contains(&refused.status),
+		"{}: {}",
+		refused.status,
+		refused.text
+	);
+
+	// BR-015: audit-and-security knows the client holds something of the user.
+	let holders = app
+		.audit
+		.adapters
+		.membership
+		.clients_of(&Subject::parse(&sub).unwrap())
+		.await
+		.unwrap();
+	assert_eq!(
+		holders.iter().map(|c| c.as_str()).collect::<Vec<_>>(),
+		[app.web.id.as_str()]
+	);
+
+	let refreshed = app
+		.token(
+			&app.web,
+			&[
+				("grant_type", "refresh_token"),
+				("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+			],
+		)
+		.await;
+	assert_eq!(refreshed.status, StatusCode::OK, "{}", refreshed.text);
+	let refreshed = refreshed.json();
+	let second = refreshed["access_token"].as_str().unwrap().to_owned();
+	let refresh = refreshed["refresh_token"].as_str().unwrap().to_owned();
+
+	let active = app.introspect(&second).await;
+	assert_eq!(active["active"], true, "{active}");
+	assert_eq!(active["sub"], sub.as_str());
+
+	// FR-037: the streams API takes a `client_credentials` token with
+	// `ssf.manage`, checked by introspection.
+	let machine = app
+		.token(
+			&app.web,
+			&[
+				("grant_type", "client_credentials"),
+				("scope", "ssf.manage"),
+			],
+		)
+		.await;
+	assert_eq!(machine.status, StatusCode::OK, "{}", machine.text);
+	let machine = machine.json()["access_token"].as_str().unwrap().to_owned();
+	let body = json!({"delivery": {"method": "poll"}, "events_requested": [SIGNAL]}).to_string();
+	let of_a_user = app
+		.stream(&second, Method::POST, "/ssf/stream", &body)
+		.await;
+	assert_eq!(
+		of_a_user.status,
+		StatusCode::UNAUTHORIZED,
+		"{}",
+		of_a_user.text
+	);
+	let created = app
+		.stream(&machine, Method::POST, "/ssf/stream", &body)
+		.await;
+	assert!(created.status.is_success(), "{}", created.text);
+
+	// RFC 7009.
+	let revoked = post_form(
+		&app.router,
+		"/revoke",
+		&app.web.basic(),
+		&[("token", &access)],
+	)
+	.await;
+	assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.text);
+	assert_eq!(app.introspect(&access).await, json!({"active": false}));
+	assert_eq!(app.userinfo(&access).await.status, StatusCode::UNAUTHORIZED);
+
+	let back = browser.log_out(&app.web.id, &id_token).await;
+	assert_eq!(back.status, StatusCode::SEE_OTHER, "{}", back.text);
+	assert_eq!(back.location(), format!("{BYE}?state=bye-1"));
+	assert_eq!(app.introspect(&second).await, json!({"active": false}));
+	let dead = app
+		.token(
+			&app.web,
+			&[("grant_type", "refresh_token"), ("refresh_token", &refresh)],
+		)
+		.await;
+	assert_eq!(dead.status, StatusCode::BAD_REQUEST, "{}", dead.text);
+	assert_eq!(dead.json()["error"], "invalid_grant");
+
+	// A reused code is rejected and published (FR-012 of audit).
+	let reused = app.exchange(&code).await;
+	assert_eq!(reused.status, StatusCode::BAD_REQUEST, "{}", reused.text);
+
+	app.relay().await;
+	let events = app.admin("/admin/security-events").await.to_string();
+	for kind in [
+		"tokens_revoked_client_request",
+		"tokens_revoked_logout",
+		"code_reuse",
+	] {
+		assert!(events.contains(kind), "{kind}: {events}");
+	}
+	let alerts = app.admin("/admin/alerts").await.to_string();
+	assert!(alerts.contains("credential_reuse"), "{alerts}");
+
+	// NFR-004: no credential of the run in the central copy, the alerts or the
+	// administration answers.
+	let listed = app.admin("/admin/security-events").await.to_string();
+	for value in [
+		code.as_str(),
+		&access,
+		&second,
+		&id_token,
+		&refresh,
+		&machine,
+		&app.web.secret,
+		VERIFIER,
+	] {
+		assert!(!listed.contains(value), "a credential in the central copy");
+		assert!(!alerts.contains(value), "a credential in the alerts");
+	}
+
+	// FR-052: the closed session reaches the receiver as a signed SET.
+	let polled = app.stream(&machine, Method::POST, "/ssf/poll", "{}").await;
+	assert_eq!(polled.status, StatusCode::OK, "{}", polled.text);
+	let sets = polled.json()["sets"].clone();
+	let sets = sets.as_object().expect("sets");
+	assert!(!sets.is_empty(), "no SET: {events}");
+	for set in sets.values() {
+		let set = claims(set.as_str().unwrap());
+		assert_eq!(set["aud"], app.web.id.as_str(), "{set}");
+		assert!(set["events"][SIGNAL].is_object(), "{set}");
+	}
+}
+
+/// The background tasks start and stop.
+async fn background(app: &App) {
+	let authorization = app.authorization.as_ref().expect("enabled");
+	let relay = authorization.spawn_outbox_relay(Duration::from_millis(5));
+	let maintenance = authorization.spawn_background();
+	let report = authorization.suspension_sweep().run().await.expect("sweep");
+	assert_eq!(report.failed, 0);
+	relay.shutdown().await;
+	maintenance.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_composed_app_serves_the_whole_flow_in_memory() {
+	let app = compose(None, true).await;
+	end_to_end(&app).await;
+	background(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_composed_app_serves_the_whole_flow_on_postgresql() {
+	on_own_database("the whole flow", |url| async move {
+		let app = compose(Some(url), true).await;
+		end_to_end(&app).await;
+		background(&app).await;
+	})
+	.await;
+}
+
+/// Runs `flow` in a database of its own (the contexts use their real schema
+/// names), dropped even if the flow panics.
+async fn on_own_database<F>(what: &str, flow: impl FnOnce(String) -> F)
+where
+	F: Future<Output = ()> + Send + 'static,
+{
+	let _ = dotenvy::from_filename(".env.local");
+	let Some(url) = std::env::var("TEST_DATABASE_URL")
+		.ok()
+		.filter(|url| !url.is_empty())
+	else {
+		eprintln!("SKIPPED: authz_app on PostgreSQL ({what}): TEST_DATABASE_URL is not set");
+		return;
+	};
+	let mut random = [0_u8; 8];
+	getrandom::fill(&mut random).unwrap();
+	let name = format!("idp_e2e_{:016x}", u64::from_be_bytes(random));
+	let server = Database::connect(url.as_str())
+		.await
+		.map_err(|_| "cannot connect")
+		.unwrap();
+	server
+		.execute_unprepared(&format!("CREATE DATABASE {name}"))
+		.await
+		.expect("the test role needs CREATEDB");
+	let mut own = Url::parse(&url).expect("a URL");
+	own.set_path(&name);
+	let outcome = tokio::spawn(flow(own.to_string())).await;
+	server
+		.execute_unprepared(&format!("DROP DATABASE {name} WITH (FORCE)"))
+		.await
+		.expect("drop the database of the test");
+	outcome.expect(what);
+}
+
+/// Holds `table` locked, so whoever reads it gets no answer: a dependency
+/// that stalls, through the real adapters.
+async fn stall(server: &DatabaseConnection, table: &str) -> DatabaseTransaction {
+	let lock = server.begin().await.expect("a transaction");
+	lock.execute_unprepared(&format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
+		.await
+		.expect("the lock");
+	lock
+}
+
+/// The answer of a request that must not wait for a stalled dependency.
+async fn answered(what: &str, call: impl Future<Output = Reply>) -> Reply {
+	tokio::time::timeout(STALL_LIMIT, call)
+		.await
+		.unwrap_or_else(|_| panic!("{what}: no answer while the dependency stalls"))
+}
+
+fn assert_unavailable(what: &str, reply: &Reply) {
+	assert_eq!(
+		reply.status,
+		StatusCode::SERVICE_UNAVAILABLE,
+		"{what}: {}",
+		reply.text
+	);
+	assert_eq!(reply.json()["error"], "temporarily_unavailable", "{what}");
+}
+
+const CLIENTS: &str = "idp_client_registry.clients";
+const ACCOUNTS: &str = "idp_identity_and_accounts.accounts";
+const KEYS: &str = "idp_key_management.keys";
+const SESSIONS: &str = "idp_authentication.sessions";
+
+/// US-022, FR-120, FR-121, BR-027: a dependency that never answers is given up
+/// on, and neither the code nor the refresh token is spent.
+async fn stalled_dependencies(app: &App, server: &DatabaseConnection) {
+	let mut browser = Browser::new(&app.router);
+	let code = browser.sign_in(&app.web.id).await;
+
+	// Before the client and its URI are trusted: the page (FR-121).
+	let lock = stall(server, CLIENTS).await;
+	let query = encode(&[("client_id", &app.web.id), ("redirect_uri", CB)]);
+	let page = answered(
+		"/authorize",
+		send(
+			&app.router,
+			Method::GET,
+			&format!("/authorize?{query}"),
+			&[],
+			String::new(),
+		),
+	)
+	.await;
+	assert_eq!(
+		page.status,
+		StatusCode::SERVICE_UNAVAILABLE,
+		"{}",
+		page.text
+	);
+	assert!(page.location().is_empty());
+	assert_unavailable(
+		"client-registry",
+		&answered("/token", app.exchange(&code)).await,
+	);
+	lock.rollback().await.unwrap();
+
+	for table in [ACCOUNTS, KEYS] {
+		let lock = stall(server, table).await;
+		assert_unavailable(table, &answered(table, app.exchange(&code)).await);
+		lock.rollback().await.unwrap();
+	}
+	let tokens = app.exchange(&code).await;
+	assert_eq!(
+		tokens.status,
+		StatusCode::OK,
+		"the code was spent: {}",
+		tokens.text
+	);
+	let tokens = tokens.json();
+	let access = tokens["access_token"].as_str().unwrap().to_owned();
+	let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+	let rotate = [("grant_type", "refresh_token"), ("refresh_token", &refresh)];
+
+	for table in [CLIENTS, ACCOUNTS, KEYS] {
+		let lock = stall(server, table).await;
+		assert_unavailable(table, &answered(table, app.token(&app.web, &rotate)).await);
+		assert_unavailable(table, &answered(table, app.userinfo(&access)).await);
+		lock.rollback().await.unwrap();
+	}
+	for table in [CLIENTS, KEYS] {
+		let lock = stall(server, table).await;
+		let revoke = [("token", access.as_str())];
+		let auth = app.web.basic();
+		let revoked = answered(table, post_form(&app.router, "/revoke", &auth, &revoke)).await;
+		assert_unavailable(table, &revoked);
+		let auth = app.api.basic();
+		let asked = answered(table, post_form(&app.router, "/introspect", &auth, &revoke)).await;
+		assert_unavailable(table, &asked);
+		lock.rollback().await.unwrap();
+	}
+	assert_eq!(app.introspect(&access).await["active"], true);
+	let rotated = app.token(&app.web, &rotate).await;
+	assert_eq!(
+		rotated.status,
+		StatusCode::OK,
+		"the refresh token was spent: {}",
+		rotated.text
+	);
+
+	// On the way back the URI is validated: redirect with the error.
+	for table in [CLIENTS, ACCOUNTS, SESSIONS] {
+		let answer = stalled_return(app, server, table).await;
+		assert_eq!(
+			answer.param("error").as_deref(),
+			Some("temporarily_unavailable"),
+			"{table}: {}",
+			answer.text
+		);
+		assert_eq!(answer.param("state").as_deref(), Some("xyz"));
+		assert_eq!(answer.param("code"), None);
+	}
+}
+
+/// Signs in and stalls `table` just before the browser comes back.
+async fn stalled_return(app: &App, server: &DatabaseConnection, table: &str) -> Reply {
+	let mut browser = Browser::new(&app.router);
+	let back = browser.until_return(&app.web.id).await;
+	let lock = stall(server, table).await;
+	let answer = answered(table, browser.get(&back)).await;
+	lock.rollback().await.unwrap();
+	answer
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stalled_dependency_fails_closed_on_postgresql() {
+	on_own_database("stalls", |url| async move {
+		let server = Database::connect(url.as_str())
+			.await
+			.map_err(|_| "cannot connect")
+			.unwrap();
+		let app = compose(Some(url), true).await;
+		stalled_dependencies(&app, &server).await;
+	})
+	.await;
+}
+
+// FR-142, FR-143, FR-144
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_ip_cannot_use_the_token_endpoint() {
+	let app = compose(None, true).await;
+	app.block_ip().await;
+	let reply = app
+		.token(&app.web, &[("grant_type", "client_credentials")])
+		.await;
+	assert_eq!(
+		reply.status,
+		StatusCode::TOO_MANY_REQUESTS,
+		"{}",
+		reply.text
+	);
+	assert!(reply.headers.contains_key(header::RETRY_AFTER));
+	assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
+	assert!(
+		reply
+			.headers
+			.contains_key(header::STRICT_TRANSPORT_SECURITY)
+	);
+}
+
+// FR-144, BR-033: every route, refusals included.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_route_carries_the_common_headers() {
+	let app = compose(None, true).await;
+	for uri in [
+		"/authorize",
+		"/authorize/resume/x",
+		"/authorize/consent/x",
+		"/token",
+		"/userinfo",
+		"/revoke",
+		"/introspect",
+		"/logout",
+		"/logout/resume/x",
+		"/admin/tokens",
+		"/admin/tokens/revoke",
+	] {
+		for method in [Method::GET, Method::POST, Method::DELETE] {
+			let reply = send(&app.router, method.clone(), uri, &[], String::new()).await;
+			for name in [
+				header::STRICT_TRANSPORT_SECURITY,
+				header::X_CONTENT_TYPE_OPTIONS,
+				header::REFERRER_POLICY,
+				header::CONTENT_SECURITY_POLICY,
+			] {
+				assert!(
+					reply.headers.contains_key(&name),
+					"{method} {uri} {}: without {name}",
+					reply.status
+				);
+			}
+		}
+	}
+}
+
+// Without the catalog the context does not exist: no route, no discovery field
+// and the other contexts work as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_resource_servers_the_context_stays_disabled() {
+	let app = compose(None, false).await;
+	assert!(app.authorization.is_none());
+	for uri in ["/authorize", "/token", "/userinfo", "/admin/tokens"] {
+		let reply = send(&app.router, Method::GET, uri, &[], String::new()).await;
+		assert_eq!(reply.status, StatusCode::NOT_FOUND, "{uri}");
+	}
+	let discovery = send(
+		&app.router,
+		Method::GET,
+		"/.well-known/openid-configuration",
+		&[],
+		String::new(),
+	)
+	.await;
+	assert_eq!(discovery.status, StatusCode::OK, "{}", discovery.text);
+	assert!(discovery.json().get("authorization_endpoint").is_none());
+	// Unused here, kept alive by the composition.
+	let _ = (&app.identity, &app.authentication, &app.key_management);
+}

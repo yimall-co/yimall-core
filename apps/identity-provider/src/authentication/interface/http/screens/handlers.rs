@@ -5,8 +5,8 @@ use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::response::Response;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 
 use super::super::cookies::{
 	browser_cookie, clear_pending_login_cookie, clear_recovery_cookie, csrf_cookie,
@@ -165,7 +165,21 @@ async fn next_step(
 	step: NextStep,
 ) -> Response {
 	match step {
-		NextStep::ReturnToAuthorization => pages::handed_over(),
+		NextStep::ReturnToAuthorization => {
+			let location = state.flow.return_location(&visit.id);
+			// Arriving by navigation (SSO, `prompt=none`) no screen is shown
+			// (FR-005); after a post the page moves on by itself.
+			if parts.method == Method::GET {
+				match HeaderValue::from_str(&location) {
+					Ok(location) => {
+						(StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
+					}
+					Err(_) => pages::error_page(StatusCode::SERVICE_UNAVAILABLE),
+				}
+			} else {
+				pages::handed_over(&location)
+			}
+		}
 		NextStep::Login { prefill } => pages::login(
 			&visit.forms(),
 			StatusCode::OK,
@@ -276,7 +290,7 @@ pub(super) async fn cancel(
 	};
 	match state.flow.cancel(&visit.id).await {
 		Ok(_) => with_cookies(
-			pages::cancelled(),
+			pages::cancelled(&state.flow.return_location(&visit.id)),
 			[clear_pending_login_cookie(), clear_recovery_cookie()],
 		),
 		Err(error) => request_failure(error),
@@ -339,7 +353,7 @@ pub(super) async fn login(
 			slot,
 			..
 		}) => with_cookies(
-			pages::signed_in(),
+			pages::signed_in(&state.flow.return_location(&visit.id)),
 			[set_session_cookie(slot, &session_cookie, remember)],
 		),
 		Ok(LoginOutcome::SecondFactorRequired { pending }) => {
@@ -535,7 +549,10 @@ pub(super) async fn verify(
 	};
 	let code = SecretText::new(fields.get("code").trim());
 	match state.second_factor.verify(&ctx, kind, &code).await {
-		Ok(completed) => with_cookies(pages::signed_in(), completed_cookies(&completed)),
+		Ok(completed) => with_cookies(
+			pages::signed_in(&state.flow.return_location(&visit.id)),
+			completed_cookies(&completed),
+		),
 		Err(error) => second_factor_failure(&state, &visit, &ctx, error, kind).await,
 	}
 }
@@ -645,7 +662,10 @@ pub(super) async fn confirm_enrollment(
 		.await
 	{
 		Ok(enrolled) => with_cookies(
-			pages::backup_codes(&enrolled.backup_codes),
+			pages::backup_codes(
+				&enrolled.backup_codes,
+				&state.flow.return_location(&visit.id),
+			),
 			completed_cookies(&enrolled.completed),
 		),
 		Err(error) => {

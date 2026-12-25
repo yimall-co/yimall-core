@@ -1,7 +1,8 @@
 //! Adaptador **provisional** de la consulta de pertenencia (BR-015).
 //!
-//! `consent-and-grants` y `authorization` (concesiones y tokens activos por
-//! `sub`) no existen todavía: hasta que lo hagan, la pertenencia sale de una
+//! Solo cuenta mientras `authorization` está deshabilitado; habilitado, la
+//! sustituye [`super::authorization_acl`] (la mitad de `consent-and-grants`
+//! sigue sin existir). Con este adaptador la pertenencia sale de una
 //! tabla en memoria cargada por configuración o por pruebas. Sin entradas
 //! (el valor por omisión) nadie es destinatario de `credential-change`,
 //! `account-enabled` ni `credential-compromise`. Se sustituye por la ACL real

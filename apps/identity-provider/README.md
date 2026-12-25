@@ -144,7 +144,7 @@ En el primer arranque con custodia disponible se genera una clave por algoritmo 
 | Ruta | Respuesta |
 |---|---|
 | `GET /jwks.json` | 200 con el JWKS (activas, siguientes y retiradas) y `Cache-Control: max-age=3600` (FR-027). Sin material privado. |
-| `GET /.well-known/openid-configuration` | 200 con el documento compuesto con los campos que aporta cada contexto (hoy solo `client-registry`) y el `jwks_uri` propio. 503 `temporarily_unavailable` si un contexto requerido nunca entregó sus campos (FR-038). Usa los últimos campos entregados si un contexto deja de entregarlos. |
+| `GET /.well-known/openid-configuration` | 200 con el documento compuesto con los campos que aporta cada contexto (`client-registry` y, habilitado, `authorization`) y el `jwks_uri` propio. 503 `temporarily_unavailable` si un contexto requerido nunca entregó sus campos (FR-038). Usa los últimos campos entregados si un contexto deja de entregarlos. |
 | `GET /.well-known/ssf-configuration` | 200 con los metadatos del transmisor SSF si algún contexto los aporta; **404 `not_found` mientras ningún contexto aporte campos SSF** (decisión 28; hoy ninguno lo hace, así que responde 404 hasta que exista `audit-and-security`). |
 
 Cada contexto aporta sus campos mediante el puerto `DiscoveryContributor`; solo `client-registry` lo implementa hoy y es el único contexto requerido para el descubrimiento (cada contexto nuevo pasa a requerido al implementarse).
@@ -192,7 +192,7 @@ Copia central inmutable de eventos (90 dias), detecciones y alertas, bloqueo de 
 | --- | --- |
 | `GET /admin/security-events`, `GET /admin/alerts`, `GET /admin/ip-blocks`, `POST /admin/ip-blocks/{ip}/unblock`, `/admin/streams/...` | administrador (`IDP_ADMIN_TOKEN`) |
 | `GET /admin/security-audit-events` | administrador: auditoria propia (filtros `type`, `client_id`, `ip`, `from`, `to`; paginas de 100 con `?page=N` y `has_more`; cada consulta se audita) |
-| `/ssf/stream`, `/ssf/status`, `/ssf/verify`, `/ssf/poll` | cliente receptor (`IDP_SSF_CLIENTS`) |
+| `/ssf/stream`, `/ssf/status`, `/ssf/verify`, `/ssf/poll` | cliente receptor (access token `ssf.manage`; `IDP_SSF_CLIENTS` solo sin `authorization`) |
 | `/.well-known/ssf-configuration` | publico (aporte al descubrimiento) |
 
 **Colision de ruta (decision pendiente):** el SPEC pide `GET /admin/audit-events`, pero `client-registry` ya sirve esa ruta; la de este contexto se monta en `/admin/security-audit-events` (constante `AUDIT_SECURITY_EVENTS_PATH`) hasta que se decida el nombre.
@@ -255,9 +255,9 @@ Relay del `outbox` (una tarea por instancia) y limpieza periódica de intentos, 
 
 Sesiones SSO, inicio de sesión con contraseña y segundo factor, inscripción de factor, cierre de sesión, recuperación de contraseña, avisos de seguridad y auditoría propia. Esquema PostgreSQL `idp_authentication` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/authentication/SPEC.md`; seguimiento: `odd/tasks/identity-provider-authentication.md`. Consume `identity-and-accounts` solo por sus ACL (casos de uso en proceso).
 
-### `authorization` no existe (adaptador provisional)
+### Sin `authorization` (adaptador provisional)
 
-El contrato con `authorization` (leer la solicitud pendiente, entregar el resultado, avisar sesiones terminadas) está implementado **en memoria** (`InMemoryAuthorization`, decisión 2). En un despliegue hoy nadie crea solicitudes pendientes, así que las rutas `/authn/requests/…` no encuentran ninguna y no se puede completar un inicio de sesión; los avisos de sesiones terminadas se dan por entregados dentro del proceso y la fila se borra. El contrato se validará cuando exista `authorization`.
+Con `authorization` habilitado (ver su sección) el contrato es el real: la solicitud pendiente, el resultado y la revocación de las sesiones cerradas van a ese contexto. Deshabilitado, queda **en memoria** (`InMemoryAuthorization`, decisión 2): nadie crea solicitudes pendientes, así que las rutas `/authn/requests/…` no encuentran ninguna, y los avisos de sesiones terminadas se dan por entregados dentro del proceso.
 
 ### Rutas (API JSON; todas con `no-store` y las cabeceras comunes)
 
@@ -291,7 +291,7 @@ Servidas por el propio servicio, en español y sin JavaScript. Usan los mismos c
 - `Content-Security-Policy`: `default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`.
 - Las rutas de recuperación pasan por `reject_blocked_ip`; las de cierre de sesión, no.
 - La página de error (mensaje genérico e identificador de correlación) la usan todas las pantallas.
-- Pendiente: el enlace «crear cuenta» (el autorregistro no tiene pantalla a la que ir) y la redirección de vuelta a `authorization` (se muestra «Vuelve a la aplicación»; el rechazo del cierre tampoco se le comunica).
+- Pendiente: el enlace «crear cuenta» (el autorregistro no tiene pantalla a la que ir); el rechazo del cierre de sesión no se comunica a `authorization` (decisión D-07).
 
 ### Variables
 
@@ -309,10 +309,49 @@ Relay del `outbox` hacia la copia central y mantenimiento de sesiones (cierra la
 - Administrador con token estático, sin rol ni `acr`.
 - Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); las pantallas en un navegador real; NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
 
+## `authorization`
+
+Servidor de autorización OAuth 2.0 / OpenID Connect. Esquema PostgreSQL `idp_authorization` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella; si hay rol dedicado, necesita operar también en este esquema). Especificación: `docs/brain/identity-provider/authorization/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-authorization.md`.
+
+**Habilitarlo:** `IDP_AUTHZ_RESOURCE_SERVERS` (`client_id=uri,…`) e `IDP_AUTHZ_DEFAULT_RESOURCE_SERVER`. Sin ambas no existe ninguna de sus rutas ni sus campos del descubrimiento. `IDP_AUTHZ_MAINTENANCE_INTERVAL_SECS` (por defecto 60).
+
+### Rutas
+
+| Ruta | Quién |
+| --- | --- |
+| `GET`/`POST /authorize`, `GET /authorize/resume/{id}`, `GET /authorize/consent/{id}` | navegador del usuario |
+| `POST /token` (`authorization_code`, `refresh_token`, `client_credentials`; pasa por `reject_blocked_ip`) | cliente |
+| `GET`/`POST /userinfo` | access token |
+| `POST /revoke` | cliente |
+| `POST /introspect` | resource server del catálogo |
+| `GET`/`POST /logout`, `GET /logout/resume/{id}` | navegador del usuario |
+| `GET /admin/tokens`, `POST /admin/tokens/revoke` | administrador (access token con `acr=mfa`; **no** `IDP_ADMIN_TOKEN`) |
+
+### Con los demás contextos
+
+- `client-registry`, `identity-and-accounts`, `key-management` y `authentication`: por ACL en proceso.
+- `audit-and-security`: outbox propio y relay hacia la copia central (revocaciones y rechazos), detección «reuso de credenciales» y señales `session-revoked`, `credential-change` y `account-*`; a su vez autentica por introspección a los receptores SSF y responde qué clientes tienen tokens activos de un usuario.
+- Tareas periódicas: relay, barrido de clientes suspendidos y purga de registros vencidos.
+
+### Dependencias que no responden (US-022)
+
+Cada llamada de `authorization` a `client-registry`, `identity-and-accounts`, `key-management`, `authentication` y al consentimiento se abandona a los **2 segundos** (la SPEC no fija el valor; es el mismo de `authentication` y de FR-143) y se trata como caída: 503 `temporarily_unavailable` en los endpoints de API; en `/authorize` y en la vuelta, redirección con ese error si la `redirect_uri` ya se validó y página de error si no. El código o el refresh token presentado no se gasta. La descarga de `jwks_uri` usa el tiempo límite de `client-registry` y la consulta «¿IP bloqueada?» falla abierta a los 2 segundos (FR-143).
+
+### Estado frente al SPEC de `authorization`
+
+- **Sin medir ni verificar:** NFR-001 (rendimiento), NFR-002 (disponibilidad) y NFR-006 (conformidad OpenID; además, PKCE obligatorio probablemente haga fallar «Basic OP» y «Dynamic OP»).
+- **Solo por inspección:** NFR-005 (el binario solo sirve TLS) y NFR-007 (valores de 256 bits del generador del sistema).
+- **Parcial:** FR-039 (no se pide re-aceptar términos), FR-106 (por consulta y barrido), FR-107 y FR-136 (casos de uso sin emisor), FR-112 (no filtra por estado de la cuenta), FR-127 (el autorregistro no tiene pantalla), FR-137 (solo en proceso), FR-140 (si el aviso de sesión cerrada llega antes que el de baja, ningún evento lleva el estado), NFR-004 (los registros de operación no se examinan en pruebas).
+
+### Pendiente
+
+- `consent-and-grants` no existe: el consentimiento es provisional y **los clientes de terceros no pueden completar el flujo**.
+- `client-registry` e `identity-and-accounts` no publican todavía los cambios de estado: la suspensión se aplica por consulta y barrido, y ninguna baja de cuenta llega con su estado (sin señales RISC `account-*` por esa vía).
+
 ## Estado frente al SPEC
 
 - **Implementado y probado** (a nivel de caso de uso y HTTP): US-001…US-006, US-008…US-012, US-014…US-021. Cada FR/BR/NFR con prueba se cita por ID en el nombre o comentario de la prueba; solo **FR-064, NFR-001, NFR-006 y NFR-008** no tienen referencia en el código (bloqueados u ocupan infraestructura de medición).
-- **`key-management`**: implementado el MVP salvo **US-014** y **US-015**; de esta última solo entra la parte productora de FR-042 (outbox y relay), porque el suscriptor de `audit-and-security` no existe todavía. El descubrimiento OpenID/SSF queda a la espera de `authorization` y `audit-and-security` (ver rutas públicas).
+- **`key-management`**: implementado el MVP salvo **US-014** y **US-015**; de esta última solo entra la parte productora de FR-042 (outbox y relay), porque el suscriptor de `audit-and-security` no existe todavía. El descubrimiento OpenID incluye los campos de `authorization` cuando está habilitado y el SSF los de `audit-and-security`.
 - **Parcial / bloqueado por preguntas abiertas:**
   - US-007: FR-045/FR-047 (OQ-003) y FR-049 (OQ-004) con política configurable (conjuntos de cifrado vacíos por defecto → todo cifrado se rechaza); FR-093 (OQ-030) rechaza `http` por defecto.
   - US-013 / FR-064 (OQ-007): no se expone la rotación del secreto por el cliente; el comportamiento de dominio existe y lo usa el administrador (US-019).

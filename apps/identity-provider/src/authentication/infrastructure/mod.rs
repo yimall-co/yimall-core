@@ -4,6 +4,7 @@
 mod adapters;
 pub mod admin_auth;
 mod argon2_code_hasher;
+mod authorization_acl;
 mod background;
 mod config;
 mod dev_email_sender;
@@ -18,6 +19,7 @@ mod system_clock;
 pub use adapters::AuthenticationAdapters;
 pub use admin_auth::StaticTokenAdminAuthenticator;
 pub use argon2_code_hasher::Argon2idCodeHasher;
+pub use authorization_acl::AuthorizationAcl;
 pub use background::{AuthnBackground, spawn_session_maintenance};
 pub use config::{
 	AuthnConfig, AuthnConfigError, DEFAULT_MAINTENANCE_INTERVAL, HIBP_URL_VAR,

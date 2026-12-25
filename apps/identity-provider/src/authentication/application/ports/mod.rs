@@ -33,7 +33,7 @@ pub use password_recovery::{
 pub use pending_request::{
 	AuthenticationOutcome, AuthenticationResult, AuthorizationResultSink, MAX_REQUEST_ID_CHARS,
 	NoUserResult, PendingAuthorizationRequest, PendingRequest, PendingRequestId,
-	PendingRequestUnavailable, Prompt, PromptSet, ResultSinkError,
+	PendingRequestUnavailable, Prompt, PromptSet, RequestedLogout, ResultSinkError,
 };
 pub use second_factors::{
 	CodeVerdict, FactorKind, FactorsError, SecondFactorGateway, TotpEnrollment,

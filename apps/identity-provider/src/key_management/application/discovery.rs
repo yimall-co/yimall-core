@@ -40,16 +40,23 @@ pub struct RequiredContexts {
 
 impl RequiredContexts {
 	/// Decisión 18: solo cuentan como requeridos los contextos que tienen un
-	/// contributor implementado. Hoy es solo `client-registry`
-	/// (`registration_endpoint`, FR-029); `authorization` y
-	/// `audit-and-security` aún no existen, así que no hacen permanente el
-	/// 503. Cuando cada contexto implemente su contributor se añade aquí (y
-	/// el documento SSF pasa a exigir `audit-and-security`, FR-041).
+	/// contributor implementado. Siempre `client-registry`
+	/// (`registration_endpoint`, FR-029); `authorization` se añade con
+	/// [`RequiredContexts::requiring`] cuando está habilitado, para que su
+	/// ausencia por configuración no haga permanente el 503.
 	pub fn mvp() -> Self {
 		Self {
 			openid_configuration: vec![DiscoveryContext::ClientRegistry],
 			ssf_configuration: Vec::new(),
 		}
+	}
+
+	/// También exige los campos de `context` en el documento OpenID.
+	pub fn requiring(mut self, context: DiscoveryContext) -> Self {
+		if !self.openid_configuration.contains(&context) {
+			self.openid_configuration.push(context);
+		}
+		self
 	}
 }
 

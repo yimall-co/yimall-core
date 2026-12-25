@@ -39,6 +39,9 @@ pub struct ClientDetail {
 	pub trust_level: TrustLevel,
 	pub origin: RegistrationOrigin,
 	pub registered_at: Timestamp,
+	/// Los tokens emitidos hasta este instante están revocados (BR-012 de
+	/// `authorization`). Solo para contextos internos.
+	pub tokens_invalid_before: Option<Timestamp>,
 	pub metadata: ClientMetadataView,
 }
 
@@ -50,6 +53,7 @@ impl ClientDetail {
 			trust_level: client.trust_level(),
 			origin: client.origin(),
 			registered_at: client.issued_at(),
+			tokens_invalid_before: client.tokens_invalid_before(),
 			metadata: ClientMetadataView::from_metadata(client.metadata()),
 		}
 	}

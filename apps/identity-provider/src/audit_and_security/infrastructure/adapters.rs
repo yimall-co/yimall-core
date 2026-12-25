@@ -200,8 +200,17 @@ impl AuditAdapters {
 		self
 	}
 
-	/// Sustituye la elegibilidad de clientes (por `client-registry` cuando
-	/// exista, y pruebas).
+	/// Sustituye la autenticación del cliente receptor (la introspección de
+	/// `authorization`, FR-037, y pruebas).
+	pub fn with_client_authenticator(
+		mut self,
+		authenticator: Arc<dyn ClientAuthenticator>,
+	) -> Self {
+		self.client_authenticator = authenticator;
+		self
+	}
+
+	/// Sustituye la elegibilidad de clientes (`client-registry` y pruebas).
 	pub fn with_client_eligibility(mut self, eligibility: Arc<dyn ClientEligibility>) -> Self {
 		self.client_eligibility = eligibility;
 		self

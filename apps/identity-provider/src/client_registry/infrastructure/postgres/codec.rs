@@ -182,6 +182,10 @@ pub(super) fn client_to_active(client: &Client) -> Result<client::ActiveModel, D
 			.as_ref()
 			.map(|hash| hash.as_bytes().to_vec())),
 		metadata: Set(metadata_to_json(&snapshot.metadata.to_primitives())),
+		tokens_invalid_before: Set(snapshot
+			.tokens_invalid_before
+			.map(to_datetime)
+			.transpose()?),
 	})
 }
 
@@ -205,6 +209,7 @@ pub(super) fn client_from_model(model: client::Model) -> Result<Client, DomainEr
 				.clone()
 				.map(TokenHash::from_bytes)
 				.transpose()?,
+			tokens_invalid_before: model.tokens_invalid_before.map(to_timestamp),
 		})
 	};
 	rehydrate().map_err(|_| corrupt_data())

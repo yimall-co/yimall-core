@@ -102,6 +102,12 @@ impl LoginFlow {
 		tokio::time::timeout(self.timeout, call).await.ok()
 	}
 
+	/// Where the browser goes back to once the outcome of `id` was handed
+	/// over (BR-019).
+	pub fn return_location(&self, id: &PendingRequestId) -> String {
+		self.results.return_location(id)
+	}
+
 	/// FR-001, FR-002, FR-090: reads the pending request.
 	pub(super) async fn load_request(
 		&self,

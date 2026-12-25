@@ -54,8 +54,8 @@ impl DetectionRules {
 	}
 
 	/// Lo documentado hoy: `rotation_failed` y `disabled_by_limit` de
-	/// `key-management`; sin tipos de `authentication` ni `authorization`
-	/// hasta que publiquen. (`documented_event_types` de `key-management`
+	/// `key-management`, los inicios fallidos de `identity-and-accounts` y
+	/// los reusos de `authorization`. (`documented_event_types` de `key-management`
 	/// también lista `key_revoked`, que no es un fallo operativo.)
 	pub fn documented() -> Self {
 		Self {
@@ -68,9 +68,13 @@ impl DetectionRules {
 					.filter_map(|name| EventType::parse(name).ok())
 					.collect(),
 			},
+			// FR-012: the reuse rejections `authorization` publishes.
 			credential_reuse: EventSelector {
 				origin: OriginContext::Authorization,
-				types: Vec::new(),
+				types: ["code_reuse", "refresh_reuse"]
+					.into_iter()
+					.filter_map(|name| EventType::parse(name).ok())
+					.collect(),
 			},
 			operational: [
 				("rotation_failed", OperationalFailureKind::RotationFailure),
@@ -204,6 +208,24 @@ mod tests {
 			rules.classify(&event(OriginContext::Authentication, "login_failed")),
 			EventClass::Other
 		);
+	}
+
+	// T-13, FR-012: los rechazos por reuso de `authorization`
+	#[test]
+	fn the_documented_rules_know_the_reuse_rejections_of_authorization() {
+		let rules = DetectionRules::documented();
+		for kind in ["code_reuse", "refresh_reuse"] {
+			assert_eq!(
+				rules.classify(&event(OriginContext::Authorization, kind)),
+				EventClass::CredentialReuse
+			);
+		}
+		for kind in ["pkce_failed", "token_rate_limited"] {
+			assert_eq!(
+				rules.classify(&event(OriginContext::Authorization, kind)),
+				EventClass::Other
+			);
+		}
 	}
 
 	// la clasificación es por contexto Y tipo

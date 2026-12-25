@@ -15,6 +15,7 @@ pub struct Model {
 	pub registration_token_hash: Option<Vec<u8>>,
 	#[sea_orm(column_type = "JsonBinary")]
 	pub metadata: Json,
+	pub tokens_invalid_before: Option<DateTimeUtc>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

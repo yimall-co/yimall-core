@@ -1,7 +1,7 @@
-//! In-memory **provisional** adapter of the contract with `authorization`
-//! (decision 2): it holds the pending requests and records what this context
-//! hands back. It implements both ports; the real adapter replaces it when
-//! `authorization` exists. A pending request lives 10 minutes (BR-026 of
+//! In-memory double of the contract with `authorization`, for tests and for a
+//! process without that context: it holds the pending requests and records
+//! what this context hands back. It implements both ports, as
+//! `AuthorizationAcl` does. A pending request lives 10 minutes (BR-026 of
 //! `authorization`).
 
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use async_trait::async_trait;
 
 use crate::authentication::application::ports::{
 	AuthenticationOutcome, AuthorizationResultSink, Clock, PendingAuthorizationRequest,
-	PendingRequest, PendingRequestId, PendingRequestUnavailable, ResultSinkError,
+	PendingRequest, PendingRequestId, PendingRequestUnavailable, RequestedLogout, ResultSinkError,
 };
 use crate::authentication::domain::{CloseCause, SessionId};
 use crate::shared_kernel::Timestamp;
@@ -32,6 +32,8 @@ struct Entry {
 pub struct InMemoryAuthorization {
 	clock: Arc<dyn Clock>,
 	entries: Arc<Mutex<HashMap<String, Entry>>>,
+	/// The logouts asked, and whether they were reported done.
+	logouts: Arc<Mutex<HashMap<String, (RequestedLogout, bool)>>>,
 	/// The notices of ended sessions, in order (FR-052, FR-053).
 	closed: Arc<Mutex<Vec<(SessionId, CloseCause)>>>,
 	down: Arc<AtomicBool>,
@@ -43,6 +45,7 @@ impl InMemoryAuthorization {
 		Self {
 			clock,
 			entries: Arc::default(),
+			logouts: Arc::default(),
 			closed: Arc::default(),
 			down: Arc::default(),
 			delay_millis: Arc::default(),
@@ -73,6 +76,23 @@ impl InMemoryAuthorization {
 			.get(id.as_str())
 			.map(|entry| entry.delivered.clone())
 			.unwrap_or_default()
+	}
+
+	/// A logout asked by `authorization`.
+	pub fn add_logout(&self, id: &PendingRequestId, logout: RequestedLogout) {
+		self.logouts_held()
+			.insert(id.as_str().to_owned(), (logout, false));
+	}
+
+	/// Whether that logout was reported done.
+	pub fn logout_reported(&self, id: &PendingRequestId) -> bool {
+		self.logouts_held()
+			.get(id.as_str())
+			.is_some_and(|(_, done)| *done)
+	}
+
+	fn logouts_held(&self) -> std::sync::MutexGuard<'_, HashMap<String, (RequestedLogout, bool)>> {
+		self.logouts.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 
 	/// The notices of ended sessions received so far, oldest first.
@@ -127,6 +147,20 @@ impl PendingAuthorizationRequest for InMemoryAuthorization {
 			.filter(|entry| self.is_alive(entry))
 			.map(|entry| entry.request.clone()))
 	}
+
+	async fn find_logout(
+		&self,
+		id: &PendingRequestId,
+	) -> Result<Option<RequestedLogout>, PendingRequestUnavailable> {
+		self.simulate_latency().await;
+		if self.down.load(Ordering::SeqCst) {
+			return Err(PendingRequestUnavailable);
+		}
+		Ok(self
+			.logouts_held()
+			.get(id.as_str())
+			.map(|(logout, _)| logout.clone()))
+	}
 }
 
 #[async_trait]
@@ -167,6 +201,28 @@ impl AuthorizationResultSink for InMemoryAuthorization {
 			.unwrap_or_else(PoisonError::into_inner)
 			.push((sid.clone(), cause));
 		Ok(())
+	}
+
+	fn return_location(&self, id: &PendingRequestId) -> String {
+		format!("/authorize/resume/{}", id.as_str())
+	}
+
+	async fn logout_done(&self, id: &PendingRequestId) -> Result<(), ResultSinkError> {
+		self.simulate_latency().await;
+		if self.down.load(Ordering::SeqCst) {
+			return Err(ResultSinkError::Unavailable);
+		}
+		match self.logouts_held().get_mut(id.as_str()) {
+			Some((_, done)) => {
+				*done = true;
+				Ok(())
+			}
+			None => Err(ResultSinkError::RequestGone),
+		}
+	}
+
+	fn logout_return_location(&self, id: &PendingRequestId) -> String {
+		format!("/logout/resume/{}", id.as_str())
 	}
 }
 

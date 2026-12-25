@@ -26,8 +26,8 @@ use super::cookies::{
 };
 use super::error::{factor_name, recovery_error_response, unavailable};
 use super::login::{
-	adopt_sessions, bad, browser_of, guard, read_object, request_context, request_id, text_field,
-	with_cookies,
+	adopt_sessions, bad, browser_of, guard, read_object, request_context, request_id,
+	return_to_authorization, text_field, with_cookies,
 };
 use super::state::AuthnHttpState;
 use crate::authentication::application::{
@@ -342,13 +342,17 @@ pub(super) async fn set_password(
 	};
 	match flow.set_password(&ctx, command).await {
 		Ok(recovered) => {
-			let action = match (&recovered.session, recovered.continuation) {
+			let body = match (&recovered.session, recovered.continuation) {
 				// FR-068.
-				(Some(_), RecoveryContinuation::ReturnToAuthorization) => "return_to_authorization",
+				(Some(_), RecoveryContinuation::ReturnToAuthorization) => {
+					return_to_authorization(&state, &ctx.request_id)
+				}
 				// FR-069: the password changed and the user is invited back.
-				(Some(_), RecoveryContinuation::PasswordChanged) => "password_changed",
+				(Some(_), RecoveryContinuation::PasswordChanged) => {
+					json!({"action": "password_changed"})
+				}
 				// No session could be opened: the user signs in again.
-				(None, _) => "login",
+				(None, _) => json!({"action": "login"}),
 			};
 			let mut cookies: Vec<HeaderValue> = vec![clear_recovery_cookie()];
 			if let Some(session) = &recovered.session {
@@ -356,10 +360,7 @@ pub(super) async fn set_password(
 				// cookie without it (BR-006).
 				cookies.push(set_session_cookie(session.slot, &session.cookie, false));
 			}
-			with_cookies(
-				(StatusCode::OK, Json(json!({"action": action}))).into_response(),
-				cookies,
-			)
+			with_cookies((StatusCode::OK, Json(body)).into_response(), cookies)
 		}
 		Err(error) => recovery_error_response(error),
 	}

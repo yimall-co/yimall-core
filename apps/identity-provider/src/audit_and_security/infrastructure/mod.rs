@@ -3,8 +3,10 @@
 
 mod adapters;
 pub mod admin_auth;
+pub mod authorization_acl;
 mod background;
 pub mod client_auth;
+pub mod client_registry_acl;
 pub mod config;
 pub mod key_management_acl;
 mod membership;

@@ -22,8 +22,10 @@ use super::cookies::{clear_session_cookie, session_cookies};
 use super::error::{invalid_request, unavailable};
 use super::login::{bad, guard, read_object, request_context, text_field, with_cookies};
 use super::state::AuthnHttpState;
-use crate::authentication::application::OpenSession;
-use crate::authentication::application::{LogoutError, LogoutHints, LogoutStep};
+use crate::authentication::application::ports::PendingRequestId;
+use crate::authentication::application::{
+	LogoutError, LogoutHints, LogoutStep, OpenSession, RequestError,
+};
 use crate::authentication::domain::{SessionId, Subject};
 
 fn session_json(session: &OpenSession) -> Value {
@@ -53,9 +55,33 @@ fn hints(object: &serde_json::Map<String, Value>) -> Result<LogoutHints, Box<Res
 	})
 }
 
-/// `POST /authn/logout/resolve` (FR-054, FR-055). Body
-/// `{"sid"?, "sub"?, "logout_hint"?}`: what `authorization` named. Writes
-/// nothing.
+/// The `request` of the body: the logout `authorization` handed over.
+fn requested(
+	object: &serde_json::Map<String, Value>,
+) -> Result<Option<PendingRequestId>, Box<Response>> {
+	match text_field(object, "request")? {
+		None => Ok(None),
+		Some(raw) => PendingRequestId::parse(&raw)
+			.map(Some)
+			.ok_or_else(|| bad("la solicitud indicada no es válida")),
+	}
+}
+
+fn request_failure(error: RequestError) -> Response {
+	match error {
+		RequestError::NotFound => invalid_request("la solicitud indicada no es válida"),
+		RequestError::Unavailable => unavailable(),
+	}
+}
+
+fn back_to_authorization(location: &str) -> Value {
+	json!({"action": "return_to_authorization", "location": location})
+}
+
+/// `POST /authn/logout/resolve` (FR-054, FR-055). Body `{"request"}` for a
+/// logout of `authorization`, or `{"sid"?, "sub"?, "logout_hint"?}`. With
+/// nothing to close, a requested logout goes back at once; no session is ever
+/// closed here.
 pub(super) async fn resolve(
 	State(state): State<AuthnHttpState>,
 	parts: Parts,
@@ -68,9 +94,19 @@ pub(super) async fn resolve(
 		Ok(object) => object,
 		Err(response) => return *response,
 	};
-	let hints = match hints(&object) {
-		Ok(hints) => hints,
+	let request = match requested(&object) {
+		Ok(request) => request,
 		Err(response) => return *response,
+	};
+	let hints = match &request {
+		Some(id) => match state.flow.requested_logout(id).await {
+			Ok(hints) => hints,
+			Err(error) => return request_failure(error),
+		},
+		None => match hints(&object) {
+			Ok(hints) => hints,
+			Err(response) => return *response,
+		},
 	};
 	let step = match state
 		.flow
@@ -88,14 +124,20 @@ pub(super) async fn resolve(
 			"action": "select_session",
 			"sessions": sessions.iter().map(session_json).collect::<Vec<Value>>(),
 		}),
-		LogoutStep::NothingToClose => json!({"action": "no_session"}),
+		LogoutStep::NothingToClose => match &request {
+			Some(id) => match state.flow.finish_requested_logout(id).await {
+				Ok(location) => back_to_authorization(&location),
+				Err(error) => return request_failure(error),
+			},
+			None => json!({"action": "no_session"}),
+		},
 	};
 	(StatusCode::OK, Json(body)).into_response()
 }
 
-/// `POST /authn/logout/confirm` (FR-056, FR-052). Body `{"sid": "..."}`: the
-/// session the user confirmed. Closes only that session and clears only the
-/// cookie of its slot.
+/// `POST /authn/logout/confirm` (FR-056, FR-052). Body
+/// `{"sid": "...", "request"?}`: the session the user confirmed. Closes only
+/// that session and clears only the cookie of its slot.
 pub(super) async fn confirm(
 	State(state): State<AuthnHttpState>,
 	parts: Parts,
@@ -116,6 +158,10 @@ pub(super) async fn confirm(
 		Ok(None) => return *bad("falta el campo «sid»"),
 		Err(response) => return *response,
 	};
+	let request = match requested(&object) {
+		Ok(request) => request,
+		Err(response) => return *response,
+	};
 	match state
 		.flow
 		.confirm_logout_with_context(
@@ -125,10 +171,21 @@ pub(super) async fn confirm(
 		)
 		.await
 	{
-		Ok(done) => with_cookies(
-			(StatusCode::OK, Json(json!({"action": "logged_out"}))).into_response(),
-			[clear_session_cookie(done.slot)],
-		),
+		Ok(done) => {
+			// The session is closed whatever `authorization` answers.
+			let location = match &request {
+				Some(id) => state.flow.finish_requested_logout(id).await.ok(),
+				None => None,
+			};
+			let body = location.map_or_else(
+				|| json!({"action": "logged_out"}),
+				|location| back_to_authorization(&location),
+			);
+			with_cookies(
+				(StatusCode::OK, Json(body)).into_response(),
+				[clear_session_cookie(done.slot)],
+			)
+		}
 		// The same answer whether the session does not exist, is closed or
 		// belongs to a cookie the browser does not present (BR-015).
 		Err(LogoutError::NotASession) => invalid_request("la sesión indicada no es válida"),

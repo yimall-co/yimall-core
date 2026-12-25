@@ -25,7 +25,7 @@ use harness::{
 };
 use http_body_util::BodyExt;
 use identity_provider::authentication::application::ports::{
-	AuthenticationOutcome, PendingRequestId,
+	AuthenticationOutcome, PendingRequestId, RequestedLogout,
 };
 use identity_provider::authentication::application::ports::{
 	EmailContent, FactorKind, NoUserResult,
@@ -271,6 +271,17 @@ impl<'a> Browser<'a> {
 	}
 }
 
+/// A refresh and a link: a redirect would be blocked by `form-action 'self'`.
+fn assert_goes_back(page: &Page, id: &str) {
+	let location = format!("/authorize/resume/{id}");
+	let refresh = format!("<meta http-equiv=\"refresh\" content=\"0; url={location}\">");
+	assert!(page.html.contains(&refresh), "{}", page.html);
+	assert!(
+		page.html
+			.contains(&format!("<a href=\"{location}\">Continuar</a>"))
+	);
+}
+
 fn delivered(h: &FlowHarness, id: &PendingRequestId) -> Vec<AuthenticationOutcome> {
 	h.authorization.delivered(id)
 }
@@ -309,11 +320,14 @@ async fn the_password_login_works_with_plain_forms() {
 		[AuthenticationOutcome::Authenticated(_)]
 	));
 
-	// FR-007: SSO hands the result over without asking anything
+	// The page goes back to `authorization` without JavaScript.
+	assert_goes_back(&done, "req-1");
+
+	// FR-007: SSO hands the result over and redirects, without any screen
 	h.request("req-2", "");
 	let sso = browser.open("req-2").await;
-	sso.assert_screen();
-	assert!(sso.forms().is_empty() && sso.html.contains("Vuelve a la aplicación"));
+	assert_eq!(sso.status, StatusCode::SEE_OTHER);
+	assert_eq!(sso.headers[header::LOCATION], "/authorize/resume/req-2");
 }
 
 #[tokio::test]
@@ -911,8 +925,8 @@ async fn prompt_create_and_prompt_none_show_no_sign_in_form() {
 
 	let id = h.request("req-2", "none");
 	let none = browser.open("req-2").await;
-	none.assert_screen();
-	assert!(none.forms().is_empty());
+	assert_eq!(none.status, StatusCode::SEE_OTHER);
+	assert_eq!(none.headers[header::LOCATION], "/authorize/resume/req-2");
 	assert_eq!(
 		delivered(&h, &id),
 		vec![AuthenticationOutcome::NoUser(NoUserResult::LoginRequired)]
@@ -1299,4 +1313,80 @@ async fn the_logout_asks_which_session_and_closes_only_that_one() {
 	assert_eq!(bad.status, StatusCode::BAD_REQUEST);
 	bad.assert_screen();
 	assert_eq!(browser.sessions(), 2);
+}
+
+// A logout asked by `authorization` (RP-initiated logout, decision D-07)
+#[tokio::test]
+async fn a_requested_logout_is_confirmed_and_handed_back() {
+	let (h, router) = app();
+	let mut browser = Browser::new(&router);
+	browser.sign_in(&h, "req-1", ANA, ANA_PASSWORD).await;
+	browser.sign_in(&h, "req-2", LUIS, LUIS_PASSWORD).await;
+	let id = PendingRequestId::parse("out-1").unwrap();
+	h.authorization.add_logout(
+		&id,
+		RequestedLogout {
+			sub: None,
+			logout_hint: Some(LUIS.to_owned()),
+		},
+	);
+	let confirm = browser.logout("?request=out-1").await;
+	confirm.assert_screen();
+	// The hint of the request names the session (FR-056).
+	assert!(confirm.html.contains(LUIS) && !confirm.html.contains(ANA));
+	let done = browser
+		.submit(&confirm.form("/logout/confirm", None), &[])
+		.await;
+	assert_eq!(done.status, StatusCode::OK, "{}", done.html);
+	done.assert_screen();
+	assert!(done.html.contains("Sesión cerrada"));
+	let location = "/logout/resume/out-1";
+	let refresh = format!("<meta http-equiv=\"refresh\" content=\"0; url={location}\">");
+	assert!(done.html.contains(&refresh), "{}", done.html);
+	assert!(h.authorization.logout_reported(&id));
+	assert_eq!(browser.sessions(), 1);
+}
+
+#[tokio::test]
+async fn a_requested_logout_with_nothing_to_close_goes_back_at_once() {
+	let (h, router) = app();
+	let mut browser = Browser::new(&router);
+	let id = PendingRequestId::parse("out-2").unwrap();
+	h.authorization.add_logout(
+		&id,
+		RequestedLogout {
+			sub: None,
+			logout_hint: None,
+		},
+	);
+	let page = browser.logout("?request=out-2").await;
+	assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.html);
+	assert_eq!(page.headers[header::LOCATION], "/logout/resume/out-2");
+	assert!(h.authorization.logout_reported(&id));
+	let unknown = browser.logout("?request=nope").await;
+	assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+	unknown.assert_screen();
+}
+
+// A rejected logout is not reported (FR-057)
+#[tokio::test]
+async fn a_rejected_requested_logout_stays() {
+	let (h, router) = app();
+	let mut browser = Browser::new(&router);
+	browser.sign_in(&h, "req-1", ANA, ANA_PASSWORD).await;
+	let id = PendingRequestId::parse("out-3").unwrap();
+	h.authorization.add_logout(
+		&id,
+		RequestedLogout {
+			sub: None,
+			logout_hint: None,
+		},
+	);
+	let confirm = browser.logout("?request=out-3").await;
+	let kept = browser
+		.submit(&confirm.form("/logout/reject", None), &[])
+		.await;
+	assert!(kept.html.contains("Tu sesión sigue abierta"));
+	assert!(!h.authorization.logout_reported(&id));
+	assert_eq!(browser.sessions(), 1);
 }

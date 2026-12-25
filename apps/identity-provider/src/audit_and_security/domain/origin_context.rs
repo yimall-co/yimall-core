@@ -44,12 +44,9 @@ impl OriginContext {
 	}
 
 	/// Tipos de evento aprobados (BR-001) con el nombre literal con que el
-	/// origen los publica en su outbox (decisión 5). Hoy solo
-	/// `key-management` publica: `key_revoked` (revocación de clave),
-	/// `rotation_failed` (fallo de rotación) y `disabled_by_limit`
-	/// (deshabilitación por límite). Los demás orígenes no existen todavía
-	/// y devuelven una lista vacía: sus nombres literales los fijará cada
-	/// contexto al publicar.
+	/// origen los publica en su outbox (decisión 5).
+	/// `client-registry` aún no publica y `consent-and-grants` no existe:
+	/// devuelven una lista vacía.
 	pub fn documented_event_types(&self) -> &'static [&'static str] {
 		match self {
 			Self::KeyManagement => &["key_revoked", "rotation_failed", "disabled_by_limit"],
@@ -87,6 +84,26 @@ impl OriginContext {
 				"password_changed",
 				"session_closed",
 			],
+			// BR-001: the revocations with any of the 11 causes of FR-116 of
+			// `authorization` and its rejections of FR-117 (FR-138).
+			Self::Authorization => &[
+				"tokens_revoked_client_request",
+				"tokens_revoked_administrator",
+				"tokens_revoked_client_suspension",
+				"tokens_revoked_account_deactivation",
+				"tokens_revoked_logout",
+				"tokens_revoked_password_recovery",
+				"tokens_revoked_password_change",
+				"tokens_revoked_session_expiration",
+				"tokens_revoked_grant_revocation",
+				"tokens_revoked_code_reuse",
+				"tokens_revoked_refresh_token_reuse",
+				"code_reuse",
+				"refresh_reuse",
+				"pkce_failed",
+				"client_authentication_failed",
+				"token_rate_limited",
+			],
 			_ => &[],
 		}
 	}
@@ -112,7 +129,7 @@ mod tests {
 	}
 
 	#[test]
-	fn only_key_management_and_identity_have_documented_types() {
+	fn each_publishing_origin_documents_its_types() {
 		assert_eq!(
 			OriginContext::IdentityAndAccounts.documented_event_types(),
 			[
@@ -149,10 +166,10 @@ mod tests {
 				"session_closed",
 			]
 		);
-		assert!(
-			OriginContext::Authorization
-				.documented_event_types()
-				.is_empty()
+		// T-13, BR-001: las 11 causas de revocación y los 5 rechazos.
+		assert_eq!(
+			OriginContext::Authorization.documented_event_types().len(),
+			16
 		);
 	}
 }

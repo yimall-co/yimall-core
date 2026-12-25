@@ -127,7 +127,7 @@ pg_tests! {
 			))
 			.await;
 		assert_eq!(applied, i64::try_from(migration_count()).unwrap());
-		assert_eq!(migration_count(), 3);
+		assert_eq!(migration_count(), 4);
 	},
 
 	// una base más adelantada que el código (migración aplicada que este

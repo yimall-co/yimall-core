@@ -167,8 +167,10 @@ fn password_screen(visit: &Visit, status: StatusCode, refusal: Refusal<'_>) -> R
 	)
 }
 
+const CHANGED_TITLE: &str = "Tu contraseña se cambió";
+
 fn changed_screen(message: Html) -> Response {
-	page(StatusCode::OK, "Tu contraseña se cambió", message)
+	page(StatusCode::OK, CHANGED_TITLE, message)
 }
 
 /// The errors after which the current screen cannot be shown again.
@@ -449,16 +451,22 @@ pub(super) async fn verify_second_factor(
 }
 
 /// The end of the recovery (FR-068, FR-069).
-fn recovered_screen(visit: &Visit, recovered: &Recovered) -> Response {
-	let response = changed_screen(match (&recovered.session, recovered.continuation) {
-		(Some(_), RecoveryContinuation::ReturnToAuthorization) => {
-			Html::of("<p>Ya puedes continuar en la aplicación desde la que llegaste.</p>")
-		}
-		(Some(_), RecoveryContinuation::PasswordChanged) => {
-			Html::of("<p>Vuelve a la aplicación desde la que llegaste para continuar.</p>")
-		}
-		(None, _) => Html::fill("<p><a href=\"{}\">Inicia sesión</a></p>", &[&visit.base]),
-	});
+fn recovered_screen(visit: &Visit, recovered: &Recovered, location: &str) -> Response {
+	let response = match (&recovered.session, recovered.continuation) {
+		// FR-068: the browser goes back to `authorization`.
+		(Some(_), RecoveryContinuation::ReturnToAuthorization) => pages::returning(
+			CHANGED_TITLE,
+			Html::of("<p>Ya puedes continuar en la aplicación desde la que llegaste.</p>"),
+			location,
+		),
+		(Some(_), RecoveryContinuation::PasswordChanged) => changed_screen(Html::of(
+			"<p>Vuelve a la aplicación desde la que llegaste para continuar.</p>",
+		)),
+		(None, _) => changed_screen(Html::fill(
+			"<p><a href=\"{}\">Inicia sesión</a></p>",
+			&[&visit.base],
+		)),
+	};
 	// «Remember me» does not exist in the recovery (BR-006).
 	let session = recovered
 		.session
@@ -495,7 +503,9 @@ pub(super) async fn set_password(
 		close_session,
 	};
 	match flow.set_password(&ctx, command).await {
-		Ok(recovered) => recovered_screen(&visit, &recovered),
+		Ok(recovered) => {
+			recovered_screen(&visit, &recovered, &state.flow.return_location(&visit.id))
+		}
 		Err(RecoveryError::PolicyViolation(rules)) => password_screen(
 			&visit,
 			StatusCode::UNPROCESSABLE_ENTITY,

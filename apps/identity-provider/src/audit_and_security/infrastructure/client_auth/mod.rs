@@ -1,6 +1,8 @@
 //! Autenticación y elegibilidad **provisionales** del cliente receptor de
-//! streams (decisión 14), hasta que existan `authorization` (introspección,
-//! FR-037) y la consulta a `client-registry` (BR-012).
+//! streams (decisión 14). Solo cuentan mientras `authorization` está
+//! deshabilitado: habilitado, los sustituyen
+//! [`super::authorization_acl`] (introspección, FR-037) y
+//! [`super::client_registry_acl`] (BR-012).
 
 use std::collections::HashSet;
 use std::fmt;
