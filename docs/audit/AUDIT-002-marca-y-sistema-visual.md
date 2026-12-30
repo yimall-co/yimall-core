@@ -107,9 +107,9 @@ Yimall usa el mango `#FFB23E` como único acento y cada producto tiene el suyo. 
 | `P1` | Decidir si las pantallas del Identity Provider sirven Montserrat y un favicon, lo que exige ampliar su CSP con `font-src 'self'` e `img-src 'self'` | H-14 | Dueño de la marca y desarrollo |
 | `P1` | Reunir de tres a cinco casos reales para el portafolio | H-02 | Dueño de la marca |
 | `P1` | Animar el logo a partir de la convergencia de sus tres piezas | H-04 | Diseño |
-| `P2` | Reemplazar los mockups de compra por piezas de software, video y campañas | H-01, H-06, H-12 | Diseño |
+| `P2` | Reemplazar los mockups de compra por piezas de software, video y campañas | H-01, H-06, H-12 | Hecha |
 | `P2` | Dar nombre propio al marketplace | H-03 | Dueño de la marca |
-| `P2` | Actualizar el manual de marca | H-01, H-05, H-06 | Diseño |
+| `P2` | Actualizar el manual de marca | H-01, H-05, H-06 | Hecha |
 
 ### Seguimiento
 
@@ -125,6 +125,8 @@ El `2026-12-30`, el dueño de la marca aprobó en una sesión de revisión:
 - nombrar el marketplace cuando empiece su desarrollo (H-03).
 
 Ese mismo día se exportaron de nuevo los 20 SVG y los 20 PNG de los logos, sin espacio vacío y con la misma geometría, lo que cierra H-08 y H-09. De las acciones `P0` solo queda abierta la consulta en la SIC.
+
+También se rehízo el manual de marca (segunda edición, 29 páginas) a partir de `DESIGN.md`, que pasa a ser la referencia principal. Los mockups de la empresa muestran ahora software, video y campañas, con el dominio y el correo oficiales. Los de compra se conservan en `mockups/marketplace/`. Con esto se cierra H-12 y, en el manual y los mockups, H-01, H-05 y H-06.
 
 ## Cambios hechos en esta interventoría
 
