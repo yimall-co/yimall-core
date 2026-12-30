@@ -103,7 +103,7 @@ Yimall usa el mango `#FFB23E` como único acento y cada producto tiene el suyo. 
 | `P0` | Exportar todos los logos sin espacio vacío y limpiar los dos isotipos negativos | H-08, H-09 | Hecha |
 | `P1` | Enderezar los bordes del símbolo según su retícula | H-10 | Diseño |
 | `P0` | Definir el correo oficial y consultar la disponibilidad de la marca en la SIC (clases 9, 35, 41 y 42, por confirmar con un abogado) | H-12 | Dueño de la marca |
-| `P1` | Preparar favicon, íconos, imagen para redes y Montserrat en WOFF2 | H-11 | Diseño |
+| `P1` | Preparar favicon, íconos, imagen para redes y Montserrat en WOFF2 | H-11 | Hecha |
 | `P1` | Decidir si las pantallas del Identity Provider sirven Montserrat y un favicon, lo que exige ampliar su CSP con `font-src 'self'` e `img-src 'self'` | H-14 | Dueño de la marca y desarrollo |
 | `P1` | Reunir de tres a cinco casos reales para el portafolio | H-02 | Dueño de la marca |
 | `P1` | Animar el logo a partir de la convergencia de sus tres piezas | H-04 | Diseño |
@@ -127,6 +127,8 @@ El `2026-12-30`, el dueño de la marca aprobó en una sesión de revisión:
 Ese mismo día se exportaron de nuevo los 20 SVG y los 20 PNG de los logos, sin espacio vacío y con la misma geometría, lo que cierra H-08 y H-09. De las acciones `P0` solo queda abierta la consulta en la SIC.
 
 También se rehízo el manual de marca (segunda edición, 29 páginas) a partir de `DESIGN.md`, que pasa a ser la referencia principal. Los mockups de la empresa muestran ahora software, video y campañas, con el dominio y el correo oficiales. Los de compra se conservan en `mockups/marketplace/`. Con esto se cierra H-12 y, en el manual y los mockups, H-01, H-05 y H-06.
+
+Después se añadieron las versiones del logo con degradado, el paquete web (`docs/brand/web/`) y Montserrat en WOFF2, lo que cierra H-11. La lámina de color incluye ahora el mango y los colores de interfaz.
 
 ## Cambios hechos en esta interventoría
 
