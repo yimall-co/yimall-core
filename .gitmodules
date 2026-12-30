@@ -1,3 +1,4 @@
 [submodule "docs/brand"]
 	path = docs/brand
-	url = git@github_per:yimall-co/ym-branding.git
+	url = https://github.com/yimall-co/ym-branding.git
+	branch = main

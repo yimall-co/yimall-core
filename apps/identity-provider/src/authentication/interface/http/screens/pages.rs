@@ -19,6 +19,10 @@ use crate::authentication::domain::{BLOCK_SECS, CsrfToken, SecretText};
 const CONTENT_SECURITY_POLICY: &str =
 	"default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'";
 
+/// Official horizontal logo (`docs/brand/logo-versions`), cropped to the
+/// artwork. Inline because the policy above allows no images.
+const LOGO: &str = include_str!("logo.svg");
+
 /// What the forms of a screen need: where they post and the CSRF token.
 pub(super) struct Forms<'a> {
 	/// `/signin/requests/{id}`, or `/signin/logout`.
@@ -70,8 +74,14 @@ fn document(status: StatusCode, title: &'static str, head: Html, content: Html) 
 		 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
 		 <title>{} · Yimall</title>\
 		 <link rel=\"stylesheet\" href=\"/signin/style.css\">{}</head>\
-		 <body><header class=\"brand\">Yimall</header><main><h1>{}</h1>{}</main></body></html>",
-		&[&Html::of(title), &head, &Html::of(title), &content],
+		 <body><header class=\"brand\">{}</header><main><h1>{}</h1>{}</main></body></html>",
+		&[
+			&Html::of(title),
+			&head,
+			&Html::of(LOGO),
+			&Html::of(title),
+			&content,
+		],
 	);
 	let mut response = (status, document.into_string()).into_response();
 	let headers = response.headers_mut();
