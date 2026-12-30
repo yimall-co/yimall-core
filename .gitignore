@@ -31,3 +31,6 @@ rustc-ice-*.txt
 
 # GRAPHIFF #
 graphify-out/
+
+# GENTLE AI #
+.atl/
