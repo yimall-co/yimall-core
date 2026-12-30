@@ -60,6 +60,9 @@ No hay ADR propias del Identity Provider.
 | C-17 | Un parámetro de consulta repetido es inválido; uno desconocido se ignora. Más de una cabecera `Authorization` no autentica a nadie. |
 | C-18 | Purga de resultados vencidos cada 5 minutos, constante. Los avisos ya aplicados se conservan sin purga (son pequeños y evitan repetirlos). |
 | C-19 | Volver a aceptar algo ya cubierto no deja evento de auditoría de la concesión: no cambió. |
+| C-20 | **La decisión es solo de quien vio la pantalla** (la SPEC no lo dice; BR-015 solo liga el resultado al id). `authorization` permite que otra cuenta del mismo navegador se autentique en una solicitud abierta. Por eso el formulario lleva `shown_to` (resumen del id de la solicitud y el `sub`), el resultado guarda el `sub` y `authorization` lo lee indicando el suyo. Si no coincide: página de error o `no_encontrado`, sin guardar nada. Conviene llevarlo a la SPEC. |
+| C-21 | El suscriptor que avisa a `authorization` recuerda los eventos ya entregados (ADR-004) en `applied_notices`, sin transacción abierta mientras espera la respuesta. |
+| C-22 | Al bajar un cliente a `tercero`, los scopes registrados se leen después del bloqueo, no antes. |
 
 ## Riesgos conocidos (para el usuario)
 
@@ -70,18 +73,21 @@ No hay ADR propias del Identity Provider.
 | R-03 | Un resultado `aceptado` que se lee después de revocar la concesión todavía emite el código. La ventana es la vida de la solicitud pendiente. |
 | R-04 | Si una cuenta se borra mientras conserva una sesión válida, una aceptación simultánea podría crear una concesión tras el aviso. Hoy no hay emisor de ese aviso. |
 | R-05 | Un fallo pasajero al avisar a este contexto retiene los eventos posteriores del mismo cliente en el outbox de `client-registry` (D-3 de `identity-provider-client-registry-spec-gap.md`). |
+| R-06 | La pantalla y los avisos consultan `client-registry` con un bloqueo consultivo tomado (máximo 2 s por consulta). Es necesario para que una revocación simultánea no se pierda; con esa dependencia caída, otras decisiones del mismo usuario y cliente esperan ese tiempo. |
+| R-07 | Si `authorization` se deshabilita con concesiones guardadas, los avisos de `client-registry` de ese período no llegan. Un cliente revocado sigue sin poder obtener códigos, porque su estado se consulta en cada decisión. |
+| R-08 | La pantalla no dice con qué cuenta se está aceptando. La SPEC no lo pide; con varias cuentas abiertas ayudaría mostrarlo. |
 
 ## Tasks
 
 | ID | Tarea | Specs | Ruta | Estado |
 | --- | --- | --- | --- | --- |
-| T-01 | Dominio: valores, agregado de concesión, resultado, eventos de auditoría y puertos de escritura | S1, S3, S5, S10 | inline | en curso |
-| T-02 | Aplicación: decisión, pantalla, decisión del usuario, resultado, API, avisos, pertenencia y publicación | S1 a S11 | inline | pendiente |
-| T-03 | Memoria y PostgreSQL (esquema, entidades, outbox, purga) y contrato de almacenamiento | S3, S5, S9, S10, S11 | inline | pendiente |
-| T-04 | Interfaz: pantalla, página de error y las dos API | S2, S3, S6, S7, S10, S12 | inline | pendiente |
-| T-05 | Integración: ACL, `serve`, sustitución del consentimiento provisional, avisos de `client-registry`, copia central y pertenencia | S1, S8, S9, S11 | inline | pendiente |
-| T-06 | Pruebas de extremo a extremo en memoria y PostgreSQL, concurrencia, fallo cerrado y rendimiento | S1 a S12 | inline | pendiente |
-| T-07 | Documentación, ODD relacionadas, contraste con los ADR y verificación independiente | todas | verificación delegada (riesgo 2 y 4) | pendiente |
+| T-01 | Dominio: valores, agregado de concesión, resultado, eventos de auditoría y puertos de escritura | S1, S3, S5, S10 | inline | hecha |
+| T-02 | Aplicación: decisión, pantalla, decisión del usuario, resultado, API, avisos, pertenencia y publicación | S1 a S11 | inline | hecha |
+| T-03 | Memoria y PostgreSQL (esquema, entidades, outbox, purga) y contrato de almacenamiento | S3, S5, S9, S10, S11 | inline | hecha |
+| T-04 | Interfaz: pantalla, página de error y las dos API | S2, S3, S6, S7, S10, S12 | inline | hecha |
+| T-05 | Integración: ACL, `serve`, sustitución del consentimiento provisional, avisos de `client-registry`, copia central y pertenencia | S1, S8, S9, S11 | inline | hecha |
+| T-06 | Pruebas de extremo a extremo en memoria y PostgreSQL, concurrencia, fallo cerrado y rendimiento | S1 a S12 | inline | hecha |
+| T-07 | Documentación, ODD relacionadas, contraste con los ADR y verificación independiente | todas | verificación delegada (riesgo 2 y 4) | hecha, con los pendientes de L6 |
 
 Ruta inline: cada tarea depende de la anterior; no hay unidades paralelas que justifiquen un escritor aparte.
 
@@ -89,3 +95,16 @@ Ruta inline: cada tarea depende de la anterior; no hay unidades paralelas que ju
 
 - **L1 (2026-12-30), petición literal del usuario:** «Actua como senior fullstack engineer. Implementa toda el contexto de consent-and-grants alineado con lo definido en la documentación y los pendiente en las ODD. Determina detalles técnicos y en caso de haber variaciones en la implementación, dejalos anotados en la ODD correspondiente. Por este loop trabaja sin mi supervisión, estaré haciendo otros temas.»
 - **L2 (2026-12-30):** leídos completos la SPEC, las 13 US y ADR-001 a ADR-005. US-013 sigue en `draft`: se implementa porque FR-054 a FR-056 son parte de la SPEC, sin cambiar su estado. US-012 sigue bloqueada.
+- **L3 (2026-12-30), pruebas primero:** RED **no observado** en dominio, casos de uso, almacenamiento e interfaz: el código y sus pruebas se escribieron juntos. Se compensa con comprobaciones por mutación (L6). En la corrección de L4 sí se observó RED.
+- **L4 (2026-12-30), verificador independiente (solo lectura):** ADR-001, 002, 003 y 005 cumplen; ADR-004, parcial. Hallazgos y tratamiento:
+	- **F1, seguridad, corregido (C-20).** Con dos cuentas en un navegador, el «Permitir» de una persona podía guardar una concesión y emitir un código para la otra. RED: `a_consent_is_only_of_the_user_who_gave_it` falló en memoria y en PostgreSQL (200 en lugar de 400). GREEN tras ligar el formulario y el resultado al `sub`.
+	- **F2, ADR-004, corregido (C-21).** El suscriptor de revocación no descartaba eventos repetidos.
+	- **F3, corregido en parte (C-22);** el resto queda como R-06 y R-07.
+	- **F4, corregido:** prueba de que ni la auditoría ni lo publicado contienen identificadores de solicitud, tokens o cookies, y medición de rendimiento ejecutada.
+	- El verificador no volvió a revisar las correcciones.
+- **L5 (2026-12-30), rendimiento** (500 solicitudes a 50 por segundo, PostgreSQL local, compilación de depuración; `cargo test --test authz_app -- --ignored --nocapture at_fifty`): p95 de 5,2 ms en la vuelta que incluye la decisión (NFR-001: 50 ms), 4,9 ms en la pantalla y 12,8 ms al aceptar (NFR-002: 200 ms). Es una referencia local, no una medición del entorno de producción.
+- **L6 (2026-12-30), cierre:**
+	- **Suite completa con PostgreSQL:** 3448 superadas y 1 fallida (dato de ejemplo inválido en una prueba de `client_registry/infrastructure/consent_acl.rs`). Corregida y repetida sola con éxito; la suite completa no se repitió después. `fmt` y `clippy -D warnings`, limpios.
+	- **Mutaciones:** las pruebas detectan 15 protecciones retiradas a propósito (cliente activo, `prompt=consent`, cobertura, vencimiento, sesión, primera decisión, usuario de la pantalla y del resultado, CSRF, audiencia, bloqueos de la decisión, avisos repetidos y revocación de tokens). **Sin comprobar por mutación:** rechazo del token de un cliente, segunda lectura del cliente tras el bloqueo, y los bloqueos por cliente y por par por separado.
+	- **Fallo ajeno, previo:** las pruebas de PostgreSQL de `authorization` pueden trabarse entre sí si comparten base, porque sus bloqueos consultivos usan la misma clave en todos los esquemas temporales. En producción hay un solo esquema. Se evitó con una base por grupo.
+	- **Pendiente:** revisión nativa (requiere consentimiento del usuario); segunda revisión independiente de las correcciones de L4; espejo Engram; retirar a mano `provisional_consent.rs` (tras adaptar `tests/authz_resume.rs`) y `tests/client_registry_zz_red.rs`; NFR-003 y revisión manual de accesibilidad; FR-009 y US-012 (OQ-001); emisor de los cambios de estado de cuenta.

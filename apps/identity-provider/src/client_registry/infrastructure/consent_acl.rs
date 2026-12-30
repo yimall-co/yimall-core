@@ -123,7 +123,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_notice_without_an_answer_is_not_confirmed() {
 		let event = EventId::generate().unwrap();
-		let client = ClientId::parse("appa").unwrap();
+		let client = ClientId::parse(&"a".repeat(32)).unwrap();
 		let hung = acl(Arc::new(Hung));
 		assert!(hung.client_revoked(&event, &client).await.is_err());
 		let level = TrustLevel::ThirdParty;
