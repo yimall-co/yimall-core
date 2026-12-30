@@ -690,12 +690,17 @@ async fn fr051_post_logout_redirect_uris_rules() {
 	}
 }
 
-// FR-093 / D-5: http en un confidencial se rechaza con la política por defecto
+// FR-093: un cliente confidencial puede registrar http; el registro lo
+// conserva
 #[tokio::test]
-async fn fr093_d5_http_post_logout_for_confidential_is_rejected_by_default() {
+async fn fr093_http_post_logout_for_a_confidential_client_is_accepted() {
 	let fx = Fixture::new();
 	let body = web_body_with(json!({
 		"post_logout_redirect_uris": ["http://panel.ejemplo.co/sesion-cerrada"],
 	}));
-	assert_invalid_client_metadata(fx.register_open(&body).await);
+	let json = ok_json(fx.register_open(&body).await);
+	assert_eq!(
+		json["post_logout_redirect_uris"],
+		json!(["http://panel.ejemplo.co/sesion-cerrada"])
+	);
 }

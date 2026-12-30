@@ -21,20 +21,20 @@ use crate::audit_and_security::infrastructure::client_registry_acl::RegistryClie
 use crate::audit_and_security::interface::http as audit_http;
 use crate::authentication::infrastructure::AuthorizationAcl;
 use crate::authorization::application::ports::{
-	AccountDirectory, ClientDirectory, Clock, CodeQueries, ConsentService, Entropy,
-	HousekeepingStore, InteractionEntry, IssuerKeys, PendingRequestQueries, TokenAttemptQueries,
-	TokenQueries, UnitOfWork,
+	AccountDirectory, AdministratorDirectory, ClientDirectory, Clock, CodeQueries, ConsentService,
+	Entropy, HousekeepingStore, InteractionEntry, IssuerKeys, PendingRequestQueries,
+	TokenAttemptQueries, TokenQueries, UnitOfWork,
 };
 use crate::authorization::application::{
-	AccessTokenInspector, AccessTokenInspectorPorts, ClientAuthenticator, ClientAuthenticatorPorts,
-	ClientCredentialsGrant, ClientCredentialsPorts, ClientCrypto, ClientMembership, CodeExchange,
-	CodeExchangePorts, GrantHandlers, GrantType, IdTokenHints, Introspection,
-	IntrospectionEndpoint, IntrospectionEndpointPorts, IntrospectionPorts, Logout, LogoutPorts,
-	PendingInteractions, RefreshGrant, RefreshGrantPorts, RequestObjects, ResumeAuthorization,
-	ResumeAuthorizationPorts, RevocationNotices, StartAuthorization, StartAuthorizationPorts,
-	SuspensionSweep, TokenAdministration, TokenAdministrationPorts, TokenEndpoint,
-	TokenEndpointPorts, TokenIssuer, TokenRevocation, TokenRevocationPorts, UserInfo,
-	UserInfoPorts,
+	AccessTokenInspector, AccessTokenInspectorPorts, AdministratorAuthentication,
+	ClientAuthenticator, ClientAuthenticatorPorts, ClientCredentialsGrant, ClientCredentialsPorts,
+	ClientCrypto, ClientMembership, CodeExchange, CodeExchangePorts, GrantHandlers, GrantType,
+	IdTokenHints, Introspection, IntrospectionEndpoint, IntrospectionEndpointPorts,
+	IntrospectionPorts, Logout, LogoutPorts, PendingInteractions, RefreshGrant, RefreshGrantPorts,
+	RequestObjects, ResumeAuthorization, ResumeAuthorizationPorts, RevocationNotices,
+	StartAuthorization, StartAuthorizationPorts, SuspensionSweep, TokenAdministration,
+	TokenAdministrationPorts, TokenEndpoint, TokenEndpointPorts, TokenIssuer, TokenRevocation,
+	TokenRevocationPorts, UserInfo, UserInfoPorts,
 };
 use crate::authorization::domain::ResourceCatalog;
 use crate::authorization::infrastructure::acl::{
@@ -60,6 +60,7 @@ use crate::authorization::interface::http::{
 };
 use crate::client_registry::application::ports::JwksFetcher;
 use crate::client_registry::application::{LookupClient, VerifyClientSecret};
+use crate::client_registry::infrastructure::authorization_acl::AccessTokenAdminAuthenticator;
 use crate::outbox::{OutboxRelay, OutboxStore, RelayHandle, SubscriberRegistry, spawn_relay};
 
 /// Seconds between two runs of the maintenance (suspension sweep and purge).
@@ -123,6 +124,12 @@ struct Services {
 	accounts: Arc<dyn AccountDirectory>,
 	inspector: Arc<AccessTokenInspector>,
 	introspection: Arc<Introspection>,
+}
+
+fn administrators(identity: &IdentityAccounts) -> Arc<dyn AdministratorDirectory> {
+	Arc::new(Deadline::new(Arc::new(IdentityAdministrators::new(
+		identity.adapters.check_administrator(),
+	))))
 }
 
 /// `authorization`, enabled and ready to be connected.
@@ -293,6 +300,23 @@ impl Authorization {
 		let services = self.services(key_management, identity, issuer);
 		audit.adapters = audit.adapters.clone().with_client_authenticator(Arc::new(
 			IntrospectionClientAuthenticator::new(services.introspection),
+		));
+	}
+
+	/// The administration API of `client-registry` also accepts an access
+	/// token of an administrator with `mfa` (FR-070 and FR-096 of that
+	/// context). Call it before building the router.
+	pub fn connect_client_registry(
+		&self,
+		registry: &mut Adapters,
+		key_management: &KeyManagement,
+		identity: &IdentityAccounts,
+		issuer: &str,
+	) {
+		let services = self.services(key_management, identity, issuer);
+		registry.admin_authenticator = Arc::new(AccessTokenAdminAuthenticator::new(
+			registry.admin_authenticator.clone(),
+			AdministratorAuthentication::new(services.introspection, administrators(identity)),
 		));
 	}
 
@@ -489,9 +513,7 @@ impl Authorization {
 		});
 		let administration = TokenAdministration::new(TokenAdministrationPorts {
 			introspection,
-			administrators: Arc::new(Deadline::new(Arc::new(IdentityAdministrators::new(
-				identity.adapters.check_administrator(),
-			)))),
+			administrators: administrators(identity),
 			clients: clients.clone(),
 			tokens: tokens.clone(),
 			uow: uow.clone(),

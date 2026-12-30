@@ -7,11 +7,12 @@ mod common;
 use common::*;
 use identity_provider::client_registry::application::ports::SecretHasher;
 use identity_provider::client_registry::application::queries::ClientSummary;
-use identity_provider::client_registry::application::{RegistryConfig, SecretVerification};
+use identity_provider::client_registry::application::{
+	AdminError, RegistryConfig, SecretVerification,
+};
 use identity_provider::client_registry::domain::{
 	ClientStatus, ScopeCatalog, ScopeSet, TrustLevel,
 };
-use identity_provider::shared_kernel::DomainError;
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy)]
@@ -25,7 +26,7 @@ async fn change_level(
 	op: Level,
 	auth: Option<&str>,
 	id: &str,
-) -> Result<ClientSummary, DomainError> {
+) -> Result<ClientSummary, AdminError> {
 	let command = AdminUseCases::command(auth, id);
 	match op {
 		Level::Promote => fx.admin.promote_client.handle(command).await,
@@ -349,12 +350,12 @@ async fn fr084_rotation_is_rejected_for_clients_without_a_secret() {
 	for json in [&native, &backend] {
 		let id = json["client_id"].as_str().unwrap();
 		let audit = fx.audit().await.len();
-		assert_conflict(
-			fx.admin
-				.rotate_secret
-				.handle(AdminUseCases::command(Some(ADMIN_AUTH), id))
-				.await,
-		);
+		let result = fx
+			.admin
+			.rotate_secret
+			.handle(AdminUseCases::command(Some(ADMIN_AUTH), id))
+			.await;
+		assert_eq!(result.unwrap_err(), AdminError::ClientHasNoSecret);
 		assert!(!fx.client(id).await.unwrap().has_secret());
 		assert_eq!(fx.audit().await.len(), audit);
 	}

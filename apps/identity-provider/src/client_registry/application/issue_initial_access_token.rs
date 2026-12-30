@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::admin_error::AdminError;
 use super::ports::{
 	AdminAuthenticator, Clock, DomainEvent, EventPublisher, InitialAccessTokenValue,
 	SecretGenerator, SecretHasher, UnitOfWork,
@@ -80,15 +81,17 @@ impl IssueInitialAccessToken {
 	pub async fn handle(
 		&self,
 		authorization_header: Option<&str>,
-	) -> Result<IssuedInitialAccessToken, DomainError> {
-		self.authenticator.authenticate(authorization_header)?;
+	) -> Result<IssuedInitialAccessToken, AdminError> {
+		self.authenticator
+			.authenticate(authorization_header)
+			.await?;
 		for _ in 0..ISSUE_ATTEMPTS {
 			if let Some(issued) = self.try_issue().await? {
 				return Ok(issued);
 			}
 		}
-		Err(DomainError::unavailable(
-			"no se pudo generar un initial access token único",
+		Err(AdminError::Unavailable(
+			"no se pudo generar un initial access token único".to_owned(),
 		))
 	}
 

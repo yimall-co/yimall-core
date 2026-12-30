@@ -83,7 +83,7 @@ async fn d19_without_a_configured_token_the_admin_api_denies_everything() {
 		)
 		.await;
 		assert_eq!(status, StatusCode::UNAUTHORIZED, "{authorization:?}");
-		assert_eq!(body, json!({"error": "unauthorized"}));
+		assert_eq!(body["error"], "unauthenticated");
 	}
 }
 

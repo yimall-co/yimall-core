@@ -4,6 +4,7 @@ use std::fmt;
 use std::net::IpAddr;
 
 use super::ports::{DomainEvent, EventPublisher, JwksFetcher, SecretHasher, Transaction};
+use super::published_events::outbox_message;
 use crate::client_registry::domain::{
 	Client, ClientId, ClientMetadata, RegistrationRateLimit, TokenHash,
 };
@@ -84,13 +85,19 @@ pub(super) async fn verify_jwks_uri(
 }
 
 /// Anota en la auditoría, dentro de la transacción, un evento por cada hecho
-/// (FR-087, FR-088).
+/// (FR-087, FR-088) y encola en el *outbox* los que BR-023 manda publicar
+/// (FR-102).
 pub(super) async fn record_audit(
 	tx: &mut dyn Transaction,
 	events: &[DomainEvent],
 ) -> Result<(), DomainError> {
 	for event in events {
-		tx.audit().append(event.audit_event()).await?;
+		let event = event.audit_event();
+		let message = outbox_message(&event);
+		tx.audit().append(event).await?;
+		if let Some(message) = message {
+			tx.outbox().enqueue(message).await?;
+		}
 	}
 	Ok(())
 }

@@ -191,11 +191,10 @@ impl ClientMetadata {
 		)?;
 		// FR-050
 		let request_uris = parse_request_uris(request_uris.as_deref(), request_object_signing_alg)?;
-		// FR-051, FR-093 (D-5)
+		// FR-051, FR-093
 		let post_logout_redirect_uris = parse_post_logout_redirect_uris(
 			post_logout_redirect_uris.as_deref(),
 			token_endpoint_auth_method,
-			policy,
 		)?;
 		// FR-052
 		let logo_uri = parse_optional_url("logo_uri", logo_uri.as_deref())?;
@@ -760,27 +759,19 @@ fn parse_request_uris(
 	Ok(uris)
 }
 
-/// FR-051 y FR-093: `http` nunca en clientes públicos (método `none`); en
-/// confidenciales solo si la política lo permite.
+/// FR-051 y FR-093: `http` solo en clientes confidenciales, nunca en públicos
+/// (método `none`).
 fn parse_post_logout_redirect_uris(
 	raws: Option<&[String]>,
 	method: TokenEndpointAuthMethod,
-	policy: &AlgorithmPolicy,
 ) -> Result<Vec<PostLogoutRedirectUri>, DomainError> {
 	let mut uris: Vec<PostLogoutRedirectUri> = Vec::new();
 	for raw in raws.unwrap_or_default() {
 		let uri = PostLogoutRedirectUri::parse(raw)?;
-		if uri.is_http() {
-			if !method.is_confidential() {
-				return Err(invalid(
-					"FR-051: un cliente público no puede registrar http en post_logout_redirect_uris",
-				));
-			}
-			if !policy.allow_http_post_logout_for_confidential() {
-				return Err(invalid(
-					"FR-093: la política rechaza http en post_logout_redirect_uris",
-				));
-			}
+		if uri.is_http() && !method.is_confidential() {
+			return Err(invalid(
+				"FR-051: un cliente público no puede registrar http en post_logout_redirect_uris",
+			));
 		}
 		if !uris.contains(&uri) {
 			uris.push(uri);
@@ -1847,7 +1838,7 @@ mod tests {
 		}
 	}
 
-	// ---- post_logout_redirect_uris (FR-051, FR-093, D-5) -----------------
+	// ---- post_logout_redirect_uris (FR-051, FR-093) -----------------
 
 	#[test]
 	fn fr051_post_logout_redirect_uris_must_be_absolute() {
@@ -1879,31 +1870,29 @@ mod tests {
 		}
 	}
 
+	// FR-093: `http` se acepta en clientes confidenciales; nunca en públicos
+	// (FR-051)
 	#[test]
-	fn fr093_d5_http_post_logout_uris_of_confidential_clients_are_rejected_by_default() {
+	fn fr093_http_post_logout_uris_are_accepted_only_for_confidential_clients() {
+		let uri = "http://panel.ejemplo.co/sesion-cerrada";
+		for method in [
+			"client_secret_basic",
+			"client_secret_post",
+			"private_key_jwt",
+		] {
+			let metadata = ok(ClientMetadataDraft {
+				token_endpoint_auth_method: Some(method.to_owned()),
+				jwks_uri: (method == "private_key_jwt")
+					.then(|| "https://panel.ejemplo.co/jwks.json".to_owned()),
+				post_logout_redirect_uris: Some(strings(&[uri])),
+				..valid_draft()
+			});
+			assert_eq!(metadata.post_logout_redirect_uris()[0].as_str(), uri);
+		}
 		assert_invalid_metadata(ClientMetadataDraft {
-			post_logout_redirect_uris: Some(strings(&["http://panel.ejemplo.co/sesion-cerrada"])),
-			..valid_draft()
-		});
-	}
-
-	#[test]
-	fn fr093_d5_the_policy_can_allow_http_post_logout_uris_for_confidential_clients() {
-		let env = Env::mvp().with_policy(
-			AlgorithmPolicy::default_mvp().with_allow_http_post_logout_for_confidential(true),
-		);
-		let draft = ClientMetadataDraft {
-			post_logout_redirect_uris: Some(strings(&["http://panel.ejemplo.co/sesion-cerrada"])),
-			..valid_draft()
-		};
-		assert!(env.validate(draft, RegistrationOrigin::Open).is_ok());
-
-		// Aun así, un cliente público nunca puede (FR-051).
-		let public = ClientMetadataDraft {
-			post_logout_redirect_uris: Some(strings(&["http://app.ejemplo.co/sesion-cerrada"])),
+			post_logout_redirect_uris: Some(strings(&[uri])),
 			..native_public_draft()
-		};
-		assert!(env.validate(public, RegistrationOrigin::Open).is_err());
+		});
 	}
 
 	// ---- Inmutabilidad y recorte posterior -------------------------------

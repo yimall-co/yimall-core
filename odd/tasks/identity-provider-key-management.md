@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Ubicación | `apps/identity-provider/src/key_management/` (+ ACL en `client-registry`), `docs/brain/identity-provider/key-management/` (SPEC v0.9.0, US-001..013 y FR-042 de US-015) |
-| Estado | T-01..T-05 implementadas y verificadas; **pendiente solo la revisión humana** (ver «Pendiente de revisión humana») |
+| Estado | T-01..T-05 implementadas y verificadas; en el repositorio (`0ade644`, 2026-12-09); **revisión humana sin registrar** (ver «Pendiente de revisión humana») |
 | Espejo Engram | `odd/identity-provider-key-management/tasks` — **PENDIENTE** (herramientas Engram no cargadas en esta sesión) |
 | Regla del proyecto | **No realizar commits** (`CLAUDE.md`); revisión humana. |
 | Flujo | Spec-First & ADR → ODD → TDD |
@@ -47,7 +47,7 @@
 
 ## Pendiente de revisión humana
 
-- Revisar y commitear T-01..T-05 (regla del proyecto: sin commits del agente). Incluye el borrado de `db/script.sql` (decisión 30) y los cambios en `docs/adr/ADR-004-*` (aceptado), `docs/adr/README.md`, la SPEC y US-015 de `key-management` y los SPEC/historias de los otros seis contextos (decisión 33).
+- Revisar T-01..T-05 (el usuario las subió en `0ade644`, 2026-12-09). Incluye el borrado de `db/script.sql` (decisión 30) y los cambios en `docs/adr/ADR-004-*` (aceptado), `docs/adr/README.md`, la SPEC y US-015 de `key-management` y los SPEC/historias de los otros seis contextos (decisión 33).
 - Revisar la ubicación del relay y los puertos en el módulo transversal `src/outbox/` (sin ORM ni tablas) frente a la jerarquía de capas de `CLAUDE.md`; el escritor de T-04 dudó de que un módulo de nivel superior encaje.
 - Confirmar o ajustar deuda conocida: una sola `IDP_DATABASE_URL` para ambos contextos (el rol debe operar en los dos esquemas); sin TLS hacia la base; sin verificación de checksums de migraciones (`sea-orm-migration`); auth admin provisional con token estático (desviación de FR-039); sin capa `CatchPanic` (un pánico en un handler ya no devuelve 503).
 - RS256 y JWE RSA-OAEP se probaron con round-trips contra primitivas independientes, no con los vectores RFC 7515 A.2 y RFC 7516 A.1 (no se pudieron descargar).
@@ -130,4 +130,4 @@
 
 ## Siguiente paso
 
-Revisión humana y commit de T-01..T-05. Después, a elección del usuario: US-015 y US-014.
+Revisión humana de T-01..T-05 (commit `0ade644`). Después, a elección del usuario: US-015 y US-014.

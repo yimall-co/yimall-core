@@ -6,7 +6,7 @@ use crate::client_registry::domain::{
 };
 
 /// Configuración de despliegue que necesitan los casos de uso (BR-017):
-/// el catálogo de scopes, la política de algoritmos (D-3, D-4, D-5) y el
+/// el catálogo de scopes, la política de algoritmos (D-3, D-4) y el
 /// límite de registros por IP (BR-005).
 #[derive(Debug, Clone)]
 pub struct RegistryConfig {

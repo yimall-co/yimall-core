@@ -7,9 +7,10 @@ use identity_provider::client_registry::application::ports::UnitOfWork;
 use identity_provider::client_registry::application::queries::ClientQueries;
 use identity_provider::client_registry::infrastructure::memory::InMemoryStore;
 use identity_provider::client_registry::infrastructure::postgres::{
-	PgPool, PoolSettings, PostgresClientQueries, PostgresUnitOfWork, connect_pool_in_schema,
-	migrate,
+	PgPool, PoolSettings, PostgresClientQueries, PostgresOutboxStore, PostgresUnitOfWork,
+	connect_pool_in_schema, migrate,
 };
+use identity_provider::outbox::{MemoryOutbox, OutboxStore};
 use sea_orm::{
 	ConnectionTrait, Database, DbBackend, DbErr, QueryResult, RuntimeErr, Statement, sqlx,
 };
@@ -31,6 +32,11 @@ impl MemoryBackend {
 
 	pub fn queries(&self) -> &dyn ClientQueries {
 		&self.0
+	}
+
+	/// Un clon del *outbox* en memoria (comparte el estado).
+	pub fn outbox(&self) -> MemoryOutbox {
+		self.0.outbox()
 	}
 }
 
@@ -74,6 +80,7 @@ pub struct PgBackend {
 	pub pool: PgPool,
 	uow: PostgresUnitOfWork,
 	queries: PostgresClientQueries,
+	outbox: PostgresOutboxStore,
 }
 
 impl PgBackend {
@@ -118,6 +125,7 @@ impl PgBackend {
 			url: url.to_owned(),
 			uow: PostgresUnitOfWork::new(pool.clone()),
 			queries: PostgresClientQueries::new(pool.clone()),
+			outbox: PostgresOutboxStore::new(pool.clone()),
 			pool,
 		}
 	}
@@ -134,6 +142,15 @@ impl PgBackend {
 
 	pub fn queries(&self) -> &dyn ClientQueries {
 		&self.queries
+	}
+
+	pub fn outbox(&self) -> &dyn OutboxStore {
+		&self.outbox
+	}
+
+	/// Otra «instancia» del almacén del relay sobre la misma base.
+	pub fn another_outbox(&self) -> PostgresOutboxStore {
+		PostgresOutboxStore::new(self.pool.clone())
 	}
 
 	/// SQL crudo (varias sentencias) en el esquema de la prueba.

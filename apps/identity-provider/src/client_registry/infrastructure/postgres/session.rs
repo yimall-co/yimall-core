@@ -43,6 +43,11 @@ impl Session {
 		})
 	}
 
+	/// Descarta la transacción y libera sus bloqueos de inmediato.
+	pub(super) async fn rollback(self) -> Result<(), DomainError> {
+		self.txn.rollback().await.map_err(|e| storage_error(&e))
+	}
+
 	/// Confirma la transacción. Si una sentencia anterior falló, o si
 	/// `COMMIT` falla, no se guarda nada y el resultado es `Unavailable`.
 	pub(super) async fn commit(self) -> Result<(), DomainError> {

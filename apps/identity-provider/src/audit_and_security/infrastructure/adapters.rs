@@ -461,8 +461,7 @@ impl AuditAdapters {
 
 	/// Suscriptor de los avisos de ciclo de vida de `client-registry`
 	/// (US-021). Quien arranque lo registra en el `SubscriberRegistry` de
-	/// `client-registry` por cada tipo de `approved_types().sorted()`
-	/// (T-07); `client-registry` aún no publica estos avisos.
+	/// `client-registry` por cada tipo de `approved_types().sorted()`.
 	pub fn client_lifecycle_subscriber(
 		&self,
 		types: ClientLifecycleTypes,

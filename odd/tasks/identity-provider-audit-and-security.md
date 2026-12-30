@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Ubicación | `odd/tasks/identity-provider-audit-and-security.md` |
-| Estado | En curso (T-01..T-07 hechas y verificadas; pendiente de revisión humana) |
+| Estado | T-01..T-07 hechas, verificadas y en el repositorio (`821b9e6`, `b0011c7`); revisión humana sin registrar |
 | Espejo Engram | `odd/identity-provider-audit-and-security/tasks` |
 | Regla del proyecto | **No hacer commits** (`CLAUDE.md`): el usuario revisa y commitea; por eso no hay commits por tarea |
 | Flujo | Spec-First & ADR → ODD → TDD |
@@ -182,10 +182,10 @@ Los demás orígenes (`client-registry`, `identity-and-accounts`, `authenticatio
 
 1. **Colisión de ruta:** `client_registry` ya sirve `GET /admin/audit-events`; la consulta de este contexto se montó en `/admin/security-audit-events`. Hay que decidir el nombre definitivo (decisión 8 aceptaba `/admin/audit-events`).
 2. Auditoría de streams y SETs post-commit y no transaccional (duda 6 de T-04).
-3. `reject_blocked_ip` no se aplica: no existen rutas de login/tokens ni registro abierto que lo justifiquen. Pendiente de integración con `authentication`, `authorization` y `client-registry`.
-4. El suscriptor de ciclo de vida del cliente (US-021) no se registra: `client-registry` no tiene outbox ni registro de suscriptores. Pendiente de integración.
-5. `IDP_SSF_CLIENTS` y el contrato de carga (`sub`, `client_id`, `ip`, `client_ids`, `account_state`, `correlation_id`) son provisionales.
-6. Tipos de evento de entrada de detecciones y señales: vacíos hasta que cada contexto publique literales.
+3. `reject_blocked_ip` no se aplica: no existen rutas de login/tokens ni registro abierto que lo justifiquen. Pendiente de integración con `authentication`, `authorization` y `client-registry`. **Actualización (2026-12-30):** ya se aplica en `POST /accounts/register`, en el inicio de sesión de `authentication` y en `POST /token` y en `POST /register` de `client-registry`.
+4. El suscriptor de ciclo de vida del cliente (US-021) no se registra: `client-registry` no tiene outbox ni registro de suscriptores. Pendiente de integración. **Resuelto (2026-12-30)** en `identity-provider-client-registry-spec-gap.md` (T-04).
+5. `IDP_SSF_CLIENTS` y el contrato de carga (`sub`, `client_id`, `ip`, `client_ids`, `account_state`, `correlation_id`) son provisionales. **Actualización (2026-12-30):** con `authorization` habilitado, `IDP_SSF_CLIENTS` se ignora y los receptores se autentican por introspección.
+6. Tipos de evento de entrada de detecciones y señales: vacíos hasta que cada contexto publique literales. **Actualización (2026-12-30):** ya hay literales de `identity-and-accounts`, `authentication` y `authorization`; faltan los de `client-registry`.
 
 ## Pendiente de revisión humana
 
@@ -194,7 +194,7 @@ Los demás orígenes (`client-registry`, `identity-and-accounts`, `authenticatio
 
 ## Siguiente paso
 
-Revisión humana de T-01..T-07 (sin commit por regla del proyecto): decidir la ruta definitiva de la auditoría, borrar `infrastructure/no_pending_sets.rs` (huérfano) y validar las suposiciones provisionales cuando existan los demás contextos.
+Revisión humana de T-01..T-07 (commits `821b9e6` y `b0011c7`): decidir la ruta definitiva de la auditoría y validar las suposiciones provisionales ahora que existen `identity-and-accounts`, `authentication` y `authorization`. El huérfano `infrastructure/no_pending_sets.rs` ya se borró (`e3f784f`).
 
 ## Evidencia T-03 (retomada 2026-12-10)
 

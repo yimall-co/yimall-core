@@ -11,6 +11,7 @@ use crate::client_registry::domain::{
 	AuditEvent, AuditLog, Client, ClientId, ClientRepository, InitialAccessToken,
 	InitialAccessTokenId, InitialAccessTokenRepository, TokenHash,
 };
+use crate::outbox::{EventId, NewOutboxMessage, OutboxWriter};
 use crate::shared_kernel::{DomainError, Timestamp};
 use std::sync::Mutex;
 use tokio::sync::MutexGuard;
@@ -184,6 +185,21 @@ impl RegistrationAttemptLog for AttemptOverlay<'_> {
 	}
 }
 
+/// Eventos del *outbox* escritos en la transacción: se insertan al confirmar.
+#[derive(Default)]
+struct OutboxOverlay {
+	pending: Vec<(EventId, NewOutboxMessage)>,
+}
+
+#[async_trait]
+impl OutboxWriter for OutboxOverlay {
+	async fn enqueue(&mut self, message: NewOutboxMessage) -> Result<EventId, DomainError> {
+		let id = EventId::generate()?;
+		self.pending.push((id.clone(), message));
+		Ok(id)
+	}
+}
+
 /// Transacción en curso: tiene el cerrojo de serialización y escribe solo en
 /// sus *overlays*; `commit` los aplica de una vez y soltarla los descarta.
 pub(super) struct MemoryTransaction<'a> {
@@ -192,6 +208,7 @@ pub(super) struct MemoryTransaction<'a> {
 	tokens: TokenOverlay<'a>,
 	audit: AuditOverlay,
 	attempts: AttemptOverlay<'a>,
+	outbox: OutboxOverlay,
 	/// Se suelta al final (después de aplicar o descartar).
 	_gate: MutexGuard<'a, ()>,
 }
@@ -213,6 +230,7 @@ impl<'a> MemoryTransaction<'a> {
 				base: &shared.state,
 				pending: Vec::new(),
 			},
+			outbox: OutboxOverlay::default(),
 			_gate: gate,
 		}
 	}
@@ -236,6 +254,10 @@ impl Transaction for MemoryTransaction<'_> {
 		&mut self.attempts
 	}
 
+	fn outbox(&mut self) -> &mut dyn OutboxWriter {
+		&mut self.outbox
+	}
+
 	async fn commit(self: Box<Self>) -> Result<(), DomainError> {
 		if self.shared.fail_next_commit.swap(false, Ordering::SeqCst) {
 			return Err(DomainError::unavailable(
@@ -250,6 +272,9 @@ impl Transaction for MemoryTransaction<'_> {
 		state.audit.extend(this.audit.pending);
 		for (ip, at) in this.attempts.pending {
 			state.attempts.entry(ip).or_default().push(at);
+		}
+		for (event_id, message) in this.outbox.pending {
+			this.shared.outbox.append(event_id, message)?;
 		}
 		Ok(())
 	}

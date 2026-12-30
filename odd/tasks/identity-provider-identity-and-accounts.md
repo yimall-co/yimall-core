@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Ubicación | `odd/tasks/identity-provider-identity-and-accounts.md` |
-| Estado | En curso (T-01..T-05 hechas y verificadas; pendiente de revisión humana) |
+| Estado | Primer corte: T-01..T-05 hechas, verificadas y en el repositorio (`e3f784f`, 2026-12-14); revisión humana sin registrar. Segundo corte sin empezar (decisión 1) |
 | Espejo Engram | `odd/identity-provider-identity-and-accounts/tasks` (PENDIENTE: herramientas Engram no disponibles al crear el documento) |
 | Regla del proyecto | **No hacer commits** (`CLAUDE.md`): el usuario revisa y commitea |
 | Flujo | Spec-First & ADR → ODD → TDD |
@@ -147,8 +147,8 @@ Si una tarea las toca, el writer devuelve la duda al padre; no decide. Inventari
 
 ## Pendiente de revisión humana
 
-Todo (sin commits por regla del proyecto).
+Todo (commit `e3f784f`).
 
 ## Siguiente paso
 
-Revisión humana de T-01..T-05 (sin commit por regla del proyecto). Siguiente contexto sugerido: `authentication` (consume `VerifyCredentials`, factores, `AccountQuery`).
+Revisión humana de T-01..T-05 (commit `e3f784f`). `authentication` y `authorization` ya existen y consumen este contexto (2026-12-30); queda el segundo corte de la decisión 1.

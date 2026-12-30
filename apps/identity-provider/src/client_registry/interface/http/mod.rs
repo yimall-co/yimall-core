@@ -17,5 +17,5 @@ mod router;
 mod state;
 mod views;
 
-pub use router::build_router;
+pub use router::{build_router, build_router_guarding_register};
 pub use state::AppState;

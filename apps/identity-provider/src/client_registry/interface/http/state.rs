@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::client_registry::application::ports::AdminAuthenticator;
 use crate::client_registry::application::{
 	DeleteClientRegistration, DemoteClient, GetClientConfiguration, GetClientDetail,
 	IssueInitialAccessToken, ListAuditEvents, ListClients, PromoteClient, ReactivateClient,
@@ -27,6 +28,8 @@ pub struct AppState {
 	pub demote_client: Arc<DemoteClient>,
 	pub rotate_secret: Arc<RotateClientSecretByAdmin>,
 	pub list_audit_events: Arc<ListAuditEvents>,
+	/// Para las solicitudes mal formadas, que no llegan a un caso de uso.
+	pub admin_authenticator: Arc<dyn AdminAuthenticator>,
 	/// Tamaño máximo del cuerpo de una solicitud, en bytes (D-16).
 	pub max_body_bytes: usize,
 }

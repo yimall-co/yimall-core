@@ -8,6 +8,7 @@ use std::sync::Barrier;
 use std::thread;
 
 use common::*;
+use identity_provider::client_registry::application::AdminError;
 use identity_provider::client_registry::application::queries::ClientSummary;
 use identity_provider::client_registry::domain::ClientStatus;
 use identity_provider::shared_kernel::DomainError;
@@ -25,7 +26,7 @@ async fn apply(
 	op: Op,
 	auth: Option<&str>,
 	id: &str,
-) -> Result<ClientSummary, DomainError> {
+) -> Result<ClientSummary, AdminError> {
 	let command = AdminUseCases::command(auth, id);
 	match op {
 		Op::Suspend => fx.admin.suspend_client.handle(command).await,
@@ -141,7 +142,7 @@ async fn fr078_fr079_br009_the_full_transition_table() {
 			}
 			None => {
 				assert!(
-					matches!(result, Err(DomainError::Conflict { .. })),
+					matches!(result, Err(AdminError::InvalidStateTransition)),
 					"{initial:?} {op:?}: {result:?}"
 				);
 				assert_eq!(status_of(&fx, &id).await, initial, "{initial:?} {op:?}");

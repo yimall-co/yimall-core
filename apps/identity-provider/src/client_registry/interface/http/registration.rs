@@ -9,8 +9,8 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-use super::error::{ApiError, Surface};
-use super::request::{api_error, client_ip, registration_bearer};
+use super::error::ApiError;
+use super::request::{client_ip, registration_bearer};
 use super::state::AppState;
 use crate::client_registry::application::{
 	DeleteClientRegistrationCommand, GetClientConfigurationQuery, RegisterClientCommand,
@@ -37,8 +37,7 @@ pub(super) async fn register(
 			client_ip: ip,
 		})
 		.await
-		.map(|info| info.to_json())
-		.map_err(api_error(Surface::Registration))?;
+		.map(|info| info.to_json())?;
 	Ok((StatusCode::CREATED, Json(json)).into_response())
 }
 
@@ -56,8 +55,7 @@ pub(super) async fn read(
 			bearer_token: bearer.as_deref(),
 		})
 		.await
-		.map(|info| info.to_json())
-		.map_err(api_error(Surface::Registration))?;
+		.map(|info| info.to_json())?;
 	Ok(Json(json).into_response())
 }
 
@@ -78,8 +76,7 @@ pub(super) async fn update(
 			body: &body,
 		})
 		.await
-		.map(|info| info.to_json())
-		.map_err(api_error(Surface::Registration))?;
+		.map(|info| info.to_json())?;
 	Ok(Json(json).into_response())
 }
 
@@ -96,7 +93,6 @@ pub(super) async fn delete(
 			client_id: &client_id,
 			bearer_token: bearer.as_deref(),
 		})
-		.await
-		.map_err(api_error(Surface::Registration))?;
+		.await?;
 	Ok(StatusCode::NO_CONTENT.into_response())
 }

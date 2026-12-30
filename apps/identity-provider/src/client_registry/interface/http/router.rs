@@ -5,7 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, header};
 use axum::middleware;
 use axum::response::Response;
-use axum::routing::{delete, get, post};
+use axum::routing::{MethodRouter, delete, get, post};
 
 use super::state::AppState;
 use super::{admin, registration};
@@ -16,9 +16,19 @@ use crate::shared_kernel::security_headers as common;
 /// `audit-and-security` (FR-030 a FR-033, BR-010; FR-043 de key-management)
 /// valen para todas las respuestas, incluidas las de enrutado y las de error.
 pub fn build_router(state: AppState) -> Router {
+	build_router_guarding_register(state, |route| route)
+}
+
+/// Como [`build_router`], con una capa adicional solo en `POST /register`
+/// (la de «¿IP bloqueada?» de `audit-and-security`, FR-104, que este contexto
+/// no importa: la inyecta el cableado). El resto de rutas no se toca.
+pub fn build_router_guarding_register(
+	state: AppState,
+	guard: impl FnOnce(MethodRouter<AppState>) -> MethodRouter<AppState>,
+) -> Router {
 	let max_body_bytes = state.max_body_bytes;
 	Router::new()
-		.route("/register", post(registration::register))
+		.route("/register", guard(post(registration::register)))
 		.route(
 			"/register/{client_id}",
 			get(registration::read)

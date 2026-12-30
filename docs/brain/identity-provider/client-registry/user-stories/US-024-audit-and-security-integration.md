@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (creada el 2026-12-07; pendiente de aprobación) |
+| Estado | `ready` (aprobada el 2026-12-30) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-102, FR-103, FR-104, FR-105, FR-106, BR-023, BR-024, BR-025 |
 | Depende de | [US-014](US-014-delete-client-registration.md), [US-017](US-017-admin-client-status.md), [US-018](US-018-admin-trust-level.md), [US-019](US-019-admin-secret-rotation.md), [US-021](US-021-audit-trail.md) |

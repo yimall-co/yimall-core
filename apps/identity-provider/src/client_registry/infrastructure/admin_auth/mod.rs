@@ -2,10 +2,11 @@
 
 use std::fmt;
 
+use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
-use crate::client_registry::application::ports::AdminAuthenticator;
-use crate::shared_kernel::{DomainError, bearer_token, constant_time_eq};
+use crate::client_registry::application::ports::{AdminAuthError, AdminAuthenticator};
+use crate::shared_kernel::{bearer_token, constant_time_eq};
 
 /// Adaptador provisional del puerto ACL `AdminAuthenticator` hasta que exista
 /// `identity-and-accounts` (FR-070, D-19, OQ-006).
@@ -34,15 +35,16 @@ impl StaticTokenAdminAuthenticator {
 	}
 }
 
+#[async_trait]
 impl AdminAuthenticator for StaticTokenAdminAuthenticator {
-	fn authenticate(&self, authorization: Option<&str>) -> Result<(), DomainError> {
-		let denied = || DomainError::unauthenticated("credencial de administrador inválida");
-		let expected = self.expected.as_deref().ok_or_else(denied)?;
-		let presented = authorization.and_then(bearer_token).ok_or_else(denied)?;
+	async fn authenticate(&self, authorization: Option<&str>) -> Result<(), AdminAuthError> {
+		let denied = AdminAuthError::Unauthenticated;
+		let expected = self.expected.as_deref().ok_or(denied)?;
+		let presented = authorization.and_then(bearer_token).ok_or(denied)?;
 		if constant_time_eq(&Self::digest(presented), expected) {
 			Ok(())
 		} else {
-			Err(denied())
+			Err(denied)
 		}
 	}
 }

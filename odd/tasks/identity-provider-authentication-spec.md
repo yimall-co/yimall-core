@@ -37,4 +37,4 @@ Documentación pasiva: lectura estructural y `references/review-checklist.md` de
 
 ## Próximo paso
 
-Revisión humana de los cambios (sin commits). Pendientes externos: OQ-001, OQ-002, OQ-004, OQ-005 de `authentication`; OQ-014, OQ-015, OQ-016 de `authorization` (la OQ-016 requiere entrevista del flujo de dispositivo).
+Cambios en el repositorio (`4547044`, 2026-12-02). Siguen abiertas (2026-12-30): OQ-002 y OQ-005 de `authentication`; OQ-016 de `authorization` (requiere entrevista del flujo de dispositivo).

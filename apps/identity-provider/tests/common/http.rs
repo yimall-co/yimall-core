@@ -21,6 +21,7 @@ use identity_provider::client_registry::infrastructure::key_management_acl::InPr
 use identity_provider::client_registry::infrastructure::memory::{
 	InMemoryEventPublisher, InMemoryStore, ManualClock,
 };
+use identity_provider::outbox::SubscriberRegistry;
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -87,6 +88,8 @@ impl HttpFixture {
 				publisher: publisher_port,
 				admin_authenticator,
 				algorithm_catalog: Arc::new(InProcessAlgorithmCatalog::default()),
+				outbox: Arc::new(store.outbox()),
+				subscribers: SubscriberRegistry::new(),
 			},
 		);
 		Self {

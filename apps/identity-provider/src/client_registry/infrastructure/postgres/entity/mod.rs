@@ -5,4 +5,7 @@
 pub mod audit_event;
 pub mod client;
 pub mod initial_access_token;
+pub mod outbox_confirmation;
+pub mod outbox_failed_event;
+pub mod outbox_message;
 pub mod registration_attempt;

@@ -1,23 +1,21 @@
 //! Administration of tokens (US-020: FR-110 to FR-114, FR-118, FR-124,
 //! FR-130).
 //!
-//! The caller presents an access token of this Identity Provider. The SPEC
-//! names no audience or scope for this API: the token must be directed to the
-//! issuer (as for userinfo, FR-081), so one handed to a resource server
-//! without `openid` cannot be replayed here; no scope is asked for.
+//! The caller presents an access token of this Identity Provider (see
+//! [`AdministratorAuthentication`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::ports::{
-	ADMIN_PAGE_SIZE, AdministratorDirectory, AdministratorStatus, ClientDirectory, Clock,
-	RegisteredClient, TokenQueries, TokenSummary, UnitOfWork,
+	ADMIN_PAGE_SIZE, AdministratorDirectory, ClientDirectory, Clock, RegisteredClient,
+	TokenQueries, TokenSummary, UnitOfWork,
 };
 use super::revocation::revoke_all;
-use super::{Introspection, record};
+use super::{AdministratorAuthentication, Introspection, record};
 use crate::authorization::domain::{
 	AdminOperation, AuditContext, AuditEvent, AuditFact, ClientId, RevocationCause,
-	RevocationScope, Subject, TokenFilter, TokenKind, TokenSubject,
+	RevocationScope, Subject, TokenFilter, TokenKind,
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 
@@ -89,18 +87,28 @@ pub struct TokenAdministrationPorts {
 }
 
 pub struct TokenAdministration {
+	authentication: AdministratorAuthentication,
 	ports: TokenAdministrationPorts,
 }
 
 impl TokenAdministration {
 	pub fn new(ports: TokenAdministrationPorts) -> Self {
-		Self { ports }
+		Self {
+			authentication: AdministratorAuthentication::new(
+				ports.introspection.clone(),
+				ports.administrators.clone(),
+			),
+			ports,
+		}
 	}
 
 	/// FR-110, FR-111: in order, the caller, the request, the client. Returns
 	/// how many access tokens and families were revoked.
 	pub async fn revoke(&self, request: AdminRequest) -> Result<usize, AdminError> {
-		let administrator = self.authorize(request.authorization.as_deref()).await?;
+		let administrator = self
+			.authentication
+			.authenticate(request.authorization.as_deref())
+			.await?;
 		let filter = parse_filter(request.filter)?;
 		if let TokenFilter::Client(client) = &filter {
 			self.known_client(client).await?;
@@ -145,7 +153,10 @@ impl TokenAdministration {
 		request: AdminRequest,
 		page: Option<String>,
 	) -> Result<AdminPage, AdminError> {
-		let administrator = self.authorize(request.authorization.as_deref()).await?;
+		let administrator = self
+			.authentication
+			.authenticate(request.authorization.as_deref())
+			.await?;
 		let filter = parse_filter(request.filter)?;
 		let page = match page {
 			Some(raw) => raw
@@ -171,34 +182,6 @@ impl TokenAdministration {
 		record(tx.as_mut(), &operation).await?;
 		tx.commit().await?;
 		Ok(found)
-	}
-
-	/// FR-114, FR-130: the administrator behind the `Authorization` header.
-	async fn authorize(&self, authorization: Option<&str>) -> Result<Subject, AdminError> {
-		let token = authorization
-			.and_then(|header| header.split_once(' '))
-			.filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-			.map(|(_, token)| token.trim())
-			.ok_or(AdminError::Unauthenticated)?;
-		let active = self
-			.ports
-			.introspection
-			.internal(token)
-			.await?
-			.ok_or(AdminError::Unauthenticated)?;
-		// A client on its own is authenticated and is nobody's account.
-		let TokenSubject::User(sub) = active.subject else {
-			return Err(AdminError::Forbidden);
-		};
-		if !active.audience.contains(&active.issuer) {
-			return Err(AdminError::Unauthenticated);
-		}
-		let acr = active.acr.ok_or(AdminError::Unauthenticated)?;
-		match self.ports.administrators.check(&sub, acr).await? {
-			AdministratorStatus::Administrator => Ok(sub),
-			AdministratorStatus::MfaRequired => Err(AdminError::MfaRequired),
-			AdministratorStatus::NotAdministrator => Err(AdminError::Forbidden),
-		}
 	}
 
 	/// FR-113: a suspended or revoked client is still known.

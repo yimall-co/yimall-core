@@ -12,6 +12,7 @@ use crate::client_registry::application::queries::{
 	AuditEventView, ClientDetail, ClientQueries, ClientSummary,
 };
 use crate::client_registry::domain::{AuditEvent, Client, ClientId, InitialAccessToken};
+use crate::outbox::MemoryOutbox;
 use crate::shared_kernel::{DomainError, Timestamp};
 
 /// Estado confirmado. Los clientes y tokens se guardan sin eventos
@@ -33,6 +34,8 @@ pub(super) struct Shared {
 	/// aplicar un `commit`, nunca durante una transacción entera.
 	pub(super) state: Mutex<State>,
 	pub(super) fail_next_commit: AtomicBool,
+	/// *Outbox* en memoria: la transacción lo escribe al confirmar.
+	pub(super) outbox: MemoryOutbox,
 }
 
 /// Bloquea el estado; un cerrojo envenenado se reporta como fallo de
@@ -61,6 +64,12 @@ impl InMemoryStore {
 	/// solo uso.
 	pub fn fail_next_commit(&self) {
 		self.shared.fail_next_commit.store(true, Ordering::SeqCst);
+	}
+
+	/// El *outbox* de este almacén (para el relay y las pruebas). Clonarlo
+	/// comparte el estado.
+	pub fn outbox(&self) -> MemoryOutbox {
+		self.shared.outbox.clone()
 	}
 }
 

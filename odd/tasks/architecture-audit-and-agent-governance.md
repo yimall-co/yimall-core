@@ -46,4 +46,4 @@ Formalizar en `./docs/audit/` el informe de la primera interventoría arquitect�
 
 ## Próximo paso
 
-Revisión y aprobación humana del `git diff` y de los archivos nuevos antes de decidir el commit correspondiente.
+Ninguno (2026-12-30): el usuario subió los cambios en `c010b7a` (2026-12-07).

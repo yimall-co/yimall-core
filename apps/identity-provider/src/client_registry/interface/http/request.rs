@@ -1,12 +1,10 @@
-//! Lectura de la solicitud: cabecera `Authorization`, IP del socket y
-//! traducción de los errores del dominio.
+//! Lectura de la solicitud: cabecera `Authorization` e IP del socket.
 
 use std::net::{IpAddr, SocketAddr};
 
 use axum::http::{HeaderMap, header};
 
-use super::error::{ApiError, Surface};
-use crate::shared_kernel::{DomainError, bearer_token};
+use crate::shared_kernel::bearer_token;
 
 /// Token Bearer de un endpoint de registro (RFC 7591/7592).
 ///
@@ -37,9 +35,4 @@ pub(super) fn raw_authorization(headers: &HeaderMap) -> Option<String> {
 /// como la IPv4, para no duplicar el límite por IP en un socket de doble pila.
 pub(super) fn client_ip(addr: SocketAddr) -> IpAddr {
 	addr.ip().to_canonical()
-}
-
-/// Traduce un error del dominio a la respuesta de la superficie dada.
-pub(super) fn api_error(surface: Surface) -> impl FnOnce(DomainError) -> ApiError {
-	move |error| ApiError::domain(error, surface)
 }

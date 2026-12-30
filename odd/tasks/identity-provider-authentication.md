@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Ubicación | `odd/tasks/identity-provider-authentication.md` |
-| Estado | Primer corte implementado: T-01..T-12 (incl. T-10a/b) hechas y verificadas; pendiente de revisión y commit humanos |
+| Estado | Primer corte implementado: T-01..T-12 (incl. T-10a/b) hechas, verificadas y en el repositorio (`5eaff10`, 2026-12-23); revisión humana sin registrar |
 | Espejo Engram | `odd/identity-provider-authentication/tasks` (PENDIENTE: herramientas Engram no disponibles al crear el documento) |
 | Regla del proyecto | **No hacer commits** (`CLAUDE.md`): el usuario revisa y commitea |
 | Flujo | Spec-First & ADR → ODD → TDD |
@@ -452,7 +452,7 @@ ADR aplicables: ADR-001 (Rust, sin `unsafe`), ADR-002/003/005 (sin persistencia 
 - O-08. T-10: plantillas propias con escape, sin motor de plantillas; se admite una dependencia pequeña solo para el código QR de FR-041.
 - O-09. WCAG 2.2 AA (NFR-008) requiere revisión manual y herramienta automática: no queda verificado.
 
-- O-10. T-10a: no hay URL de vuelta a `authorization`; el flujo termina en una página propia y `prompt=none` muestra pantalla (FR-005 sin cumplir).
+- O-10. T-10a: no hay URL de vuelta a `authorization`; el flujo termina en una página propia y `prompt=none` muestra pantalla (FR-005 sin cumplir). **Resuelta por T-06 de `authorization`** (`4e29285`; ver A-16 de esa ODD).
 - O-11. T-10a: `Referrer-Policy: no-referrer` hace que los formularios lleguen con `Origin: null`; las rutas HTML lo aceptan solo con `Sec-Fetch-Site: same-origin` y el token CSRF. Navegadores sin esa cabecera no pueden enviar (falla cerrado). Revisar.
 - O-12. T-10a: la cookie CSRF es `SameSite=Strict`, así que llegar desde otro sitio emite un token nuevo y fallan formularios de otras pestañas.
 - O-13. T-10a: el `GET` de entrada puede entregar un resultado SSO o iniciar un step-up sin CSRF (es el punto de redirección).
@@ -474,14 +474,14 @@ ADR aplicables: ADR-001 (Rust, sin `unsafe`), ADR-002/003/005 (sin persistencia 
 
 **Revisar primero (seguridad):** O-11 (`Origin: null`), O-17 (correo en la URL de cierre), O-13 (`GET` de entrada sin CSRF), O-03 (reclamos que pueden superar el límite).
 
-**Lo que impide usarlo en producción:** `authorization` no existe (adaptador en memoria; sin URL de retorno, O-10); correo solo de desarrollo; OQ-002 (lista local de contraseñas filtradas) abierta.
+**Lo que impide usarlo en producción** (actualizado el 2026-12-30: `authorization` ya existe y O-10 está resuelta): correo solo de desarrollo; OQ-002 (lista local de contraseñas filtradas) abierta.
 
-**SPEC incompleta en el código:** FR-005 (O-10), FR-022 (O-16), FR-002 en recuperación (O-18), NFR-008 sin revisión de accesibilidad (O-09, O-14); NFR de rendimiento sin medir.
+**SPEC incompleta en el código:** FR-022 (O-16), FR-002 en recuperación (O-18), NFR-008 sin revisión de accesibilidad (O-09, O-14); NFR de rendimiento sin medir.
 
 **Fuera del primer corte (decisión 1):** US-008, US-012, US-017, US-018, US-019 y las partes de dispositivo de US-013, US-014 y US-020.
 
-**Pendiente del usuario:** revisión y commits; cerrar la acción de ADR-005 (O-05); ratificar nombres y decisiones provisionales.
+**Pendiente del usuario:** revisión (commit `5eaff10`); cerrar la acción de ADR-005 (O-05); ratificar nombres y decisiones provisionales.
 
 ## Siguiente paso
 
-Revisión humana del «Resumen para revisión» y commits.
+Revisión humana del «Resumen para revisión» (commit `5eaff10`).

@@ -7,8 +7,9 @@ Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate
 - **`audit-and-security`**: copia central, detecciones, alertas, bloqueo de IP y SSF.
 - **`identity-and-accounts`**: autorregistro de cuentas, credenciales, segundos factores y su auditoría local (ver su sección).
 - **`authentication`**: inicio de sesión, segundo factor, sesiones, cierre de sesión y recuperación de contraseña (primer corte; ver su sección).
+- **`authorization`**: servidor de autorización OAuth 2.0 / OpenID Connect (ver su sección).
 
-Fuente de verdad: `docs/brain/identity-provider/client-registry/SPEC.md` (v0.3.1) y sus historias `US-001…US-022`; `docs/brain/identity-provider/key-management/SPEC.md` y sus historias. El plan, las decisiones técnicas y la evidencia de cada tarea están en `odd/tasks/identity-provider-client-registry.md` (D-1…D-59) y `odd/tasks/identity-provider-key-management.md` (decisiones 1…29).
+Fuente de verdad: `docs/brain/identity-provider/client-registry/SPEC.md` (v0.10.3) y sus historias `US-001…US-025`; `docs/brain/identity-provider/key-management/SPEC.md` y sus historias. El plan, las decisiones técnicas y la evidencia de cada tarea están en `odd/tasks/identity-provider-client-registry.md` (D-1…D-59), `odd/tasks/identity-provider-client-registry-spec-gap.md` (paso a la v0.10.x) y `odd/tasks/identity-provider-key-management.md` (decisiones 1…29).
 
 ## Arquitectura (DDD hexagonal)
 
@@ -42,9 +43,9 @@ Excepción documentada (D-1): el registro con token abre **una** transacción (`
 
 `infrastructure/postgres/` usa **SeaORM asíncrono** (`sea-orm` + `sea-orm-migration`, runtime `tokio`), confinado a `infrastructure`: las entidades (`entity/`) se traducen a agregados y DTOs en `codec.rs`; el dominio y la aplicación no conocen SeaORM.
 
-- **Esquema aislado `idp_client_registry`** (`<app>_<contexto>`): contiene las tablas (`clients`, `initial_access_tokens`, `audit_events`, `registration_attempts`), sus índices, el trigger de auditoría **y la tabla de migraciones `seaql_migrations`**. No se crea nada en `public`.
+- **Esquema aislado `idp_client_registry`** (`<app>_<contexto>`): contiene las tablas (`clients`, `initial_access_tokens`, `audit_events`, `registration_attempts`, `outbox`, `outbox_confirmations`, `outbox_failed_events`), sus índices, el trigger de auditoría **y la tabla de migraciones `seaql_migrations`**. No se crea nada en `public`.
 - **`search_path` fijo**: cada conexión del pool ejecuta `SET search_path = "idp_client_registry"`. Las migraciones usan nombres sin calificar y se apoyan en esa ruta; la primera migración se niega a ejecutarse si el esquema activo es `public`.
-- **Migraciones** (`infrastructure/postgres/migration/`): `m20261209_000001` (clientes e initial access tokens), `…_000002` (auditoría append-only con triggers), `…_000003` (intentos de registro por IP). Se aplican al arrancar, dentro de **una transacción con candado consultivo** (dos instancias arrancando a la vez no se pisan; un fallo no deja migraciones a medias). Si el esquema no existe, se crea antes de instalar `seaql_migrations` (que vive en él) y la primera migración repite `CREATE SCHEMA IF NOT EXISTS` de forma idempotente. **El rol SQL y sus privilegios no los crea ninguna migración: son responsabilidad de operación.**
+- **Migraciones** (`infrastructure/postgres/migration/`): `m20261209_000001` (clientes e initial access tokens), `…_000002` (auditoría append-only con triggers), `…_000003` (intentos de registro por IP), `m20261223_000004` (corte de tokens del cliente) y `m20261230_000005` (outbox). Se aplican al arrancar, dentro de **una transacción con candado consultivo** (dos instancias arrancando a la vez no se pisan; un fallo no deja migraciones a medias). Si el esquema no existe, se crea antes de instalar `seaql_migrations` (que vive en él) y la primera migración repite `CREATE SCHEMA IF NOT EXISTS` de forma idempotente. **El rol SQL y sus privilegios no los crea ninguna migración: son responsabilidad de operación.**
 - **Lecturas sin bloqueo**: `ClientQueries` (listados, detalle, auditoría) ejecuta sentencias sueltas, sin transacción ni `FOR UPDATE`. Los repositorios de escritura (dentro de `UnitOfWork`) bloquean la fila con `SELECT … FOR UPDATE` solo cuando el caso de uso va a mutar.
 - **Errores**: un fallo de la base se convierte en `DomainError::Unavailable` con solo el SQLSTATE; nunca el SQL ni los valores (NFR-003).
 
@@ -111,7 +112,7 @@ En desarrollo se pueden definir en `.env.local` (ver `.env.example`; está en `.
 | `IDP_TLS_CERT_PATH`, `IDP_TLS_KEY_PATH` | sí | Certificado y clave PEM. Sin ellas el binario no arranca: solo se sirve con TLS (NFR-004). |
 | `IDP_REGISTRATION_ENDPOINT` | sí | URL pública `https` de `/register` (base de `registration_client_uri`). |
 | `IDP_BIND_ADDR` | no | Por defecto `0.0.0.0:8443`. |
-| `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*` de ambos contextos (hasta que exista `identity-and-accounts`). Sin él, la administración deniega todo. |
+| `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*`, salvo `/admin/tokens*`. Sin él, la administración deniega todo, excepto la de `client-registry` con `authorization` habilitado, que acepta además el access token de un administrador (ver «`client-registry`»). |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
 | `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |
 | `IDP_ISSUER` | sí | URL pública `https` del Identity Provider, sin consulta ni fragmento (p. ej. `https://idp.yimall.co`). Es el `issuer` del descubrimiento y de ella sale el `jwks_uri` (`<IDP_ISSUER>/jwks.json`). Ausente o inválida: el binario no arranca. |
@@ -122,6 +123,39 @@ cargo run
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 TEST_DATABASE_URL=postgres://… cargo test   # incluye storage_contract contra Postgres real
 ```
+
+## `client-registry`
+
+### Administración (FR-070, FR-096, BR-022)
+
+`/admin/initial-access-tokens*`, `/admin/clients*` y `/admin/audit-events` aceptan dos credenciales `Bearer`:
+
+- el **access token** de una cuenta administradora activa con `acr=mfa`, dirigido a este Identity Provider (solo con `authorization` habilitado; el rol y el estado se comprueban en cada petición);
+- el token estático `IDP_ADMIN_TOKEN`, **provisional**: se conserva porque todavía no hay forma de crear la primera cuenta administradora.
+
+| Error | Estado | Cuándo |
+|---|---|---|
+| `unauthenticated` | 401 | Sin credencial o con una inválida |
+| `insufficient_user_authentication` | 401 | Administrador sin `mfa`; `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="mfa"` (RFC 9470) |
+| `forbidden` | 403 | Cuenta que no es administradora, o token de un cliente |
+| `invalid_request` | 400 | Petición mal formada |
+| `not_found` | 404 | El cliente o el initial access token no existe |
+| `invalid_state_transition` | 409 | Transición de estado no permitida |
+| `client_has_no_secret` | 409 | Rotación en un cliente que no usa secreto |
+| `temporarily_unavailable` | 503 | Una dependencia no responde |
+
+### Outbox y avisos (ADR-004, FR-097 a FR-103)
+
+`client_suspended`, `client_reactivated`, `client_revoked`, `client_promoted`, `client_demoted`, `client_deleted` y `client_secret_rotated` se guardan en el `outbox` de `idp_client_registry` **en la misma transacción** que el cliente y la auditoría. Carga: `event_type`, `client_id`, `occurred_at`, `actor` y, al cambiar de nivel, `trust_level`. El relay los entrega a:
+
+- la copia central de `audit-and-security`;
+- su suscriptor de ciclo de vida, que pausa, reanuda o elimina el stream SSF del cliente.
+
+Los avisos a `consent-and-grants` (`ConsentNoticeSubscriber` y el puerto `ConsentNotices`) están implementados y probados, **sin registrar en `serve`** hasta que ese contexto exista.
+
+### IP bloqueada (FR-104, FR-105)
+
+`POST /register` responde 429 con `Retry-After` a una IP bloqueada por `audit-and-security`, sin procesar la petición. Si la consulta falla o no responde a tiempo, el registro sigue. El resto de rutas no consulta el bloqueo.
 
 ## `key-management`
 
@@ -174,7 +208,7 @@ Las revocaciones de clave, los fallos de rotación y las deshabilitaciones por l
 
 Notas de implementación:
 
-- **Sin suscriptores, las filas quedan pendientes** (decisión 26): el registro estático de suscriptores (`SubscriberRegistry`) está vacío por ahora, así que las filas permanecen en `outbox` hasta que exista un suscriptor del tipo de evento (el ADR no cambia). Una fila solo se elimina cuando todos los suscriptores vigentes confirmaron.
+- **Sin suscriptores, las filas quedan pendientes** (decisión 26): una fila cuyo tipo no tiene suscriptor registrado (`SubscriberRegistry`) permanece en `outbox` hasta que exista uno (el ADR no cambia). Hoy está suscrita la copia central de `audit-and-security`. Una fila solo se elimina cuando todos los suscriptores vigentes confirmaron.
 - **El apartado es por suscriptor** (decisión 27): un evento envenenado para un suscriptor se aparta solo para él; los demás siguen recibiéndolo.
 - La entrega es al menos una vez: los suscriptores deben ser idempotentes por identificador de evento.
 
@@ -212,8 +246,8 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 ### Desviaciones provisionales y pendientes
 
 - FR-008: autenticacion de administrador con token estatico, sin MFA. FR-037: clientes SSF por token estatico.
-- `reject_blocked_ip` se aplica a `POST /accounts/register` y a los endpoints de inicio de sesion de `authentication` (ver su seccion); aun no existen rutas de emision de tokens.
-- El suscriptor de ciclo de vida de clientes no esta registrado: `client-registry` no tiene outbox. La copia central recibe los eventos de `key-management`, `identity-and-accounts` y `authentication`.
+- `reject_blocked_ip` se aplica a `POST /register` de `client-registry`, a `POST /accounts/register`, a los endpoints de inicio de sesion de `authentication` y a `POST /token` de `authorization` (ver sus secciones).
+- La copia central recibe los eventos de `client-registry`, `key-management`, `identity-and-accounts`, `authentication` y `authorization`.
 - Las pruebas de PostgreSQL de este contexto requieren `TEST_DATABASE_URL`; sin ella se omiten.
 
 ## `identity-and-accounts`
@@ -346,17 +380,17 @@ Cada llamada de `authorization` a `client-registry`, `identity-and-accounts`, `k
 ### Pendiente
 
 - `consent-and-grants` no existe: el consentimiento es provisional y **los clientes de terceros no pueden completar el flujo**.
-- `client-registry` e `identity-and-accounts` no publican todavía los cambios de estado: la suspensión se aplica por consulta y barrido, y ninguna baja de cuenta llega con su estado (sin señales RISC `account-*` por esa vía).
+- `authorization` no se suscribe a los avisos de `client-registry`: la suspensión de un cliente se aplica por consulta y barrido. `identity-and-accounts` no publica todavía los cambios de estado: ninguna baja de cuenta llega con su estado (sin señales RISC `account-*` por esa vía).
 
 ## Estado frente al SPEC
 
-- **Implementado y probado** (a nivel de caso de uso y HTTP): US-001…US-006, US-008…US-012, US-014…US-021. Cada FR/BR/NFR con prueba se cita por ID en el nombre o comentario de la prueba; solo **FR-064, NFR-001, NFR-006 y NFR-008** no tienen referencia en el código (bloqueados u ocupan infraestructura de medición).
-- **`key-management`**: implementado el MVP salvo **US-014** y **US-015**; de esta última solo entra la parte productora de FR-042 (outbox y relay), porque el suscriptor de `audit-and-security` no existe todavía. El descubrimiento OpenID incluye los campos de `authorization` cuando está habilitado y el SSF los de `audit-and-security`.
+- **Implementado y probado** (a nivel de caso de uso y HTTP): US-001…US-006, US-008…US-012, US-014…US-021 y US-023…US-025. Cada FR/BR/NFR con prueba se cita por ID en el nombre o comentario de la prueba; solo **FR-064, NFR-001, NFR-006 y NFR-008** no tienen referencia en el código (bloqueados u ocupan infraestructura de medición).
+- **`key-management`**: implementado el MVP salvo **US-014** y **US-015**; de esta última solo está FR-042 (outbox y relay), con la copia central de `audit-and-security` ya suscrita. El descubrimiento OpenID incluye los campos de `authorization` cuando está habilitado y el SSF los de `audit-and-security`.
 - **Parcial / bloqueado por preguntas abiertas:**
-  - US-007: FR-045/FR-047 (OQ-003) y FR-049 (OQ-004) con política configurable (conjuntos de cifrado vacíos por defecto → todo cifrado se rechaza); FR-093 (OQ-030) rechaza `http` por defecto.
+  - US-007: FR-045/FR-047 (OQ-003) y FR-049 (OQ-004) con política configurable (los conjuntos de cifrado salen del catálogo de `key-management`).
   - US-013 / FR-064 (OQ-007): no se expone la rotación del secreto por el cliente; el comportamiento de dominio existe y lo usa el administrador (US-019).
   - US-022 / NFR-001, NFR-006, NFR-008 (OQ-013, OQ-019): sin pruebas de carga ni suite de conformidad.
-- **Provisionales** (ver tabla D-xx del documento de feature): códigos HTTP de administración (D-11), formas JSON de administración (D-53), `Authorization` malformado en `POST /register` → 401 (D-51), `Retry-After` (D-9), expiración exacta de las 24 h (D-10), sin auditoría de operaciones rechazadas (D-13), etc. Cada una está aislada en un único lugar para cambiarla sin tocar el modelo.
+- **Provisionales** (ver tabla D-xx del documento de feature): token estático de administración, formas JSON de administración (D-53), `Authorization` malformado en `POST /register` → 401 (D-51), `Retry-After` (D-9), expiración exacta de las 24 h (D-10), sin auditoría de operaciones rechazadas (D-13), etc. Cada una está aislada en un único lugar para cambiarla sin tocar el modelo.
 
 ## No verificado (importante)
 
