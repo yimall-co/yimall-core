@@ -114,9 +114,28 @@ async fn fr067_every_registration_token_failure_looks_the_same() {
 	}
 }
 
-// FR-070 / D-11: en /admin/* sin autenticar → 401 {"error":"unauthorized"}
+/// BR-022: cuerpo `{error, error_description}` con el código dado.
+fn assert_admin_error(response: &common::http::Response, status: StatusCode, code: &str) {
+	assert_eq!(response.status, status, "{response:?}");
+	let body = response.json();
+	assert_eq!(body["error"], code);
+	assert!(
+		body["error_description"]
+			.as_str()
+			.is_some_and(|text| !text.is_empty()),
+		"{body}"
+	);
+	assert_eq!(
+		body.as_object().map(serde_json::Map::len),
+		Some(2),
+		"{body}"
+	);
+	response.assert_not_cacheable();
+}
+
+// FR-070, BR-022: en /admin/* sin autenticar → 401 `unauthenticated`
 #[tokio::test]
-async fn fr070_the_admin_api_answers_401_unauthorized() {
+async fn fr070_the_admin_api_answers_401_unauthenticated() {
 	let fx = HttpFixture::new();
 	for header in [None, Some("Bearer incorrecto"), Some("Basic abc")] {
 		let mut request = fx.get("/admin/clients");
@@ -124,24 +143,110 @@ async fn fr070_the_admin_api_answers_401_unauthorized() {
 			request = request.header("Authorization", value);
 		}
 		let response = request.send().await;
-		assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{header:?}");
-		assert_eq!(response.json(), json!({"error": "unauthorized"}));
-		assert!(response.header("www-authenticate").is_some());
-		response.assert_not_cacheable();
+		assert_admin_error(&response, StatusCode::UNAUTHORIZED, "unauthenticated");
+		assert_eq!(response.header("www-authenticate"), Some("Bearer"));
 	}
 }
 
-// D-11: Forbidden → 403 access_denied
+// FR-070, BR-022: autenticado sin ser administrador → 403 `forbidden`
 #[tokio::test]
-async fn d11_forbidden_is_403_access_denied() {
+async fn fr070_a_non_administrator_is_403_forbidden() {
 	let fx = HttpFixture::new();
 	let response = fx
 		.get("/admin/clients")
 		.header("Authorization", USER_AUTH)
 		.send()
 		.await;
-	assert_eq!(response.status, StatusCode::FORBIDDEN);
-	assert_eq!(response.json()["error"], "access_denied");
+	assert_admin_error(&response, StatusCode::FORBIDDEN, "forbidden");
+}
+
+// FR-096, RFC 9470: administrador sin `mfa` → 401 con el reto, sin ejecutar
+// la operación
+#[tokio::test]
+async fn fr096_an_administrator_without_mfa_is_challenged() {
+	let fx = HttpFixture::new();
+	let (client_id, _) = fx.registered(IP_A, &web_body()).await;
+	let response = fx
+		.post(&format!("/admin/clients/{client_id}/suspend"))
+		.header("Authorization", common::ADMIN_WITHOUT_MFA_AUTH)
+		.send()
+		.await;
+	assert_admin_error(
+		&response,
+		StatusCode::UNAUTHORIZED,
+		"insufficient_user_authentication",
+	);
+	assert_eq!(
+		response.header("www-authenticate"),
+		Some(r#"Bearer error="insufficient_user_authentication", acr_values="mfa""#)
+	);
+	let detail = fx
+		.get(&format!("/admin/clients/{client_id}"))
+		.admin()
+		.send()
+		.await;
+	assert_eq!(detail.json()["status"], "active");
+}
+
+// BR-022: una solicitud mal formada → 400 `invalid_request`, después de
+// autenticar
+#[tokio::test]
+async fn br022_a_malformed_admin_request_is_400_invalid_request() {
+	let fx = HttpFixture::new();
+	for (method, path) in [
+		("GET", "/admin/clients/%FF"),
+		("POST", "/admin/clients/%FF/suspend"),
+		("POST", "/admin/clients/%FF/reactivate"),
+		("POST", "/admin/clients/%FF/revoke"),
+		("POST", "/admin/clients/%FF/promote"),
+		("POST", "/admin/clients/%FF/demote"),
+		("POST", "/admin/clients/%FF/rotate-secret"),
+		("DELETE", "/admin/initial-access-tokens/%FF"),
+	] {
+		let response = fx.request(method, path).admin().send().await;
+		assert_admin_error(&response, StatusCode::BAD_REQUEST, "invalid_request");
+		let anonymous = fx.request(method, path).send().await;
+		assert_admin_error(&anonymous, StatusCode::UNAUTHORIZED, "unauthenticated");
+	}
+}
+
+// FR-084, BR-022: rotar el secreto de un cliente sin secreto → 409
+// `client_has_no_secret`; de uno suspendido → `invalid_state_transition`
+#[tokio::test]
+async fn fr084_rotating_a_client_without_a_secret_is_client_has_no_secret() {
+	let fx = HttpFixture::new();
+	let (public, _) = fx.registered(IP_A, &native_body()).await;
+	let path = format!("/admin/clients/{public}/rotate-secret");
+	let response = fx.post(&path).admin().send().await;
+	assert_admin_error(&response, StatusCode::CONFLICT, "client_has_no_secret");
+	fx.admin_action(&public, "revoke").await;
+	let response = fx.post(&path).admin().send().await;
+	assert_admin_error(&response, StatusCode::CONFLICT, "client_has_no_secret");
+
+	let (web, _) = fx.registered(IP_A, &web_body()).await;
+	fx.admin_action(&web, "suspend").await;
+	let response = fx
+		.post(&format!("/admin/clients/{web}/rotate-secret"))
+		.admin()
+		.send()
+		.await;
+	assert_admin_error(&response, StatusCode::CONFLICT, "invalid_state_transition");
+}
+
+// FR-078: un cliente revocado no cambia de estado ni de nivel
+#[tokio::test]
+async fn fr078_a_revoked_client_rejects_every_change_with_invalid_state_transition() {
+	let fx = HttpFixture::new();
+	let (client_id, _) = fx.registered(IP_A, &web_body()).await;
+	fx.admin_action(&client_id, "revoke").await;
+	for action in ["suspend", "reactivate", "revoke", "promote", "demote"] {
+		let response = fx
+			.post(&format!("/admin/clients/{client_id}/{action}"))
+			.admin()
+			.send()
+			.await;
+		assert_admin_error(&response, StatusCode::CONFLICT, "invalid_state_transition");
+	}
 }
 
 // D-11: inexistente → 404 y transición inválida → 409
@@ -153,8 +258,7 @@ async fn d11_not_found_is_404_and_conflict_is_409() {
 		.admin()
 		.send()
 		.await;
-	assert_eq!(missing.status, StatusCode::NOT_FOUND);
-	assert_eq!(missing.json()["error"], "not_found");
+	assert_admin_error(&missing, StatusCode::NOT_FOUND, "not_found");
 	let malformed = fx.get("/admin/clients/xx").admin().send().await;
 	assert_eq!(malformed.status, StatusCode::NOT_FOUND);
 	let token = fx
@@ -171,9 +275,7 @@ async fn d11_not_found_is_404_and_conflict_is_409() {
 		.admin()
 		.send()
 		.await;
-	assert_eq!(again.status, StatusCode::CONFLICT);
-	assert_eq!(again.json()["error"], "conflict");
-	again.assert_not_cacheable();
+	assert_admin_error(&again, StatusCode::CONFLICT, "invalid_state_transition");
 }
 
 // SPEC sección 13: fallo de almacenamiento → 503 con cuerpo genérico

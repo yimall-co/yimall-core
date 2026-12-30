@@ -146,6 +146,12 @@ impl Page {
 		assert!(!html.contains("<script") && !html.contains("<style"));
 		assert!(!html.contains(" style=") && !html.contains(" onclick="));
 		assert_eq!(html.matches("<h1>").count(), 1);
+		// docs/brand/DESIGN.md: the official logo, never the name typeset
+		assert!(
+			html.contains("<header class=\"brand\"><svg role=\"img\" aria-label=\"Yimall\" "),
+			"{html}"
+		);
+		assert_eq!(html.matches("aria-label=\"Yimall\"").count(), 1);
 		for input in html.split("<input ").skip(1) {
 			let tag = format!(" {}", &input[..input.find('>').unwrap()]);
 			let kind = attribute(&tag, "type").unwrap();

@@ -45,10 +45,20 @@ impl OriginContext {
 
 	/// Tipos de evento aprobados (BR-001) con el nombre literal con que el
 	/// origen los publica en su outbox (decisión 5).
-	/// `client-registry` aún no publica y `consent-and-grants` no existe:
-	/// devuelven una lista vacía.
+	/// `consent-and-grants` no existe todavía: devuelve una lista vacía.
 	pub fn documented_event_types(&self) -> &'static [&'static str] {
 		match self {
+			// Literales que `client-registry` publica por su outbox (BR-023 de
+			// ese contexto).
+			Self::ClientRegistry => &[
+				"client_suspended",
+				"client_reactivated",
+				"client_revoked",
+				"client_promoted",
+				"client_demoted",
+				"client_deleted",
+				"client_secret_rotated",
+			],
 			Self::KeyManagement => &["key_revoked", "rotation_failed", "disabled_by_limit"],
 			// Literales que `identity-and-accounts` publica por su outbox
 			// (decisión 13 del ODD; FR-107).
@@ -104,7 +114,7 @@ impl OriginContext {
 				"client_authentication_failed",
 				"token_rate_limited",
 			],
-			_ => &[],
+			Self::ConsentAndGrants => &[],
 		}
 	}
 }
@@ -130,6 +140,18 @@ mod tests {
 
 	#[test]
 	fn each_publishing_origin_documents_its_types() {
+		assert_eq!(
+			OriginContext::ClientRegistry.documented_event_types(),
+			[
+				"client_suspended",
+				"client_reactivated",
+				"client_revoked",
+				"client_promoted",
+				"client_demoted",
+				"client_deleted",
+				"client_secret_rotated",
+			]
+		);
 		assert_eq!(
 			OriginContext::IdentityAndAccounts.documented_event_types(),
 			[

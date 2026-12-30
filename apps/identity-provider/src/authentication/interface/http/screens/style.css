@@ -30,8 +30,11 @@ main {
 
 .brand {
 	max-width: 26rem;
-	margin: 0 auto 16px;
-	font-weight: 800;
+	margin: 0 auto 24px;
+}
+
+.brand svg {
+	display: block;
 }
 
 h1 {

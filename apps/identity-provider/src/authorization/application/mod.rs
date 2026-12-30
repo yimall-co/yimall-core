@@ -1,6 +1,7 @@
 //! Application layer of `authorization`: ports and use cases.
 
 mod access_token_inspector;
+mod administrator_authentication;
 mod audit_trail;
 mod authorize;
 mod claims_parameter;
@@ -31,6 +32,7 @@ mod user_claims;
 mod userinfo;
 
 pub use access_token_inspector::{AccessTokenInspector, AccessTokenInspectorPorts};
+pub use administrator_authentication::AdministratorAuthentication;
 pub use audit_trail::{outbox_message, record, record_rejection};
 pub use authorize::{
 	AuthorizeOutcome, PageRefusal, StartAuthorization, StartAuthorizationPorts,

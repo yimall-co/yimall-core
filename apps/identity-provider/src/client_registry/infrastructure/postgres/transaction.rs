@@ -17,6 +17,7 @@ use super::codec::{
 	token_to_active,
 };
 use super::entity::{audit_event, client, initial_access_token, registration_attempt};
+use super::outbox::PgOutboxWriter;
 use super::pool::PgPool;
 use super::session::Session;
 use crate::client_registry::application::ports::{RegistrationAttemptLog, Transaction, UnitOfWork};
@@ -24,6 +25,7 @@ use crate::client_registry::domain::{
 	AuditEvent, AuditLog, Client, ClientId, ClientRepository, InitialAccessToken,
 	InitialAccessTokenId, InitialAccessTokenRepository, TokenHash,
 };
+use crate::outbox::OutboxWriter;
 use crate::shared_kernel::{DomainError, Timestamp};
 
 /// Abre transacciones sobre un pool de conexiones PostgreSQL.
@@ -60,6 +62,9 @@ impl UnitOfWork for PostgresUnitOfWork {
 			attempts: PgRegistrationAttempts {
 				session: Arc::clone(&session),
 			},
+			outbox: PgOutboxWriter {
+				session: Arc::clone(&session),
+			},
 			session,
 		}))
 	}
@@ -73,6 +78,7 @@ struct PostgresTransaction {
 	tokens: PgInitialAccessTokens,
 	audit: PgAudit,
 	attempts: PgRegistrationAttempts,
+	outbox: PgOutboxWriter,
 	session: Arc<Session>,
 }
 
@@ -94,17 +100,22 @@ impl Transaction for PostgresTransaction {
 		&mut self.attempts
 	}
 
+	fn outbox(&mut self) -> &mut dyn OutboxWriter {
+		&mut self.outbox
+	}
+
 	async fn commit(self: Box<Self>) -> Result<(), DomainError> {
 		let Self {
 			clients,
 			tokens,
 			audit,
 			attempts,
+			outbox,
 			session,
 		} = *self;
 		// Los repositorios comparten la sesión: se sueltan para poder
 		// consumirla al confirmar.
-		drop((clients, tokens, audit, attempts));
+		drop((clients, tokens, audit, attempts, outbox));
 		match Arc::try_unwrap(session) {
 			Ok(session) => session.commit().await,
 			Err(_) => Err(DomainError::unavailable(

@@ -5,9 +5,10 @@
 mod common;
 
 use common::*;
-use identity_provider::client_registry::application::RevokeInitialAccessTokenCommand;
 use identity_provider::client_registry::application::ports::SecretHasher;
-use identity_provider::shared_kernel::DomainError;
+use identity_provider::client_registry::application::{
+	AdminError, RevokeInitialAccessTokenCommand,
+};
 
 const TOKEN: &str = "iat-7Q2x";
 const DAY: i64 = 86_400;
@@ -16,7 +17,7 @@ async fn revoke_with(
 	fx: &Fixture,
 	authorization_header: Option<&str>,
 	token_id: &str,
-) -> Result<(), DomainError> {
+) -> Result<(), AdminError> {
 	fx.admin
 		.revoke_initial_token
 		.handle(RevokeInitialAccessTokenCommand {

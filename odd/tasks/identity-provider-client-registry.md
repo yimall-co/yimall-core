@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Ubicación del código | `apps/identity-provider` |
-| Fuente de verdad | `docs/brain/identity-provider/client-registry/SPEC.md` (v0.3.1) y `user-stories/US-001…US-022` |
+| Fuente de verdad | `docs/brain/identity-provider/client-registry/SPEC.md` (esta feature implementó la v0.3.1; el paso a la v0.10.x está en `identity-provider-client-registry-spec-gap.md`) y `user-stories/US-001…US-022` |
 | Stack | Rust (edition 2024) + Cargo (README del Identity Provider) |
 | Espejo Engram | `odd/identity-provider-client-registry/tasks` — **PENDIENTE** (no hay herramienta de memoria disponible en esta sesión) |
 | Regla del proyecto | **No se hacen commits**: todo cambio lo revisa y aprueba una persona antes. Esto reemplaza la regla ODD de "un commit por tarea". |
@@ -71,13 +71,13 @@ Regla de dependencias (se verifica con `rg` al cierre, ver skill `ddd-modeling/r
 | D-2 | **Persistencia**: el `CLAUDE.md` raíz fija Postgres como base de datos general (añadido durante esta sesión). Se implementan puertos + adaptador **en memoria** (hash-map tras `Mutex`, transacción por overlay) para pruebas y desarrollo, y un adaptador **PostgreSQL** (cliente síncrono `postgres` + migraciones SQL) en la tarea T6. En este entorno **no hay servidor Postgres ni daemon Docker**: las pruebas del adaptador Postgres se condicionan a `DATABASE_URL` y aquí solo se podrá verificar que compila. | `infrastructure/{memory,postgres}` |
 | D-3 | OQ-003 (cifrado): `AlgorithmPolicy` con conjuntos admitidos **vacíos por defecto** (configurables). Con el conjunto vacío, cualquier `*_encrypted_response_alg`/`request_object_encryption_alg` se rechaza (FR-045). FR-047: si `alg` está admitido y falta `enc`, se asigna `A128CBC-HS256` (si `enc` no está admitido, se rechaza). | `infrastructure/config` |
 | D-4 | OQ-004 (parcial): `userinfo_signed_response_alg` y `request_object_signing_alg` admiten `none`, `RS256`, `ES256`. | `domain/client/metadata` |
-| D-5 | OQ-030 (`http` en `post_logout_redirect_uris` de confidenciales): política `allow_http_post_logout_for_confidential = false` por defecto (se rechaza). FR-093 sigue bloqueado. | `AlgorithmPolicy`/config |
+| D-5 | OQ-030 (`http` en `post_logout_redirect_uris` de confidenciales): política `allow_http_post_logout_for_confidential = false` por defecto (se rechaza). FR-093 sigue bloqueado. **Superada (2026-12-30):** FR-093 se cumple y la política desaparece. | `AlgorithmPolicy`/config |
 | D-6 | OQ-007 (rotación del secreto por el cliente): el comportamiento de dominio (`Client::rotate_secret`) es el mismo que usa el administrador; **no se expone disparador RFC 7592** hasta resolver OQ-007. US-013 queda sin cablear al borde. | — |
 | D-7 | OQ-021: si se recortan todos los scopes pedidos, la respuesta **omite** `scope`. | `application/dto` |
 | D-8 | OQ-023: no se exige dominio invertido en esquemas privados; se acepta cualquier esquema distinto de `http`/`https` en clientes `native`. | `domain/client/redirect_uri` |
 | D-9 | OQ-024: `Retry-After` = segundos hasta que el registro más antiguo de la ventana deje de contar (mínimo 1). | `application/register` |
 | D-10 | OQ-025: el initial access token **ya no es válido** en `expires_at` (instante exacto de las 24 h): válido si `now < expires_at`. | `domain/initial_access_token` |
-| D-11 | OQ-026 (códigos de la API de administración): sin autenticar → 401; `client_id`/token inexistente → 404; transición inválida, cliente revocado o rotación sin secreto → 409. | `interface/http/errors` |
+| D-11 | OQ-026 (códigos de la API de administración): sin autenticar → 401; `client_id`/token inexistente → 404; transición inválida, cliente revocado o rotación sin secreto → 409. **Superada (2026-12-30)** por BR-022. | `interface/http/errors` |
 | D-12 | OQ-027: promover un cliente ya propio, degradar uno ya tercero, y rotar el secreto de un cliente suspendido/revocado o sin secreto → `Conflict` (rechazo sin cambios). | `domain/client` |
 | D-13 | OQ-028: las operaciones rechazadas **no** generan evento de auditoría (solo FR-087/FR-088). El token usado en un intento que falla validación sí genera `InitialAccessTokenUsed` (FR-011). | `application` |
 | D-14 | OQ-032: revocar un initial access token ya usado, expirado o ya revocado → `Conflict`. | `domain/initial_access_token` |
@@ -99,7 +99,7 @@ Cada tarea cierra con `cargo test` verde, `cargo clippy -- -D warnings` limpio y
 - [x] **T3 — `InitialAccessToken`, `AuditEvent` y puertos + adaptadores en memoria.** Emisión/uso/revocación, expiración, auditoría inmutable, `UnitOfWork` en memoria, límite por IP. US-008, US-009, US-015, US-021.
 - [x] **T4a — Aplicación: parseo, registro y RFC 7592.** Parser JSON→`ClientMetadataDraft` (FR-012/013/014, BR-020), DTO de respuesta, casos `RegisterClient` (abierto y con token, límite por IP, FR-092 vía `JwksFetcher`), `GetClientConfiguration`, `UpdateClientConfiguration`, `DeleteClientRegistration`, publicación de eventos tras el commit y pruebas de aceptación en `tests/` (US-001…US-006, US-008…US-012, US-014).
 - [x] **T4b — Aplicación: administración, consulta interna y auditoría.** Emitir/revocar initial access token, suspender/reactivar/revocar, promover/degradar, rotar secreto (admin), consultas (lista, detalle, auditoría), `LookupClient`/`VerifyClientSecret`, autenticación vía `AdminAuthenticator` y pruebas de aceptación (US-015…US-021).
-- [ ] ~~**T4 — Aplicación.** Casos de uso: registrar (abierto y con token), leer/actualizar/eliminar (RFC 7592), emitir/revocar token, consultas de administración, estado/nivel/rotación admin, consulta interna (`lookup`, `verify_secret`), publicación de eventos tras el commit, `JwksFetcher` como puerto. Pruebas de aceptación en `tests/` que reproducen los escenarios Gherkin de las historias. US-001, US-008…US-012, US-014…US-021.~~ (dividida en T4a/T4b)
+- [x] ~~**T4 — Aplicación.** Casos de uso: registrar (abierto y con token), leer/actualizar/eliminar (RFC 7592), emitir/revocar token, consultas de administración, estado/nivel/rotación admin, consulta interna (`lookup`, `verify_secret`), publicación de eventos tras el commit, `JwksFetcher` como puerto. Pruebas de aceptación en `tests/` que reproducen los escenarios Gherkin de las historias. US-001, US-008…US-012, US-014…US-021.~~ (dividida en T4a/T4b)
 - [x] **T5 — Interfaz HTTP y composition root.** axum (`POST /register`, `GET|PUT|DELETE /register/{client_id}`, rutas `/admin/...`), mapeo único de errores, `JwksFetcher` HTTP, configuración, TLS, `main.rs`. Pruebas de integración sobre el router.
 - [x] **T6 — Adaptador PostgreSQL.** Esquema SQL (migraciones), `UnitOfWork`/repositorios/auditoría/intentos sobre `postgres` síncrono con transacciones reales (`SELECT … FOR UPDATE` para el consumo del token), pruebas de integración condicionadas a `DATABASE_URL`, selección del adaptador en `main.rs` por configuración.
 - [x] **T7 — Cierre.** README de la app, drift checks DDD, matriz de trazabilidad FR→código/prueba, lista final de preguntas abiertas.
@@ -139,7 +139,7 @@ _(se actualiza tarea por tarea con comandos y resultados observados)_
 
 ## Cierre: decisiones que necesitan a una persona
 
-1. **Postgres real:** ejecutar la suite de contrato y decidir TLS hacia la base (D-64) y el tamaño de pool (D-65).
+1. **Postgres real:** la suite de contrato ya se ejecutó (ODD de alineación con ADR, 2026-12-09); falta decidir TLS hacia la base (D-64) y el tamaño de pool (D-65).
 2. **Preguntas abiertas del SPEC resueltas provisionalmente:** OQ-003/004/030 (D-3/D-4/D-5), OQ-007 (D-6), OQ-011 (D-16), OQ-021 (D-7), OQ-023 (D-8, D-25), OQ-024 (D-9), OQ-025 (D-10), OQ-026 (D-11, D-53), OQ-027 (D-12), OQ-028 (D-13), OQ-032 (D-14), OQ-033 (D-15), OQ-034 (D-17). Confirmar o corregir cada una en el SPEC.
 3. **Decisiones de modelado ambiguas:** `grant_types: []` rechazado (D-26), `Authorization` malformado → 401 (D-51), revocar token por id (D-48), `VerifyClientSecret` de revocado → no coincide (D-47).
 4. **Adaptador provisional de administración** (D-19): reemplazar por `identity-and-accounts`.
@@ -148,4 +148,20 @@ _(se actualiza tarea por tarea con comandos y resultados observados)_
 
 ## Siguiente paso
 
-Revisión humana del código (no hay commits hechos) y ejecutar `TEST_DATABASE_URL=… cargo test --test storage_contract` contra un Postgres real.
+Revisión humana del código (commit `f40de96`, 2026-11-23). La suite contra PostgreSQL real ya se ejecutó en `identity-provider-client-registry-adr-alignment.md`.
+
+## Brecha con la SPEC vigente (2026-12-30)
+
+**Cerrada el 2026-12-30** en `identity-provider-client-registry-spec-gap.md`. La tabla conserva lo que faltaba (este contexto se implementó contra la SPEC v0.3.1) y su resolución:
+
+| Requisito | SPEC | Estado en el código |
+| --- | --- | --- |
+| FR-045, FR-047 (cifrado) | v0.4.0 | Cumplido mediante el catálogo de `key-management`; D-3 queda superada |
+| FR-093 (`http` en `post_logout_redirect_uris` de clientes confidenciales) | v0.5.0 | **Contrario a la SPEC:** se rechazaba (D-5). Resuelto en T-01 |
+| BR-022 (errores de administración) | v0.6.0 | **Distinto:** respondía `unauthorized` y `conflict`. Resuelto en T-02 |
+| FR-096 (401 de RFC 9470) | v0.8.0 | **Faltaba.** Resuelto en T-02 y T-07; `IDP_ADMIN_TOKEN` se conserva como credencial provisional |
+| FR-097 a FR-099 (avisos a `consent-and-grants`, US-023) | v0.9.0 | **Faltaba.** Resuelto en T-06, sin registrar en `serve` hasta que exista `consent-and-grants` |
+| FR-100, FR-101, FR-107 (`ssf.manage`, origen del registro, US-025) | v0.10.x | Cumplido (T-01 de `authorization`) |
+| FR-102, FR-103 (outbox y avisos a `audit-and-security`, US-024) | v0.10.0 | **Faltaba.** Resuelto en T-03 y T-04 |
+| FR-104, FR-105 (bloqueo de IP en `POST /register`, US-024) | v0.10.0 | **Faltaba.** Resuelto en T-05 |
+| FR-106 (cabeceras comunes) | v0.10.0 | Cumplido (T-05 de `key-management`) |

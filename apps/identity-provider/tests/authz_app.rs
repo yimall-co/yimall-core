@@ -14,6 +14,7 @@ mod harness;
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -29,14 +30,18 @@ use identity_provider::app::{
 	KeyManagementAdapters, build_app_with, build_app_with_authorization,
 };
 use identity_provider::audit_and_security::domain::{
-	Alert, AlertId, AlertSubject, ClientIp, DetectionType, IpBlock, IpBlockId, Subject,
+	Alert, AlertId, AlertSubject, ClientId as StreamClientId, ClientIp, DetectionType, IpBlock,
+	IpBlockId, StreamStatus, Subject,
 };
 use identity_provider::audit_and_security::infrastructure::config::AuditConfig;
 use identity_provider::client_registry::infrastructure::config::AppConfig;
-use identity_provider::identity_and_accounts::domain::{AccountState, AdminRole};
+use identity_provider::identity_and_accounts::domain::{
+	Account, AccountId, AccountState, AdminRole, RestoredAccount,
+};
 use identity_provider::key_management::infrastructure::config::{
 	KeyManagementConfig, MASTER_KEY_VAR,
 };
+use identity_provider::outbox::OutboxRelay;
 use identity_provider::shared_kernel::Timestamp;
 use sea_orm::{
 	ConnectionTrait, Database, DatabaseConnection, DatabaseTransaction, TransactionTrait,
@@ -74,6 +79,7 @@ impl Registered {
 }
 
 struct App {
+	registry_relay: Arc<OutboxRelay>,
 	router: Router,
 	audit: AuditSecurity,
 	identity: IdentityAccounts,
@@ -232,6 +238,8 @@ fn copy(adapters: &Adapters) -> Adapters {
 		publisher: adapters.publisher.clone(),
 		admin_authenticator: adapters.admin_authenticator.clone(),
 		algorithm_catalog: adapters.algorithm_catalog.clone(),
+		outbox: adapters.outbox.clone(),
+		subscribers: adapters.subscribers.clone(),
 	}
 }
 
@@ -246,7 +254,7 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 		max_body_bytes: 64 * 1024,
 		database_url,
 	};
-	let adapters = Adapters::from_config(&config)
+	let mut adapters = Adapters::from_config(&config)
 		.await
 		.expect("client-registry");
 	let registry = build_app_with(&config, copy(&adapters));
@@ -290,6 +298,7 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 	})
 	.await
 	.expect("authorization");
+	adapters.subscribers = audit.register_client_registry_subscribers(adapters.subscribers);
 	let master = STANDARD.encode([7_u8; 32]);
 	let key_config = KeyManagementConfig::from_lookup(move |name| {
 		(name == MASTER_KEY_VAR).then(|| master.clone())
@@ -319,7 +328,9 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 	if let Some(authorization) = &authorization {
 		authorization.connect_authentication(&mut authentication);
 		authorization.connect_audit(&mut audit, &key_management, &identity, ISSUER);
+		authorization.connect_client_registry(&mut adapters, &key_management, &identity, ISSUER);
 	}
+	let registry_relay = adapters.outbox_relay();
 	let router = build_app_with_authorization(
 		&config,
 		adapters,
@@ -337,6 +348,7 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 		authentication,
 		authorization,
 		key_management,
+		registry_relay,
 		web,
 		api,
 	}
@@ -547,6 +559,60 @@ impl App {
 	async fn relay(&self) {
 		let relay = self.authorization.as_ref().expect("enabled").outbox_relay();
 		while relay.poll_once().await.expect("relay").progress() {}
+	}
+
+	/// An operation of the administrator on a client of the registry.
+	async fn admin_client(&self, client_id: &str, action: &str) {
+		let bearer = format!("Bearer {ADMIN}");
+		let reply = send(
+			&self.router,
+			Method::POST,
+			&format!("/admin/clients/{client_id}/{action}"),
+			&[("authorization", &bearer)],
+			String::new(),
+		)
+		.await;
+		assert_eq!(reply.status, StatusCode::OK, "{action}: {}", reply.text);
+	}
+
+	/// Delivers what the outbox of `client-registry` holds.
+	async fn relay_registry(&self) {
+		while self
+			.registry_relay
+			.poll_once()
+			.await
+			.expect("relay")
+			.progress()
+		{}
+	}
+
+	/// Gives the administrator role to an account.
+	async fn grant_admin(&self, sub: &str) {
+		let id = AccountId::restore(sub).unwrap();
+		let mut tx = self.identity.adapters.unit_of_work.begin().await.unwrap();
+		let base = tx.accounts().find_by_id(&id).await.unwrap().unwrap();
+		let account = Account::restore(RestoredAccount {
+			id: base.id().clone(),
+			state: base.state(),
+			origin: base.origin(),
+			email_verified: base.email_verified(),
+			admin_role: AdminRole::Granted,
+			profile: base.profile().clone(),
+			password_hash: base.password_hash().clone(),
+			terms: base.terms().clone(),
+			created_at: base.created_at(),
+			updated_at: base.updated_at(),
+		});
+		tx.accounts().save(&account).await.unwrap();
+		tx.commit().await.unwrap();
+	}
+
+	/// The status of the stream of a client, if it has one.
+	async fn stream_status(&self, client_id: &str) -> Option<StreamStatus> {
+		let id = StreamClientId::parse(client_id).unwrap();
+		let mut tx = self.audit.adapters.unit_of_work.begin().await.unwrap();
+		let stream = tx.streams().lock_by_client(&id).await.unwrap();
+		stream.map(|stream| stream.status())
 	}
 
 	async fn block_ip(&self) {
@@ -1033,6 +1099,175 @@ async fn a_stalled_dependency_fails_closed_on_postgresql() {
 		stalled_dependencies(&app, &server).await;
 	})
 	.await;
+}
+
+/// US-024 of `client-registry` (FR-102, FR-103): every published operation
+/// reaches the central copy, and the lifecycle of the client its stream.
+async fn client_lifecycle(app: &App) {
+	let id = app.web.id.as_str();
+	let machine = app
+		.token(
+			&app.web,
+			&[
+				("grant_type", "client_credentials"),
+				("scope", "ssf.manage"),
+			],
+		)
+		.await;
+	assert_eq!(machine.status, StatusCode::OK, "{}", machine.text);
+	let machine = machine.json()["access_token"].as_str().unwrap().to_owned();
+	let body = json!({
+		"delivery": {"method": "urn:ietf:rfc:8936"},
+		"events_requested": [SIGNAL],
+	})
+	.to_string();
+	let created = app
+		.stream(&machine, Method::POST, "/ssf/stream", &body)
+		.await;
+	assert!(created.status.is_success(), "{}", created.text);
+
+	app.admin_client(id, "suspend").await;
+	app.relay_registry().await;
+	assert_eq!(app.stream_status(id).await, Some(StreamStatus::Paused));
+	app.admin_client(id, "reactivate").await;
+	app.relay_registry().await;
+	assert_eq!(app.stream_status(id).await, Some(StreamStatus::Enabled));
+	app.admin_client(id, "demote").await;
+	app.admin_client(id, "promote").await;
+	app.admin_client(id, "rotate-secret").await;
+	app.admin_client(id, "revoke").await;
+	app.relay_registry().await;
+	assert_eq!(app.stream_status(id).await, None);
+
+	let events = app.admin("/admin/security-events").await;
+	let mut copied: Vec<&str> = events["events"]
+		.as_array()
+		.unwrap_or_else(|| panic!("{events}"))
+		.iter()
+		.filter(|event| event["client_id"] == id)
+		.filter(|event| event["source_context"] == "client-registry")
+		.map(|event| {
+			event["event_type"]
+				.as_str()
+				.unwrap_or_else(|| panic!("{event}"))
+		})
+		.collect();
+	copied.sort_unstable();
+	assert_eq!(
+		copied,
+		[
+			"client_demoted",
+			"client_promoted",
+			// The registration of the test promotes it too.
+			"client_promoted",
+			"client_reactivated",
+			"client_revoked",
+			"client_secret_rotated",
+			"client_suspended",
+		]
+	);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_lifecycle_of_a_client_reaches_audit_and_security_in_memory() {
+	client_lifecycle(&compose(None, true).await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_lifecycle_of_a_client_reaches_audit_and_security_on_postgresql() {
+	on_own_database("the client lifecycle", |url| async move {
+		client_lifecycle(&compose(Some(url), true).await).await;
+	})
+	.await;
+}
+
+// US-024 of `client-registry` (FR-104, BR-024): only the registration endpoint
+// refuses a blocked IP.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_ip_cannot_register_a_client() {
+	let app = compose(None, true).await;
+	app.block_ip().await;
+	let body = json!({
+		"application_type": "web",
+		"redirect_uris": [CB],
+		"token_endpoint_auth_method": "client_secret_basic",
+	})
+	.to_string();
+	let before = app.admin("/admin/clients").await;
+	let reply = send(
+		&app.router,
+		Method::POST,
+		"/register",
+		&[("content-type", "application/json")],
+		body,
+	)
+	.await;
+	assert_eq!(
+		reply.status,
+		StatusCode::TOO_MANY_REQUESTS,
+		"{}",
+		reply.text
+	);
+	assert!(reply.headers.contains_key(header::RETRY_AFTER));
+	assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
+	assert_eq!(app.admin("/admin/clients").await, before);
+	let other_method = send(&app.router, Method::GET, "/register", &[], String::new()).await;
+	assert_eq!(other_method.status, StatusCode::METHOD_NOT_ALLOWED);
+	let own = send(
+		&app.router,
+		Method::GET,
+		&format!("/register/{}", app.web.id),
+		&[],
+		String::new(),
+	)
+	.await;
+	assert_eq!(own.status, StatusCode::UNAUTHORIZED, "{}", own.text);
+}
+
+// FR-070, FR-096 of `client-registry`: an access token of this Identity
+// Provider operates its administration API only for an administrator with
+// `mfa`. The static token keeps working.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_access_token_identifies_who_operates_the_client_registry() {
+	let app = compose(None, true).await;
+	let mut browser = Browser::new(&app.router);
+	let code = browser.sign_in(&app.web.id).await;
+	let tokens = app.exchange(&code).await.json();
+	let access = tokens["access_token"].as_str().unwrap().to_owned();
+	let bearer = format!("Bearer {access}");
+	let suspend = async || {
+		send(
+			&app.router,
+			Method::POST,
+			&format!("/admin/clients/{}/suspend", app.api.id),
+			&[("authorization", &bearer)],
+			String::new(),
+		)
+		.await
+	};
+	let refused = suspend().await;
+	assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+	assert_eq!(refused.json()["error"], "forbidden");
+
+	app.grant_admin(claims(&access)["sub"].as_str().unwrap())
+		.await;
+	let challenged = suspend().await;
+	assert_eq!(
+		challenged.status,
+		StatusCode::UNAUTHORIZED,
+		"{}",
+		challenged.text
+	);
+	assert_eq!(
+		challenged.json()["error"],
+		"insufficient_user_authentication"
+	);
+	assert_eq!(
+		challenged.headers[header::WWW_AUTHENTICATE],
+		"Bearer error=\"insufficient_user_authentication\", acr_values=\"mfa\""
+	);
+	let detail = app.admin(&format!("/admin/clients/{}", app.api.id)).await;
+	assert_eq!(detail["status"], "active");
 }
 
 // FR-142, FR-143, FR-144

@@ -20,7 +20,7 @@ pub use authorization::{
 	DEFAULT_AUTHORIZATION_MAINTENANCE_INTERVAL,
 };
 
-use crate::audit_and_security::application::TransmitterMetadata;
+use crate::audit_and_security::application::{ClientLifecycleTypes, TransmitterMetadata};
 use crate::audit_and_security::domain::OriginContext;
 use crate::audit_and_security::infrastructure::key_management_acl::KeyManagementSetSigner;
 use crate::audit_and_security::infrastructure::postgres::{
@@ -68,10 +68,13 @@ use crate::client_registry::infrastructure::key_management_acl::{
 };
 use crate::client_registry::infrastructure::memory::InMemoryStore;
 use crate::client_registry::infrastructure::postgres::{
-	PgPool, PoolSettings, PostgresClientQueries, PostgresUnitOfWork, StorageInitError,
-	connect_pool_from_url, migrate,
+	PgPool, PoolSettings, PostgresClientQueries, PostgresOutboxStore, PostgresUnitOfWork,
+	StorageInitError, connect_pool_from_url, migrate,
 };
-use crate::client_registry::interface::http::{AppState, build_router};
+use crate::client_registry::interface::http::{
+	AppState, build_router,
+	build_router_guarding_register as build_registry_router_guarding_register,
+};
 use crate::identity_and_accounts::infrastructure::postgres::{
 	self as identity_postgres, StorageInitError as IdentityStorageInitError,
 };
@@ -124,6 +127,11 @@ pub struct Adapters {
 	/// Catálogo de algoritmos de `key-management` (ACL, FR-030): fuente de
 	/// la `AlgorithmPolicy`.
 	pub algorithm_catalog: Arc<dyn AlgorithmCatalogPort>,
+	/// Lado del relay del *outbox* del contexto (FR-102, ADR-004).
+	pub outbox: Arc<dyn OutboxStore>,
+	/// Suscriptores del *outbox*, registrados de forma estática por tipo de
+	/// evento al arranque (ADR-004).
+	pub subscribers: SubscriberRegistry,
 }
 
 impl Adapters {
@@ -132,7 +140,8 @@ impl Adapters {
 	/// HTTP estricto y administrador con token estático (D-19).
 	pub fn in_memory(config: &AppConfig) -> Self {
 		let store = InMemoryStore::new();
-		Self::with_storage(config, Arc::new(store.clone()), Arc::new(store))
+		let outbox = Arc::new(store.outbox());
+		Self::with_storage(config, Arc::new(store.clone()), Arc::new(store), outbox)
 	}
 
 	/// Almacenamiento en PostgreSQL sobre un pool ya abierto (y migrado).
@@ -140,7 +149,8 @@ impl Adapters {
 		Self::with_storage(
 			config,
 			Arc::new(PostgresUnitOfWork::new(pool.clone())),
-			Arc::new(PostgresClientQueries::new(pool)),
+			Arc::new(PostgresClientQueries::new(pool.clone())),
+			Arc::new(PostgresOutboxStore::new(pool)),
 		)
 	}
 
@@ -174,10 +184,22 @@ impl Adapters {
 		}
 	}
 
+	/// El relay del *outbox* del contexto hacia los suscriptores ya
+	/// registrados (FR-102, ADR-004).
+	pub fn outbox_relay(&self) -> Arc<OutboxRelay> {
+		let clock = self.clock.clone();
+		Arc::new(OutboxRelay::new(
+			self.outbox.clone(),
+			self.subscribers.clone(),
+			Arc::new(move || clock.now()),
+		))
+	}
+
 	fn with_storage(
 		config: &AppConfig,
 		unit_of_work: Arc<dyn UnitOfWork>,
 		queries: Arc<dyn ClientQueries>,
+		outbox: Arc<dyn OutboxStore>,
 	) -> Self {
 		Self {
 			unit_of_work,
@@ -191,6 +213,8 @@ impl Adapters {
 				config.admin_token.as_deref(),
 			)),
 			algorithm_catalog: Arc::new(InProcessAlgorithmCatalog::default()),
+			outbox,
+			subscribers: SubscriberRegistry::new(),
 		}
 	}
 }
@@ -385,13 +409,6 @@ impl AuditSecurity {
 	/// Registra el suscriptor de la copia central de `key-management` en su
 	/// registro del outbox, por cada tipo aprobado (decisión 9:
 	/// `key-management` no importa este contexto).
-	///
-	/// **No** registra el suscriptor de ciclo de vida del cliente
-	/// (`ClientLifecycleSubscriber`): `client-registry` publica con
-	/// `NoopEventPublisher`, no tiene outbox ni registro de suscriptores, y
-	/// los tipos de aviso no existen todavía; el del registro de
-	/// `key-management` no recibiría nunca esos avisos. Pendiente de
-	/// integración.
 	pub fn register_subscribers(&self, registry: SubscriberRegistry) -> SubscriberRegistry {
 		self.register_subscribers_of(OriginContext::KeyManagement, registry)
 	}
@@ -412,6 +429,21 @@ impl AuditSecurity {
 			.fold(registry, |registry, event_type| {
 				registry.subscribe(event_type, subscriber.clone())
 			})
+	}
+
+	/// Los de `client-registry` (FR-102, FR-103 de ese contexto): la copia
+	/// central y los efectos del ciclo de vida del cliente en su stream.
+	pub fn register_client_registry_subscribers(
+		&self,
+		registry: SubscriberRegistry,
+	) -> SubscriberRegistry {
+		let lifecycle = self
+			.adapters
+			.client_lifecycle_subscriber(ClientLifecycleTypes::documented());
+		lifecycle.approved_types().sorted().into_iter().fold(
+			self.register_subscribers_of(OriginContext::ClientRegistry, registry),
+			|registry, event_type| registry.subscribe(event_type, lifecycle.clone()),
+		)
 	}
 
 	/// Conecta la firma RS256 de SETs al caso de uso de `key-management`
@@ -920,6 +952,10 @@ pub fn build_app(config: &AppConfig) -> Router {
 
 /// Router con los adaptadores dados (las pruebas inyectan los suyos).
 pub fn build_app_with(config: &AppConfig, adapters: Adapters) -> Router {
+	build_router(registry_state(config, adapters))
+}
+
+fn registry_state(config: &AppConfig, adapters: Adapters) -> AppState {
 	let Adapters {
 		unit_of_work: uow,
 		queries,
@@ -930,6 +966,7 @@ pub fn build_app_with(config: &AppConfig, adapters: Adapters) -> Router {
 		publisher,
 		admin_authenticator: auth,
 		algorithm_catalog,
+		..
 	} = adapters;
 	// La política de algoritmos sale del catálogo de key-management (FR-030).
 	let registry = Arc::new(
@@ -937,7 +974,7 @@ pub fn build_app_with(config: &AppConfig, adapters: Adapters) -> Router {
 			.with_algorithm_catalog(algorithm_catalog.as_ref()),
 	);
 
-	let state = AppState {
+	AppState {
 		register: Arc::new(RegisterClient::new(
 			uow.clone(),
 			hasher.clone(),
@@ -1023,10 +1060,10 @@ pub fn build_app_with(config: &AppConfig, adapters: Adapters) -> Router {
 			clock,
 			publisher,
 		)),
-		list_audit_events: Arc::new(ListAuditEvents::new(auth, queries)),
+		list_audit_events: Arc::new(ListAuditEvents::new(auth.clone(), queries)),
+		admin_authenticator: auth,
 		max_body_bytes: config.max_body_bytes,
-	};
-	build_router(state)
+	}
 }
 
 /// Router completo: `client-registry` más `key-management` (publicación:
@@ -1044,7 +1081,7 @@ pub fn build_app_with_keys(
 	key_management: &KeyManagement,
 	issuer: &str,
 ) -> Router {
-	build_app_with_contributors(config, adapters, key_management, issuer, Vec::new())
+	key_router(config, key_management, issuer, Vec::new()).merge(build_app_with(config, adapters))
 }
 
 /// Router completo con `audit-and-security`: lo de
@@ -1054,8 +1091,9 @@ pub fn build_app_with_keys(
 /// [`AUDIT_SECURITY_EVENTS_PATH`]) y su aporte (`issuer`, `jwks_uri` y los
 /// endpoints) a `/.well-known/ssf-configuration`.
 ///
-/// `reject_blocked_ip` no se aplica aquí; lo aplica
-/// [`build_app_with_identity`] al alta abierta de cuentas.
+/// Aplica `reject_blocked_ip` a `POST /register` (FR-104 de
+/// `client-registry`); [`build_app_with_identity`] lo aplica al alta abierta
+/// de cuentas.
 pub fn build_app_with_audit(
 	config: &AppConfig,
 	adapters: Adapters,
@@ -1082,7 +1120,18 @@ fn build_app_with_audit_and(
 	);
 	let audit_router =
 		audit_http::build_router_at(audit.adapters.http_state(), AUDIT_SECURITY_EVENTS_PATH);
-	build_app_with_contributors(config, adapters, key_management, issuer, contributors)
+	// FR-104 de `client-registry`: solo `POST /register` rechaza una IP
+	// bloqueada (`route_layer`: otro método sigue siendo un 405).
+	let block_query = audit.adapters.ip_block_query();
+	let registry_router =
+		build_registry_router_guarding_register(registry_state(config, adapters), |route| {
+			route.route_layer(axum::middleware::from_fn_with_state(
+				block_query,
+				audit_http::reject_blocked_ip,
+			))
+		});
+	key_router(config, key_management, issuer, contributors)
+		.merge(registry_router)
 		.merge(audit_router)
 }
 
@@ -1191,9 +1240,10 @@ pub fn build_app_with_authorization(
 	.merge(authorization.router(key_management, identity, authentication, issuer, audit))
 }
 
-fn build_app_with_contributors(
+/// Rutas de `key-management`. `client-registry` siempre aporta sus campos al
+/// descubrimiento.
+fn key_router(
 	config: &AppConfig,
-	adapters: Adapters,
 	key_management: &KeyManagement,
 	issuer: &str,
 	extra: Vec<Arc<dyn DiscoveryContributor>>,
@@ -1202,12 +1252,7 @@ fn build_app_with_contributors(
 		ClientRegistryDiscoveryContributor::new(config.registration_endpoint.clone()),
 	)];
 	contributors.extend(extra);
-	let key_router = key_http::build_router(key_management.http_state(
-		issuer,
-		contributors,
-		config.max_body_bytes,
-	));
-	build_app_with(config, adapters).merge(key_router)
+	key_http::build_router(key_management.http_state(issuer, contributors, config.max_body_bytes))
 }
 
 /// Fallo al arrancar o al servir.
@@ -1264,7 +1309,7 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		.map_err(ServeError::KeyConfig)?
 		.to_owned();
 	// Si la base no responde o las migraciones fallan, no arranca.
-	let adapters = Adapters::from_config(&config)
+	let mut adapters = Adapters::from_config(&config)
 		.await
 		.map_err(ServeError::Storage)?;
 	// `audit-and-security`: una variable presente pero inválida (webhook,
@@ -1281,6 +1326,9 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	})
 	.await
 	.map_err(ServeError::Authorization)?;
+	// La copia central y los efectos en el stream se suscriben al outbox de
+	// `client-registry` (FR-102, FR-103).
+	adapters.subscribers = audit.register_client_registry_subscribers(adapters.subscribers);
 	// `key-management`: la clave maestra ausente o inválida no impide
 	// arrancar (FR-033); un fallo de almacenamiento o de generación, sí.
 	let mut key_adapters = KeyManagementAdapters::from_config(&config, &key_config)
@@ -1315,7 +1363,9 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	if let Some(authorization) = &authorization {
 		authorization.connect_authentication(&mut authentication);
 		authorization.connect_audit(&mut audit, &key_management, &identity, &issuer);
+		authorization.connect_client_registry(&mut adapters, &key_management, &identity, &issuer);
 	}
+	let registry_relay = adapters.outbox_relay();
 	let app = build_app_with_authorization(
 		&config,
 		adapters,
@@ -1330,6 +1380,7 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	let rotation = key_management.spawn_rotation_scheduler(POLL_INTERVAL);
 	// Relay del outbox (ADR-004): una tarea por instancia.
 	let relay = key_management.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
+	let registry_relay = spawn_relay(registry_relay, OUTBOX_POLL_INTERVAL);
 	let identity_relay = identity.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
 	let identity_background = identity.spawn_background();
 	println!(
@@ -1390,6 +1441,7 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		rotation.shutdown().await;
 	}
 	relay.shutdown().await;
+	registry_relay.shutdown().await;
 	identity_relay.shutdown().await;
 	identity_background.shutdown().await;
 	authentication_relay.shutdown().await;

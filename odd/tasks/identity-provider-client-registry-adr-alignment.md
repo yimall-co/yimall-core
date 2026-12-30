@@ -29,7 +29,7 @@ Hacer que el código de `apps/identity-provider` cumpla los ADR vigentes: ADR-00
 | ID | Tarea | Ruta | Verificación | Estado |
 | --- | --- | --- | --- | --- |
 | T-01 | Fase 1: volver asíncronos los puertos, casos de uso, adaptador en memoria, interfaz HTTP y pruebas (`async-trait`), sin tocar el adaptador PostgreSQL síncrono más allá de lo necesario para compilar | delegado (Writer trigger) | `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` | hecho (sin commit, regla del proyecto). Ruta: delegado (Writer trigger). Evidencia: `cargo fmt --check` OK; `cargo clippy --all-targets -- -D warnings` sin avisos; `cargo test` 755 pasan / 0 fallan (línea base idéntica antes y después); con PostgreSQL 17 efímero (`TEST_DATABASE_URL`) 755 pasan / 0 fallan, incluidas las 48 de `storage_contract` y 17 del adaptador. Puente temporal en `infrastructure/postgres` (`block_in_place`, exige ejecutor multihilo); `JwksFetcher` HTTP usa `spawn_blocking` (ureq bloqueante). `AdminAuthenticator`, `EventPublisher`, `Clock`, `SecretHasher` y `SecretGenerator` siguen síncronos. |
-| T-02 | Fase 2: adaptador SeaORM (entidades, traductores, transacciones, consultas sin bloqueo) y migraciones `sea-orm-migration` en `idp_client_registry`; retirar `postgres`, `r2d2`, `r2d2_postgres` y el migrador propio | delegado (Writer trigger) | pruebas de contrato contra PostgreSQL real; `grep sea_orm` solo en `infrastructure` | pendiente |
+| T-02 | Fase 2: adaptador SeaORM (entidades, traductores, transacciones, consultas sin bloqueo) y migraciones `sea-orm-migration` en `idp_client_registry`; retirar `postgres`, `r2d2`, `r2d2_postgres` y el migrador propio | delegado (Writer trigger) | pruebas de contrato contra PostgreSQL real; `grep sea_orm` solo en `infrastructure` | hecho (commit `04ecdf3`, 2026-12-09): entidades y migraciones SeaORM en `idp_client_registry`; `postgres`, `r2d2` y el migrador propio retirados. Ver *Verificación* |
 | T-03 | Documentación (`README.md`, `.env.example`, DDL de rol/`search_path`) | delegado (junto a T-02) | readback estructural | hecho. `README.md` (sección de persistencia, esquema `idp_client_registry`, `seaql_migrations` en él, DDL de ejemplo del rol dedicado como responsabilidad de operación) y `.env.example` actualizados; `Dockerfile` sin el bind de `migrations/`. DDL del rol verificado contra PostgreSQL 17 (migración con rol sin CREATE sobre la base). |
 
 ## Verificación (2026-12-09)
@@ -38,11 +38,11 @@ T-01, T-02 y T-03 hechos. `cargo fmt --check` OK; `cargo clippy --all-targets --
 
 ## Pendiente de revisión humana
 
-- Revisar y commitear los cambios (regla del proyecto: sin commits del agente).
+- Revisar los cambios. El usuario los subió en `04ecdf3` (2026-12-09); revisión humana sin registrar (2026-12-30).
 - Pérdida de la verificación de checksums de migraciones (`sea-orm-migration` no la ofrece) y migraciones en una sola transacción (si falla la 0002 se revierte también la 0001).
 - Sin TLS hacia la base (igual que antes; pregunta abierta en el README).
 - Un pánico en un handler ya no devuelve 503 (sin capa `CatchPanic`).
 - Cambio de API pública en `infrastructure::postgres` (`PgPool` es un struct; desaparecen `connect_pool`, `MIGRATIONS` y `MigrationError`).
 - `TEST_DATABASE_URL` requiere un usuario que pueda crear y borrar esquemas; `.env.local` define su propio valor, que `dotenvy` carga en las pruebas.
-- Adopción de ADR-004 (outbox) en `client-registry`: sin planificar.
+- Adopción de ADR-004 (outbox) en `client-registry`: hecha el 2026-12-30 en `identity-provider-client-registry-spec-gap.md` (T-03 y T-04).
 - Espejo Engram `odd/identity-provider-client-registry-adr-alignment/tasks`: pendiente.

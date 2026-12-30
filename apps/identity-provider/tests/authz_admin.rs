@@ -34,8 +34,12 @@ use identity_provider::authorization::infrastructure::{
 	CachingClientKeys, OsEntropy, RustCryptoClientJose,
 };
 use identity_provider::authorization::interface::http::*;
-use identity_provider::client_registry::application::ports::JwksFetcher;
+use identity_provider::client_registry::application::ports::{
+	AdminAuthError, AdminAuthenticator, JwksFetcher,
+};
 use identity_provider::client_registry::domain::{AbsoluteUrl, Jwks};
+use identity_provider::client_registry::infrastructure::admin_auth::StaticTokenAdminAuthenticator;
+use identity_provider::client_registry::infrastructure::authorization_acl::AccessTokenAdminAuthenticator;
 use identity_provider::identity_and_accounts::application::CheckAdministrator;
 use identity_provider::identity_and_accounts::application::ports::AdministratorQuery;
 use identity_provider::identity_and_accounts::domain::{
@@ -968,6 +972,85 @@ async fn a_malformed_request_is_invalid(w: World) {
 	assert!(w.backend.admin_events().await.is_empty());
 }
 
+/// FR-070 and FR-096 of `client-registry`: its administration API accepts the
+/// static token and the access token of an active administrator with `mfa`.
+async fn the_client_registry_recognises_the_administrator(w: World) {
+	let static_token = "token-de-administracion-0123456789";
+	let authenticator = AccessTokenAdminAuthenticator::new(
+		Arc::new(StaticTokenAdminAuthenticator::new(Some(static_token))),
+		AdministratorAuthentication::new(
+			w.introspection.clone(),
+			Arc::new(IdentityAdministrators::new(CheckAdministrator::new(
+				w.roles.clone(),
+			))),
+		),
+	);
+	let check = async |token: &str| {
+		authenticator
+			.authenticate(Some(&format!("Bearer {token}")))
+			.await
+	};
+	let admin = w.admin().await;
+	assert_eq!(check(&admin).await, Ok(()));
+	assert_eq!(check(static_token).await, Ok(()));
+
+	let password_only = w
+		.token(Spec {
+			client: "console",
+			sub: Some(ADMIN),
+			acr: Acr::Pwd,
+			..Spec::default()
+		})
+		.await;
+	assert_eq!(
+		check(&password_only).await,
+		Err(AdminAuthError::InsufficientUserAuthentication)
+	);
+	let person = w.token(Spec::default()).await;
+	assert_eq!(check(&person).await, Err(AdminAuthError::Forbidden));
+	let client = w
+		.token(Spec {
+			sub: None,
+			..Spec::default()
+		})
+		.await;
+	assert_eq!(check(&client).await, Err(AdminAuthError::Forbidden));
+	// Not directed to the issuer: handed to a resource server.
+	let elsewhere = w
+		.token(Spec {
+			client: "console",
+			sub: Some(ADMIN),
+			scopes: "profile",
+			..Spec::default()
+		})
+		.await;
+	assert_eq!(
+		check(&elsewhere).await,
+		Err(AdminAuthError::Unauthenticated)
+	);
+	assert_eq!(check("nada").await, Err(AdminAuthError::Unauthenticated));
+	assert_eq!(
+		authenticator.authenticate(None).await,
+		Err(AdminAuthError::Unauthenticated)
+	);
+
+	// Without its dependency nobody gets in, except with the static token.
+	w.roles.down.store(true, Ordering::SeqCst);
+	assert_eq!(check(&admin).await, Err(AdminAuthError::Unavailable));
+	assert_eq!(check(static_token).await, Ok(()));
+	w.roles.down.store(false, Ordering::SeqCst);
+
+	// Role, state and expiry are looked at on every request.
+	w.roles.admins.lock().unwrap().insert(
+		ADMIN.to_owned(),
+		AdministratorStanding {
+			state: IdentityState::Deactivated,
+			role: AdminRole::Granted,
+		},
+	);
+	assert_eq!(check(&admin).await, Err(AdminAuthError::Forbidden));
+}
+
 /// FR-120, BR-027.
 async fn without_a_dependency_nothing_is_done(w: World) {
 	let victim = w.token(Spec::default()).await;
@@ -1016,4 +1099,5 @@ suite!(
 	only_an_administrator_with_mfa_operates,
 	a_malformed_request_is_invalid,
 	without_a_dependency_nothing_is_done,
+	the_client_registry_recognises_the_administrator,
 );

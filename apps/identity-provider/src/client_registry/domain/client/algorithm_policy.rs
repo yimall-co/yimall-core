@@ -1,4 +1,4 @@
-//! Política de algoritmos del dominio (D-3, D-4, D-5) y catálogo de
+//! Política de algoritmos del dominio (D-3, D-4) y catálogo de
 //! algoritmos que aporta `key-management` (FR-030).
 
 use std::collections::{BTreeSet, HashSet};
@@ -27,8 +27,6 @@ pub struct AlgorithmCatalog {
 ///   así que cualquier solicitud de cifrado se rechaza hasta configurarlos.
 /// - Firma de userinfo y request objects (OQ-004, D-4): `none`, `RS256`,
 ///   `ES256`.
-/// - `http` en `post_logout_redirect_uris` de clientes confidenciales
-///   (OQ-030, D-5): rechazado por defecto.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlgorithmPolicy {
 	signing_algs: HashSet<SigningAlg>,
@@ -36,11 +34,10 @@ pub struct AlgorithmPolicy {
 	encryption_encs: BTreeSet<String>,
 	default_enc: String,
 	optional_signing_algs: HashSet<OptionalSigningAlg>,
-	allow_http_post_logout_for_confidential: bool,
 }
 
 impl AlgorithmPolicy {
-	/// Política del MVP (valores por defecto de D-3, D-4 y D-5).
+	/// Política del MVP (valores por defecto de D-3 y D-4).
 	pub fn default_mvp() -> Self {
 		Self {
 			signing_algs: HashSet::from([SigningAlg::Rs256, SigningAlg::Es256]),
@@ -52,7 +49,6 @@ impl AlgorithmPolicy {
 				OptionalSigningAlg::Signed(SigningAlg::Rs256),
 				OptionalSigningAlg::Signed(SigningAlg::Es256),
 			]),
-			allow_http_post_logout_for_confidential: false,
 		}
 	}
 
@@ -125,11 +121,6 @@ impl AlgorithmPolicy {
 		self
 	}
 
-	pub fn with_allow_http_post_logout_for_confidential(mut self, allow: bool) -> Self {
-		self.allow_http_post_logout_for_confidential = allow;
-		self
-	}
-
 	pub fn allows_encryption_alg(&self, alg: &str) -> bool {
 		self.encryption_algs.contains(alg)
 	}
@@ -144,10 +135,6 @@ impl AlgorithmPolicy {
 
 	pub fn allows_optional_signing_alg(&self, alg: OptionalSigningAlg) -> bool {
 		self.optional_signing_algs.contains(&alg)
-	}
-
-	pub fn allow_http_post_logout_for_confidential(&self) -> bool {
-		self.allow_http_post_logout_for_confidential
 	}
 }
 
@@ -181,12 +168,6 @@ mod tests {
 		assert!(policy.allows_optional_signing_alg(OptionalSigningAlg::Signed(SigningAlg::Es256)));
 	}
 
-	// D-5: http en post_logout_redirect_uris de confidenciales
-	#[test]
-	fn default_mvp_rejects_http_post_logout_for_confidential_clients() {
-		assert!(!AlgorithmPolicy::default_mvp().allow_http_post_logout_for_confidential());
-	}
-
 	fn catalog() -> AlgorithmCatalog {
 		let strings = |values: &[&str]| values.iter().map(|v| (*v).to_owned()).collect();
 		AlgorithmCatalog {
@@ -215,7 +196,6 @@ mod tests {
 		}
 		assert!(!policy.allows_encryption_enc("A192GCM"));
 		assert_eq!(policy.default_enc(), "A128CBC-HS256");
-		assert!(!policy.allow_http_post_logout_for_confidential());
 	}
 
 	// BR-011: none no es una firma del ID token ni de private_key_jwt
@@ -256,15 +236,13 @@ mod tests {
 			.clone()
 			.with_encryption(["RSA-OAEP"], ["A128CBC-HS256", "A256GCM"])
 			.with_default_enc("A256GCM")
-			.with_optional_signing_algs([OptionalSigningAlg::None])
-			.with_allow_http_post_logout_for_confidential(true);
+			.with_optional_signing_algs([OptionalSigningAlg::None]);
 		assert!(tuned.allows_encryption_alg("RSA-OAEP"));
 		assert!(!tuned.allows_encryption_alg("RSA1_5"));
 		assert!(tuned.allows_encryption_enc("A256GCM"));
 		assert_eq!(tuned.default_enc(), "A256GCM");
 		assert!(tuned.allows_optional_signing_alg(OptionalSigningAlg::None));
 		assert!(!tuned.allows_optional_signing_alg(OptionalSigningAlg::Signed(SigningAlg::Rs256)));
-		assert!(tuned.allow_http_post_logout_for_confidential());
 		assert!(!base.allows_encryption_alg("RSA-OAEP"));
 	}
 }

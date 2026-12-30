@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use super::admin_command::AdminClientCommand;
+use super::admin_error::AdminError;
 use super::config::RegistryConfig;
 use super::ports::{
 	AdminAuthenticator, ClientSecret, Clock, DomainEvent, EventPublisher, SecretGenerator,
@@ -18,7 +19,7 @@ use super::ports::{
 use super::queries::ClientSummary;
 use super::support::{load_client, publish_after_commit, record_audit};
 use crate::client_registry::domain::{Actor, Client, ClientId};
-use crate::shared_kernel::{DomainError, Timestamp};
+use crate::shared_kernel::Timestamp;
 
 /// Piezas comunes de los casos de uso de administración sobre un cliente.
 struct AdminClientMutation {
@@ -44,8 +45,11 @@ impl AdminClientMutation {
 	}
 
 	/// FR-070: sin administrador autenticado no se ejecuta nada.
-	fn authenticate(&self, authorization_header: Option<&str>) -> Result<(), DomainError> {
-		self.authenticator.authenticate(authorization_header)
+	async fn authenticate(&self, authorization_header: Option<&str>) -> Result<(), AdminError> {
+		self.authenticator
+			.authenticate(authorization_header)
+			.await?;
+		Ok(())
 	}
 
 	/// Carga el cliente, aplica `mutate` (que llama al método del agregado),
@@ -54,8 +58,8 @@ impl AdminClientMutation {
 	async fn apply(
 		&self,
 		raw_client_id: &str,
-		mutate: impl FnOnce(&mut Client, Timestamp) -> Result<(), DomainError>,
-	) -> Result<Client, DomainError> {
+		mutate: impl FnOnce(&mut Client, Timestamp) -> Result<(), AdminError>,
+	) -> Result<Client, AdminError> {
 		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
 		let mut client = load_client(&mut *tx, raw_client_id).await?;
@@ -76,7 +80,7 @@ impl AdminClientMutation {
 // ---- Estado (US-017) -------------------------------------------------------
 
 /// Suspende un cliente activo (FR-075, BR-009). Una transición que no existe
-/// → `Conflict` (FR-079, FR-078).
+/// → `InvalidStateTransition` (FR-079, FR-078).
 pub struct SuspendClient {
 	mutation: AdminClientMutation,
 }
@@ -96,12 +100,15 @@ impl SuspendClient {
 	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
-	) -> Result<ClientSummary, DomainError> {
-		self.mutation.authenticate(command.authorization_header)?;
+	) -> Result<ClientSummary, AdminError> {
+		self.mutation
+			.authenticate(command.authorization_header)
+			.await?;
 		let client = self
 			.mutation
 			.apply(command.client_id, |client, now| {
-				client.suspend(now, Actor::Administrator)
+				client.suspend(now, Actor::Administrator)?;
+				Ok(())
 			})
 			.await?;
 		Ok(ClientSummary::from_client(&client))
@@ -128,12 +135,15 @@ impl ReactivateClient {
 	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
-	) -> Result<ClientSummary, DomainError> {
-		self.mutation.authenticate(command.authorization_header)?;
+	) -> Result<ClientSummary, AdminError> {
+		self.mutation
+			.authenticate(command.authorization_header)
+			.await?;
 		let client = self
 			.mutation
 			.apply(command.client_id, |client, now| {
-				client.reactivate(now, Actor::Administrator)
+				client.reactivate(now, Actor::Administrator)?;
+				Ok(())
 			})
 			.await?;
 		Ok(ClientSummary::from_client(&client))
@@ -161,12 +171,15 @@ impl RevokeClient {
 	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
-	) -> Result<ClientSummary, DomainError> {
-		self.mutation.authenticate(command.authorization_header)?;
+	) -> Result<ClientSummary, AdminError> {
+		self.mutation
+			.authenticate(command.authorization_header)
+			.await?;
 		let client = self
 			.mutation
 			.apply(command.client_id, |client, now| {
-				client.revoke(now, Actor::Administrator)
+				client.revoke(now, Actor::Administrator)?;
+				Ok(())
 			})
 			.await?;
 		Ok(ClientSummary::from_client(&client))
@@ -176,8 +189,8 @@ impl RevokeClient {
 // ---- Nivel de confianza (US-018) -------------------------------------------
 
 /// Promueve un cliente tercero a propio y recorta sus scopes al nuevo nivel
-/// (FR-080, FR-082, BR-001). Ya propio o revocado → `Conflict` (D-12,
-/// FR-078).
+/// (FR-080, FR-082, BR-001). Ya propio o revocado →
+/// `InvalidStateTransition` (D-12, FR-078).
 pub struct PromoteClient {
 	mutation: AdminClientMutation,
 	config: Arc<RegistryConfig>,
@@ -200,13 +213,16 @@ impl PromoteClient {
 	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
-	) -> Result<ClientSummary, DomainError> {
-		self.mutation.authenticate(command.authorization_header)?;
+	) -> Result<ClientSummary, AdminError> {
+		self.mutation
+			.authenticate(command.authorization_header)
+			.await?;
 		let catalog = &self.config.scope_catalog;
 		let client = self
 			.mutation
 			.apply(command.client_id, |client, now| {
-				client.promote(catalog, now, Actor::Administrator)
+				client.promote(catalog, now, Actor::Administrator)?;
+				Ok(())
 			})
 			.await?;
 		Ok(ClientSummary::from_client(&client))
@@ -214,8 +230,8 @@ impl PromoteClient {
 }
 
 /// Degrada un cliente propio a tercero y recorta sus scopes a los base
-/// (FR-081, FR-082, BR-021). Ya tercero o revocado → `Conflict` (D-12,
-/// FR-078).
+/// (FR-081, FR-082, BR-021). Ya tercero o revocado →
+/// `InvalidStateTransition` (D-12, FR-078).
 pub struct DemoteClient {
 	mutation: AdminClientMutation,
 	config: Arc<RegistryConfig>,
@@ -238,13 +254,16 @@ impl DemoteClient {
 	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
-	) -> Result<ClientSummary, DomainError> {
-		self.mutation.authenticate(command.authorization_header)?;
+	) -> Result<ClientSummary, AdminError> {
+		self.mutation
+			.authenticate(command.authorization_header)
+			.await?;
 		let catalog = &self.config.scope_catalog;
 		let client = self
 			.mutation
 			.apply(command.client_id, |client, now| {
-				client.demote(catalog, now, Actor::Administrator)
+				client.demote(catalog, now, Actor::Administrator)?;
+				Ok(())
 			})
 			.await?;
 		Ok(ClientSummary::from_client(&client))
@@ -274,8 +293,9 @@ impl RotatedClientSecret {
 
 /// Rota el `client_secret` de un cliente con `client_secret_basic` o
 /// `client_secret_post`: genera uno nuevo, lo devuelve una sola vez e invalida
-/// el anterior de inmediato (FR-083, BR-007). Un cliente sin secreto,
-/// suspendido o revocado → `Conflict` (FR-084, D-12).
+/// el anterior de inmediato (FR-083, BR-007). Un cliente sin secreto →
+/// `ClientHasNoSecret` (FR-084); suspendido o revocado →
+/// `InvalidStateTransition` (D-12).
 pub struct RotateClientSecretByAdmin {
 	mutation: AdminClientMutation,
 	hasher: Arc<dyn SecretHasher>,
@@ -301,16 +321,28 @@ impl RotateClientSecretByAdmin {
 	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
-	) -> Result<RotatedClientSecret, DomainError> {
-		self.mutation.authenticate(command.authorization_header)?;
-		let client_secret = self.generator.client_secret()?;
-		let new_hash = self.hasher.hash_client_secret(client_secret.expose())?;
+	) -> Result<RotatedClientSecret, AdminError> {
+		self.mutation
+			.authenticate(command.authorization_header)
+			.await?;
+		let mut issued = None;
 		let client = self
 			.mutation
 			.apply(command.client_id, |client, now| {
-				client.rotate_secret(new_hash, now, Actor::Administrator)
+				// FR-084: no lo condiciona al estado y no se genera ningún
+				// secreto.
+				if !client.metadata().token_endpoint_auth_method().uses_secret() {
+					return Err(AdminError::ClientHasNoSecret);
+				}
+				let client_secret = self.generator.client_secret()?;
+				let new_hash = self.hasher.hash_client_secret(client_secret.expose())?;
+				client.rotate_secret(new_hash, now, Actor::Administrator)?;
+				issued = Some(client_secret);
+				Ok(())
 			})
 			.await?;
+		let client_secret = issued
+			.ok_or_else(|| AdminError::Unavailable("la rotación no generó secreto".to_owned()))?;
 		Ok(RotatedClientSecret {
 			client_id: client.id().clone(),
 			client_secret,

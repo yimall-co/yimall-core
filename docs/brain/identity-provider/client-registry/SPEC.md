@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.10.2 |
+| Versión | 0.10.3 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-09 |
+| Última actualización | 2026-12-30 |
 | Relacionado | [README del Identity Provider](../README.md), [README del resource-server](../../resource-server/README.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
@@ -612,9 +612,9 @@ sequenceDiagram
 
 ### Requisitos → historias de usuario
 
-Historias `ready` (15): US-001, US-003, US-006, US-007, US-009, US-010, US-011, US-014, US-015, US-016, US-017, US-019, US-020, US-021, US-025.
+Historias `ready` (17): US-001, US-003, US-006, US-007, US-009, US-010, US-011, US-014, US-015, US-016, US-017, US-019, US-020, US-021, US-023, US-024, US-025.
 
-Historias `draft` (10): US-002, US-004, US-005, US-008, US-012, US-013, US-018, US-022, US-023, US-024.
+Historias `draft` (8): US-002, US-004, US-005, US-008, US-012, US-013, US-018, US-022.
 
 | Requisito | Historias de usuario | Estado |
 |---|---|---|
@@ -792,3 +792,4 @@ Historias `draft` (10): US-002, US-004, US-005, US-008, US-012, US-013, US-018, 
 | 0.10.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). Añadidos FR-100 (`ssf.manage` en clientes confidenciales de cualquier nivel), FR-101 (`client_credentials` con `ssf.manage` sin initial access token), FR-102 (publicación de eventos de seguridad por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-103 (avisos de suspensión, reactivación, revocación y eliminación a `audit-and-security`), FR-104 y FR-105 (bloqueo global de IP en el endpoint de registro, con falla abierta), FR-106 (cabeceras de seguridad comunes), BR-023 a BR-025 y OQ-035. Modificados BR-002, BR-003 y BR-021 (excepción de `ssf.manage`), FR-021 y FR-037. Actualizados actores, glosario, dependencias, casos límite, interfaces, entrega y trazabilidad. US-002, US-004, US-005, US-008, US-012 y US-018 pasan a `draft` pendientes de re-aprobación; añadidas US-024 y US-025 | Usuario y Claude |
 | 0.10.1 | 2026-12-08 | Respuesta a OQ-035 (Usuario, 2026-12-08): lo garantizan el registro y `authorization`. Modificados FR-101 (`client_credentials` sin initial access token solo si el scope registrado es exactamente `ssf.manage`), BR-002 y BR-003; añadido FR-107 (la consulta interna incluye el origen del registro, para FR-145 de `authorization`). El usuario aprueba las inferencias de la v0.10.0: fuente añadida en FR-021, FR-037, FR-103 y BR-023, sin cambio de comportamiento. US-025 actualizada y pasa a `ready` | Usuario y Claude |
 | 0.10.2 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
+| 0.10.3 | 2026-12-30 | US-023 y US-024 pasan de `draft` a `ready` (Usuario, 2026-12-30). Sin cambios de comportamiento. | Usuario |

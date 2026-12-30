@@ -17,11 +17,14 @@ use sea_orm::ConnectionTrait;
 use super::backends::{PgBackend, sqlstate, test_database_url};
 use super::support::{CLIENT_A, audit_event, client_id, simple_client, token};
 
-const TABLES: [&str; 4] = [
+const TABLES: [&str; 7] = [
 	"clients",
 	"initial_access_tokens",
 	"audit_events",
 	"registration_attempts",
+	"outbox",
+	"outbox_confirmations",
+	"outbox_failed_events",
 ];
 
 async fn seed_audit_event(backend: &PgBackend) {
@@ -88,14 +91,14 @@ pg_tests! {
 			0
 		);
 		// tablas de negocio + historial, y nada más
-		assert_eq!(backend.count(&tables_in(schema)).await, 5);
-		// la secuencia de bigserial también cae en el esquema
+		assert_eq!(backend.count(&tables_in(schema)).await, 8);
+		// las secuencias de bigserial también caen en el esquema
 		assert_eq!(
 			backend.count(&format!(
 				"SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
 				 WHERE c.relkind = 'S' AND n.nspname = '{schema}'"
 			)).await,
-			2
+			4
 		);
 	},
 
@@ -127,7 +130,7 @@ pg_tests! {
 			))
 			.await;
 		assert_eq!(applied, i64::try_from(migration_count()).unwrap());
-		assert_eq!(migration_count(), 4);
+		assert_eq!(migration_count(), 5);
 	},
 
 	// una base más adelantada que el código (migración aplicada que este
@@ -153,7 +156,7 @@ pg_tests! {
 		for result in [results.0, results.1, results.2, results.3] {
 			result.expect("migración");
 		}
-		assert_eq!(backend.count(&tables_in(&backend.schema)).await, 5);
+		assert_eq!(backend.count(&tables_in(&backend.schema)).await, 8);
 		assert_eq!(
 			backend.count(&format!("SELECT count(*) FROM \"{}\".seaql_migrations", backend.schema)).await,
 			i64::try_from(migration_count()).unwrap(),
@@ -400,7 +403,7 @@ async fn the_default_schema_holds_tables_and_migration_history_and_public_stays_
 	db.execute_unprepared(&format!("DROP SCHEMA \"{SCHEMA}\" CASCADE"))
 		.await
 		.unwrap();
-	assert_eq!(in_schema, 5);
+	assert_eq!(in_schema, 8);
 	assert_eq!(history, 1);
 	assert_eq!(public_after, public_before, "no se creó nada en public");
 }

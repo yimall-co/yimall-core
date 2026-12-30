@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | En curso |
+| Estado | T-01..T-14 implementadas y en el repositorio (`4e29285`, 2026-12-25); revisión humana sin registrar |
 | Fecha de inicio | 2026-12-23 |
 | Fuente | `docs/brain/identity-provider/authorization/SPEC.md` v0.8.2 y sus 25 US |
 | Espejo Engram | Pendiente: herramientas Engram no disponibles |
@@ -73,7 +73,7 @@ No hay IDP-ADR.
 ## Observaciones para revisar
 
 - A-01. Divergencia previa con ADR-002: un solo rol de `IDP_DATABASE_URL` para todos los esquemas (el ADR pide rol SQL dedicado por contexto).
-- A-02. `client-registry` publica con un publicador `Noop` (señalado en ADR-004): los avisos de suspensión no llegan; se suple con D-05.
+- A-02. `client-registry` publica con un publicador `Noop` (señalado en ADR-004): los avisos de suspensión no llegan; se suple con D-05. **Actualización (2026-12-30):** `client-registry` ya publica por su outbox; `authorization` sigue con D-05 y no se suscribe.
 - A-03. FR-107 y FR-136 no tienen todavía emisor real (identity no cambia estados; consent no existe): se entregan los casos de uso de entrada con pruebas.
 - A-04. `prompt=create` termina en la pantalla de authentication «registro no disponible».
 - A-05. T-01: queda el archivo temporal `apps/identity-provider/tests/client_registry_zz_red.rs` (una línea de comentario); `rm` está denegado por las reglas, **borrarlo a mano**.
@@ -156,11 +156,13 @@ Ruta: cada tarea, delegada a un escritor (2+ archivos no triviales). Verificaci�
 
 ## Siguiente paso
 
-Revisión humana (ver *Resumen para revisión*). No hay commits; no queda ninguna tarea de implementación abierta.
+Revisión humana (ver *Resumen para revisión*). No queda ninguna tarea de implementación abierta.
+
+Actualización (2026-12-30): el usuario subió todo el contexto en un único commit de respaldo, `4e29285` (198 archivos), ya presente en `main` y `develop`; los commits sugeridos más abajo no se hicieron por separado.
 
 ## Resumen para revisión
 
-**Estado:** T-01 a T-14 implementadas y sin commits. Última verificación (2026-12-23, PostgreSQL real): `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --no-fail-fast` con 3292 superadas, 0 fallidas y 0 omitidas. Los resultados RED/GREEN de cada tarea están en *Evidencia*; en T-06 y en buena parte de T-13 no se observó RED.
+**Estado:** T-01 a T-14 implementadas (commit `4e29285`). Última verificación (2026-12-23, PostgreSQL real): `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --no-fail-fast` con 3292 superadas, 0 fallidas y 0 omitidas. Los resultados RED/GREEN de cada tarea están en *Evidencia*; en T-06 y en buena parte de T-13 no se observó RED.
 
 **Antes de desplegar (bloqueos funcionales):**
 1. Los clientes de terceros no pueden completar el flujo: el consentimiento es provisional (D-03) hasta que exista `consent-and-grants`.
@@ -193,7 +195,7 @@ Revisión humana (ver *Resumen para revisión*). No hay commits; no queda ningun
 
 **Limpieza pendiente (manual):** borrar `apps/identity-provider/tests/client_registry_zz_red.rs` (A-05).
 
-**Commits sugeridos** (no realizados): requisitos previos de `client-registry`; `authorization` (dominio, persistencia y ACL); endpoints; cambios de `authentication` para el retorno; integración en `app.rs` y `audit-and-security`.
+**Commits sugeridos** (no realizados; todo entró junto en `4e29285`): requisitos previos de `client-registry`; `authorization` (dominio, persistencia y ACL); endpoints; cambios de `authentication` para el retorno; integración en `app.rs` y `audit-and-security`.
 
 **Engram:** copia espejo pendiente; las herramientas de memoria no están disponibles en esta sesión.
 

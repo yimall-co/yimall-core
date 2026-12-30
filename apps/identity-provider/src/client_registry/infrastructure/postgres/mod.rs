@@ -15,6 +15,9 @@
 //!   confirmado por la primera, así que un initial access token solo se
 //!   consume una vez (FR-009, FR-010). El límite por IP se serializa por
 //!   dirección con `pg_advisory_xact_lock`.
+//! - *Outbox* (ADR-004): los eventos de FR-102 se insertan en la misma
+//!   transacción que el cliente y la auditoría; [`PostgresOutboxStore`] es el
+//!   lado del relay.
 //! - Lecturas ([`PostgresClientQueries`]): sentencias sueltas, sin
 //!   transacción ni `FOR UPDATE`.
 //! - Los errores de la base se convierten en `DomainError::Unavailable` sin
@@ -34,6 +37,7 @@ mod codec;
 mod entity;
 mod error;
 mod migration;
+mod outbox;
 mod pool;
 mod queries;
 mod session;
@@ -43,6 +47,7 @@ mod transaction;
 
 pub use error::StorageInitError;
 pub use migration::migration_count;
+pub use outbox::PostgresOutboxStore;
 pub use pool::{
 	PgPool, PoolSettings, SCHEMA, connect_pool_from_url, connect_pool_in_schema, migrate,
 };

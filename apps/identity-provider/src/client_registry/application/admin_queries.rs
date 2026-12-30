@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use super::admin_command::AdminClientCommand;
+use super::admin_error::AdminError;
 use super::ports::AdminAuthenticator;
 use super::queries::{AuditEventView, ClientDetail, ClientQueries, ClientSummary};
 use super::support::parse_client_id;
-use crate::shared_kernel::DomainError;
 
 /// Lista de clientes con su resumen (FR-073), también los revocados (BR-010).
 pub struct ListClients {
@@ -31,9 +31,11 @@ impl ListClients {
 	pub async fn handle(
 		&self,
 		authorization_header: Option<&str>,
-	) -> Result<Vec<ClientSummary>, DomainError> {
-		self.authenticator.authenticate(authorization_header)?;
-		self.queries.list_clients().await
+	) -> Result<Vec<ClientSummary>, AdminError> {
+		self.authenticator
+			.authenticate(authorization_header)
+			.await?;
+		Ok(self.queries.list_clients().await?)
 	}
 }
 
@@ -58,14 +60,15 @@ impl GetClientDetail {
 	pub async fn handle(
 		&self,
 		command: AdminClientCommand<'_>,
-	) -> Result<ClientDetail, DomainError> {
+	) -> Result<ClientDetail, AdminError> {
 		self.authenticator
-			.authenticate(command.authorization_header)?;
+			.authenticate(command.authorization_header)
+			.await?;
 		let id = parse_client_id(command.client_id)?;
 		self.queries
 			.get_client(&id)
 			.await?
-			.ok_or_else(|| DomainError::not_found("el cliente no existe"))
+			.ok_or(AdminError::NotFound)
 	}
 }
 
@@ -90,8 +93,10 @@ impl ListAuditEvents {
 	pub async fn handle(
 		&self,
 		authorization_header: Option<&str>,
-	) -> Result<Vec<AuditEventView>, DomainError> {
-		self.authenticator.authenticate(authorization_header)?;
-		self.queries.list_audit_events().await
+	) -> Result<Vec<AuditEventView>, AdminError> {
+		self.authenticator
+			.authenticate(authorization_header)
+			.await?;
+		Ok(self.queries.list_audit_events().await?)
 	}
 }

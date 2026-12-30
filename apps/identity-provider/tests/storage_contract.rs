@@ -17,6 +17,8 @@
 mod storage_contract {
 	pub mod backends;
 	pub mod contract;
+	pub mod outbox_contract;
+	pub mod outbox_postgres;
 	pub mod postgres_only;
 	pub mod support;
 }
@@ -75,3 +77,72 @@ contract_tests!(
 	client_queries_list_and_detail,
 	queries_are_safe_to_share_between_threads,
 );
+
+/// El contrato del *outbox* (puerto de escritura y almacén del relay),
+/// contra memoria y PostgreSQL.
+macro_rules! outbox_contract_tests {
+	($($name:ident),+ $(,)?) => {
+		mod outbox_memory {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let backend = MemoryBackend::new();
+					let outbox = backend.outbox();
+					storage_contract::outbox_contract::$name(backend.uow(), &outbox).await;
+				}
+			)+
+		}
+
+		mod outbox_postgres_contract {
+			use super::*;
+			$(
+				#[tokio::test(flavor = "multi_thread")]
+				async fn $name() {
+					let Some(backend) = PgBackend::connect_or_skip(stringify!($name)).await else {
+						return;
+					};
+					storage_contract::outbox_contract::$name(backend.uow(), backend.outbox())
+						.await;
+				}
+			)+
+		}
+	};
+}
+
+outbox_contract_tests!(
+	an_enqueued_event_is_stored_with_its_fields_and_a_unique_id,
+	a_dropped_transaction_leaves_no_event_and_no_client,
+	a_commit_stores_client_audit_and_event_together,
+	only_the_head_of_each_aggregate_is_claimed,
+	a_claimed_head_is_not_given_to_another_batch,
+	types_and_exclusions_filter_the_heads_without_unblocking_the_aggregate,
+	confirm_set_aside_and_remove_apply_on_commit,
+	a_rolled_back_batch_discards_its_writes,
+);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn outbox_relay_memory() {
+	let backend = MemoryBackend::new();
+	let store: std::sync::Arc<dyn identity_provider::outbox::OutboxStore> =
+		std::sync::Arc::new(backend.outbox());
+	storage_contract::outbox_contract::the_relay_delivers_in_aggregate_order_and_sets_poisoned_events_aside(
+		backend.uow(),
+		store,
+	)
+	.await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn outbox_relay_postgres() {
+	let Some(backend) = PgBackend::connect_or_skip("outbox_relay_postgres").await else {
+		return;
+	};
+	let store: std::sync::Arc<dyn identity_provider::outbox::OutboxStore> =
+		std::sync::Arc::new(backend.another_outbox());
+	storage_contract::outbox_contract::the_relay_delivers_in_aggregate_order_and_sets_poisoned_events_aside(
+		backend.uow(),
+		store,
+	)
+	.await;
+}

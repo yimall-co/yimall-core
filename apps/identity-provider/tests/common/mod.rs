@@ -18,14 +18,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use identity_provider::client_registry::application::ports::{
-	AdminAuthenticator, ClientSecret, Clock, EventPublisher, InitialAccessTokenValue, JwksFetcher,
-	RegistrationAccessToken, SecretGenerator, SecretHasher, Transaction, UnitOfWork,
+	AdminAuthError, AdminAuthenticator, ClientSecret, Clock, EventPublisher,
+	InitialAccessTokenValue, JwksFetcher, RegistrationAccessToken, SecretGenerator, SecretHasher,
+	Transaction, UnitOfWork,
 };
 use identity_provider::client_registry::application::queries::{
 	AuditEventView, ClientDetail, ClientQueries, ClientSummary,
 };
 use identity_provider::client_registry::application::{
-	AdminClientCommand, ClientInformation, DeleteClientRegistration,
+	AdminClientCommand, AdminError, ClientInformation, DeleteClientRegistration,
 	DeleteClientRegistrationCommand, DemoteClient, GetClientConfiguration,
 	GetClientConfigurationQuery, GetClientDetail, IssueInitialAccessToken, ListAuditEvents,
 	ListClients, LookupClient, PromoteClient, ReactivateClient, RegisterClient,
@@ -246,6 +247,8 @@ impl JwksFetcher for FakeJwksFetcher {
 pub const ADMIN_AUTH: &str = "Bearer admin-test-token";
 /// Credencial de un usuario autenticado que NO es administrador.
 pub const USER_AUTH: &str = "Bearer user-test-token";
+/// Credencial de un administrador que se autenticó sin `mfa` (FR-096).
+pub const ADMIN_WITHOUT_MFA_AUTH: &str = "Bearer admin-sin-mfa-test-token";
 
 /// ACL falsa hacia `identity-and-accounts` (FR-070): sin credencial →
 /// `Unauthenticated`; un usuario que no es administrador → `Forbidden`.
@@ -261,13 +264,15 @@ impl TestAdminAuthenticator {
 	}
 }
 
+#[async_trait]
 impl AdminAuthenticator for TestAdminAuthenticator {
-	fn authenticate(&self, authorization: Option<&str>) -> Result<(), DomainError> {
+	async fn authenticate(&self, authorization: Option<&str>) -> Result<(), AdminAuthError> {
 		self.calls.fetch_add(1, Ordering::SeqCst);
 		match authorization {
 			Some(ADMIN_AUTH) => Ok(()),
-			Some(USER_AUTH) => Err(DomainError::forbidden("no es administrador")),
-			_ => Err(DomainError::unauthenticated("falta la credencial")),
+			Some(USER_AUTH) => Err(AdminAuthError::Forbidden),
+			Some(ADMIN_WITHOUT_MFA_AUTH) => Err(AdminAuthError::InsufficientUserAuthentication),
+			_ => Err(AdminAuthError::Unauthenticated),
 		}
 	}
 }
@@ -957,41 +962,46 @@ pub fn assert_invalid_software_statement<T: Debug>(result: Result<T, DomainError
 }
 
 #[track_caller]
-pub fn assert_unauthenticated<T: Debug>(result: Result<T, DomainError>) {
+pub fn assert_unauthenticated<T: Debug, E: Into<AdminError>>(result: Result<T, E>) {
+	let result = result.map_err(Into::into);
 	assert!(
-		matches!(result, Err(DomainError::Unauthenticated { .. })),
+		matches!(result, Err(AdminError::Unauthenticated)),
 		"se esperaba Unauthenticated (401), llegó {result:?}"
 	);
 }
 
 #[track_caller]
-pub fn assert_forbidden<T: Debug>(result: Result<T, DomainError>) {
+pub fn assert_forbidden<T: Debug, E: Into<AdminError>>(result: Result<T, E>) {
+	let result = result.map_err(Into::into);
 	assert!(
-		matches!(result, Err(DomainError::Forbidden { .. })),
+		matches!(result, Err(AdminError::Forbidden)),
 		"se esperaba Forbidden (403), llegó {result:?}"
 	);
 }
 
 #[track_caller]
-pub fn assert_not_found<T: Debug>(result: Result<T, DomainError>) {
+pub fn assert_not_found<T: Debug, E: Into<AdminError>>(result: Result<T, E>) {
+	let result = result.map_err(Into::into);
 	assert!(
-		matches!(result, Err(DomainError::NotFound { .. })),
+		matches!(result, Err(AdminError::NotFound)),
 		"se esperaba NotFound (404), llegó {result:?}"
 	);
 }
 
 #[track_caller]
-pub fn assert_conflict<T: Debug>(result: Result<T, DomainError>) {
+pub fn assert_conflict<T: Debug, E: Into<AdminError>>(result: Result<T, E>) {
+	let result = result.map_err(Into::into);
 	assert!(
-		matches!(result, Err(DomainError::Conflict { .. })),
+		matches!(result, Err(AdminError::InvalidStateTransition)),
 		"se esperaba Conflict (409), llegó {result:?}"
 	);
 }
 
 #[track_caller]
-pub fn assert_unavailable<T: Debug>(result: Result<T, DomainError>) {
+pub fn assert_unavailable<T: Debug, E: Into<AdminError>>(result: Result<T, E>) {
+	let result = result.map_err(Into::into);
 	assert!(
-		matches!(result, Err(DomainError::Unavailable { .. })),
+		matches!(result, Err(AdminError::Unavailable(_))),
 		"se esperaba Unavailable, llegó {result:?}"
 	);
 }

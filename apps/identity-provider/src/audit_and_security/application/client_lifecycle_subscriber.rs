@@ -1,13 +1,10 @@
 //! Efectos del ciclo de vida del cliente en su stream (US-021, FR-063 a
 //! FR-067, FR-072, FR-073, BR-018, BR-027).
 //!
-//! Suscriptor del outbox de `client-registry`. **`client-registry` no
-//! publica hoy estos avisos** (decisión 2: no se modifica): los tipos de
-//! evento de entrada **no se inventan**; el suscriptor recibe la lista
-//! aprobada por construcción ([`ClientLifecycleTypes`]), igual que
-//! [`ApprovedTypes`](super::ApprovedTypes) en T-01/T-02, y vacía por omisión.
-//! El `client_id` se lee de la clave de primer nivel `client_id` de la carga
-//! (mismo supuesto provisional de la decisión 13).
+//! Suscriptor del outbox de `client-registry` (FR-102 y FR-103 de ese
+//! contexto). Recibe por construcción los tipos aprobados para cada aviso
+//! ([`ClientLifecycleTypes`]). El `client_id` se lee de la clave de primer
+//! nivel `client_id` de la carga.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -46,6 +43,16 @@ pub struct ClientLifecycleTypes {
 }
 
 impl ClientLifecycleTypes {
+	/// Los que publica `client-registry` (BR-023 de ese contexto).
+	pub fn documented() -> Self {
+		Self::new(
+			["client_suspended"],
+			["client_reactivated"],
+			["client_revoked"],
+			["client_deleted"],
+		)
+	}
+
 	/// Sin ningún tipo aprobado: el suscriptor no hace nada.
 	pub fn none() -> Self {
 		Self::default()

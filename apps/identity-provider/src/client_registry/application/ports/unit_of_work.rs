@@ -2,6 +2,7 @@
 
 use super::RegistrationAttemptLog;
 use crate::client_registry::domain::{AuditLog, ClientRepository, InitialAccessTokenRepository};
+use crate::outbox::OutboxWriter;
 use crate::shared_kernel::DomainError;
 use async_trait::async_trait;
 
@@ -29,6 +30,9 @@ pub trait Transaction: Send {
 	fn initial_access_tokens(&mut self) -> &mut dyn InitialAccessTokenRepository;
 	fn audit(&mut self) -> &mut dyn AuditLog;
 	fn registration_attempts(&mut self) -> &mut dyn RegistrationAttemptLog;
+	/// *Outbox* del contexto (FR-102, ADR-004): lo encolado se guarda con el
+	/// agregado y la auditoría, o no se guarda.
+	fn outbox(&mut self) -> &mut dyn OutboxWriter;
 
 	/// Confirma todo lo escrito de forma atómica. Si falla (p. ej.
 	/// `DomainError::Unavailable`), no se guarda nada (SPEC, sección 13).

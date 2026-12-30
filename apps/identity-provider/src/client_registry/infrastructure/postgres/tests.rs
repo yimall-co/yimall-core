@@ -15,10 +15,10 @@ use crate::client_registry::domain::client::test_support::{
 use crate::client_registry::domain::{AlgorithmPolicy, ClientMetadataDraft, RegistrationOrigin};
 use crate::shared_kernel::DomainError;
 
-// El código conoce las cuatro migraciones del contexto.
+// El código conoce las cinco migraciones del contexto.
 #[test]
-fn the_context_ships_four_migrations() {
-	assert_eq!(migration_count(), 4);
+fn the_context_ships_five_migrations() {
+	assert_eq!(migration_count(), 5);
 }
 
 // ---- Esquema JSON de los metadatos ----------------------------------------

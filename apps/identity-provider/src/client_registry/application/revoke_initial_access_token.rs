@@ -4,10 +4,10 @@
 use std::fmt;
 use std::sync::Arc;
 
+use super::admin_error::AdminError;
 use super::ports::{AdminAuthenticator, Clock, DomainEvent, EventPublisher, UnitOfWork};
 use super::support::{Redacted, publish_after_commit, record_audit};
 use crate::client_registry::domain::{Actor, InitialAccessTokenId};
-use crate::shared_kernel::DomainError;
 
 /// Revocación pedida por el administrador.
 #[derive(Clone, Copy)]
@@ -34,7 +34,7 @@ impl fmt::Debug for RevokeInitialAccessTokenCommand<'_> {
 /// Invalida un initial access token sin usar (FR-090, BR-004).
 ///
 /// Inexistente → `NotFound` (D-11); usado, expirado o ya revocado →
-/// `Conflict` (D-14).
+/// `InvalidStateTransition` (D-14).
 pub struct RevokeInitialAccessToken {
 	authenticator: Arc<dyn AdminAuthenticator>,
 	uow: Arc<dyn UnitOfWork>,
@@ -60,11 +60,11 @@ impl RevokeInitialAccessToken {
 	pub async fn handle(
 		&self,
 		command: RevokeInitialAccessTokenCommand<'_>,
-	) -> Result<(), DomainError> {
+	) -> Result<(), AdminError> {
 		self.authenticator
-			.authenticate(command.authorization_header)?;
-		let not_found = || DomainError::not_found("el initial access token no existe");
-		let id = InitialAccessTokenId::parse(command.token_id).map_err(|_| not_found())?;
+			.authenticate(command.authorization_header)
+			.await?;
+		let id = InitialAccessTokenId::parse(command.token_id).map_err(|_| AdminError::NotFound)?;
 
 		let mut tx = self.uow.begin().await?;
 		let now = self.clock.now();
@@ -72,7 +72,7 @@ impl RevokeInitialAccessToken {
 			.initial_access_tokens()
 			.get(&id)
 			.await?
-			.ok_or_else(not_found)?;
+			.ok_or(AdminError::NotFound)?;
 		token.revoke(now, Actor::Administrator)?;
 		let events: Vec<DomainEvent> = token
 			.pull_events()

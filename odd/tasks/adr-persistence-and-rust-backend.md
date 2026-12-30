@@ -47,4 +47,4 @@ Registrar formalmente en `docs/adr/` los tres Registros de Decisiones de Arquite
 
 ## Próximo paso
 
-Revisión humana del `git diff` consolidado para su aprobación y commit; posteriormente ejecutar la migración bloqueante de `client-registry` en `apps/identity-provider` hacia `SeaORM` y el esquema `idp_client_registry` antes de iniciar el 2.º Bounded Context (`key-management`).
+Ninguno (2026-12-30): cambios en el repositorio (`c010b7a`, `45f3f54`) y migración hecha en `04ecdf3`. Texto original: ejecutar la migración bloqueante de `client-registry` en `apps/identity-provider` hacia `SeaORM` y el esquema `idp_client_registry` antes de iniciar el 2.º Bounded Context (`key-management`).

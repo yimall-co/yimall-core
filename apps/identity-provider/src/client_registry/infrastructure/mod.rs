@@ -2,6 +2,7 @@
 //! aplicación y del dominio. Sin reglas de negocio.
 
 pub mod admin_auth;
+pub mod authorization_acl;
 pub mod config;
 pub mod crypto;
 pub mod jwks_http;

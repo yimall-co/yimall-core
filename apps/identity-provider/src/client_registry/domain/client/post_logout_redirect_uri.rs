@@ -1,15 +1,15 @@
-//! `post_logout_redirect_uris` (FR-051, FR-093, D-5, D-25).
+//! `post_logout_redirect_uris` (FR-051, FR-093, D-25).
 
 use url::Url;
 
 use super::redirect_uri::is_dangerous_scheme;
 use crate::shared_kernel::DomainError;
 
-/// URI absoluta a la que el cliente redirige tras cerrar sesión: `https` o
-/// un esquema alternativo (privado). Conserva el texto original.
+/// URI absoluta a la que el cliente redirige tras cerrar sesión. Conserva el
+/// texto original.
 ///
-/// Que `http` sea admisible depende del tipo de cliente (FR-051) y de la
-/// política configurada (FR-093): lo decide `ClientMetadata`, no este tipo.
+/// Que `http` sea admisible depende del tipo de cliente (FR-051, FR-093): lo
+/// decide `ClientMetadata`, no este tipo.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PostLogoutRedirectUri {
 	raw: String,

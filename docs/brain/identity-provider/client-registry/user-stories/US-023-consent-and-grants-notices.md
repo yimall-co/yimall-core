@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (creada el 2026-12-06; pendiente de aprobación) |
+| Estado | `ready` (aprobada el 2026-12-30) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-097, FR-098, FR-099 |
 | Depende de | [US-014](US-014-delete-client-registration.md), [US-017](US-017-admin-client-status.md), [US-018](US-018-admin-trust-level.md) |
