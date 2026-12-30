@@ -1,15 +1,16 @@
-//! Adaptador **provisional** de la consulta de pertenencia (BR-015).
+//! Adaptadores de la consulta de pertenencia (BR-015) que no hablan con otro
+//! contexto.
 //!
-//! Solo cuenta mientras `authorization` está deshabilitado; habilitado, la
-//! sustituye [`super::authorization_acl`] (la mitad de `consent-and-grants`
-//! sigue sin existir). Con este adaptador la pertenencia sale de una
-//! tabla en memoria cargada por configuración o por pruebas. Sin entradas
-//! (el valor por omisión) nadie es destinatario de `credential-change`,
-//! `account-enabled` ni `credential-compromise`. Se sustituye por la ACL real
-//! sin tocar el caso de uso.
+//! [`StaticClientMembership`] solo cuenta mientras `authorization` y
+//! `consent-and-grants` están deshabilitados: la pertenencia sale de una tabla
+//! en memoria cargada por configuración o por pruebas. Sin entradas (el valor
+//! por omisión) nadie es destinatario de `credential-change`,
+//! `account-enabled` ni `credential-compromise`. Habilitados, la sustituye
+//! [`UnionClientMembership`] con [`super::authorization_acl`] y
+//! [`super::consent_acl`], sin tocar el caso de uso.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
@@ -65,6 +66,32 @@ impl ClientMembershipQuery for StaticClientMembership {
 	}
 }
 
+/// BR-015: un cliente pertenece si lo dice **alguna** de las fuentes. Si una
+/// no responde, no se sabe quién falta: la consulta entera falla y se
+/// reintenta (BR-025).
+pub struct UnionClientMembership(Vec<Arc<dyn ClientMembershipQuery>>);
+
+impl UnionClientMembership {
+	pub fn new(sources: Vec<Arc<dyn ClientMembershipQuery>>) -> Self {
+		Self(sources)
+	}
+}
+
+#[async_trait]
+impl ClientMembershipQuery for UnionClientMembership {
+	async fn clients_of(&self, sub: &Subject) -> Result<Vec<ClientId>, MembershipError> {
+		let mut clients = Vec::new();
+		for source in &self.0 {
+			for client in source.clients_of(sub).await? {
+				if !clients.contains(&client) {
+					clients.push(client);
+				}
+			}
+		}
+		Ok(clients)
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -97,5 +124,24 @@ mod tests {
 		assert_eq!(clients.len(), 2);
 		membership.set_failing(true);
 		assert_eq!(membership.clients_of(&sub).await, Err(MembershipError));
+	}
+
+	// BR-015, BR-025
+	#[tokio::test]
+	async fn the_union_has_each_client_once_and_fails_if_a_source_fails() {
+		let sub = Subject::parse(SUB).unwrap();
+		let id = |raw: &str| ClientId::parse(raw).unwrap();
+		let source = |ids: &[&str]| {
+			let clients = ids.iter().map(|raw| id(raw)).collect();
+			Arc::new(StaticClientMembership::with([(sub.clone(), clients)]))
+		};
+		let (tokens, grants) = (source(&["app-a", "app-b"]), source(&["app-b", "app-c"]));
+		let union = UnionClientMembership::new(vec![tokens, grants.clone()]);
+		assert_eq!(
+			union.clients_of(&sub).await.unwrap(),
+			[id("app-a"), id("app-b"), id("app-c")]
+		);
+		grants.set_failing(true);
+		assert_eq!(union.clients_of(&sub).await, Err(MembershipError));
 	}
 }

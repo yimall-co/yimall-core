@@ -1,9 +1,7 @@
 //! Anti-corruption layer over `authorization`: who presents an access token to
 //! the streams API (FR-037, FR-083) and which clients hold active tokens of a
 //! user (BR-015). In process, by typed identifiers; no schema is crossed.
-//!
-//! The membership half of `consent-and-grants` does not exist yet: only the
-//! clients with active tokens are answered.
+//! The clients with a grant come from [`super::consent_acl`].
 
 use std::sync::Arc;
 use std::time::Duration;

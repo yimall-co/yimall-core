@@ -155,7 +155,7 @@ impl AccountDirectory for Accounts {
 	}
 }
 
-/// The provisional consent, unless the test scripts an answer.
+/// The stand-in of `consent-and-grants`, unless the test scripts an answer.
 struct Consent {
 	provisional: ProvisionalConsent,
 	decision: Mutex<Option<ConsentDecision>>,
@@ -174,7 +174,11 @@ impl ConsentService for Consent {
 		}
 	}
 
-	async fn result(&self, _: &PendingRequestId) -> Result<ConsentResult, DomainError> {
+	async fn result(
+		&self,
+		_: &PendingRequestId,
+		_: &Subject,
+	) -> Result<ConsentResult, DomainError> {
 		Ok(self.result.lock().unwrap().clone())
 	}
 
@@ -899,7 +903,7 @@ async fn what_cannot_be_verified_issues_nothing() {
 	let mut browser = Browser::new(&system.router);
 	browser.flow(&[]).await.1.assert_redirect_to_client();
 
-	// A third party cannot finish until `consent-and-grants` exists.
+	// `consent-and-grants` cannot answer for a third party.
 	system.clients.third_party.store(true, Ordering::SeqCst);
 	let id = browser.authorize(&[]).await;
 	browser

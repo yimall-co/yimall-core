@@ -117,9 +117,14 @@ impl PendingAuthorizationRequest {
 		&self.data
 	}
 
-	/// Alive for 10 minutes, the last instant excluded (BR-026, FR-119).
+	/// 10 minutes after it was opened (BR-026).
+	pub fn expires_at(&self) -> Timestamp {
+		self.data.created_at.plus_secs(PENDING_REQUEST_SECS)
+	}
+
+	/// The last instant excluded (FR-119).
 	pub fn is_alive_at(&self, now: Timestamp) -> bool {
-		now.is_before(self.data.created_at.plus_secs(PENDING_REQUEST_SECS))
+		now.is_before(self.expires_at())
 	}
 
 	fn ensure_open(&self, now: Timestamp) -> Result<(), PendingError> {

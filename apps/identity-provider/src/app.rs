@@ -14,11 +14,13 @@ use axum_server::tls_rustls::RustlsConfig;
 use thiserror::Error;
 
 mod authorization;
+mod consent;
 
 pub use authorization::{
 	AUTHORIZATION_MAINTENANCE_INTERVAL_VAR, Authorization, AuthorizationInitError,
 	DEFAULT_AUTHORIZATION_MAINTENANCE_INTERVAL,
 };
+pub use consent::ConsentAndGrants;
 
 use crate::audit_and_security::application::{ClientLifecycleTypes, TransmitterMetadata};
 use crate::audit_and_security::domain::OriginContext;
@@ -1197,7 +1199,8 @@ fn authentication_router(
 }
 
 /// Router completo con `authorization`: lo de
-/// [`build_app_with_authentication`] más sus rutas y sus campos del
+/// [`build_app_with_authentication`] más sus rutas, las de
+/// `consent-and-grants` (se habilitan juntos) y sus campos del
 /// descubrimiento (FR-108). Con `None` (contexto deshabilitado) es
 /// exactamente [`build_app_with_authentication`].
 ///
@@ -1329,6 +1332,13 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	// La copia central y los efectos en el stream se suscriben al outbox de
 	// `client-registry` (FR-102, FR-103).
 	adapters.subscribers = audit.register_client_registry_subscribers(adapters.subscribers);
+	// Los avisos del ciclo de vida del cliente a `consent-and-grants`
+	// (FR-097, FR-098).
+	if let Some(authorization) = &authorization {
+		adapters.subscribers = authorization
+			.consent()
+			.register_client_registry_subscribers(adapters.subscribers);
+	}
 	// `key-management`: la clave maestra ausente o inválida no impide
 	// arrancar (FR-033); un fallo de almacenamiento o de generación, sí.
 	let mut key_adapters = KeyManagementAdapters::from_config(&config, &key_config)
@@ -1401,17 +1411,20 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		audit_background.task_names().join(", ")
 	);
 	let authorization_tasks = authorization.as_ref().map(|authorization| {
+		let consent = authorization.consent();
 		(
 			authorization.spawn_outbox_relay(OUTBOX_POLL_INTERVAL),
 			authorization.spawn_background(),
+			consent.spawn_outbox_relay(OUTBOX_POLL_INTERVAL),
+			consent.spawn_background(),
 		)
 	});
 	println!(
-		"identity-provider: authorization: {}",
+		"identity-provider: authorization y consent-and-grants: {}",
 		if authorization.is_some() {
-			"habilitado"
+			"habilitados"
 		} else {
-			"deshabilitado, sin IDP_AUTHZ_RESOURCE_SERVERS"
+			"deshabilitados, sin IDP_AUTHZ_RESOURCE_SERVERS"
 		}
 	);
 	println!(
@@ -1447,9 +1460,11 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	authentication_relay.shutdown().await;
 	authentication_background.shutdown().await;
 	audit_background.shutdown().await;
-	if let Some((relay, background)) = authorization_tasks {
+	if let Some((relay, background, consent_relay, consent_background)) = authorization_tasks {
 		relay.shutdown().await;
 		background.shutdown().await;
+		consent_relay.shutdown().await;
+		consent_background.shutdown().await;
 	}
 	served
 }

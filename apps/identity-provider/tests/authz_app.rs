@@ -9,6 +9,8 @@
 //! `.env.local`), against PostgreSQL in a database of its own, so every context
 //! applies its real migrations in its real schema.
 
+#[path = "authz_app/consent.rs"]
+mod consent;
 #[path = "identity_storage_contract/harness.rs"]
 mod harness;
 
@@ -53,6 +55,7 @@ use url::{Url, form_urlencoded};
 const ISSUER: &str = "https://idp.yimall.co";
 const ADMIN: &str = "token-de-administracion-0123456789";
 const EMAIL: &str = "ana@yimall.co";
+const OTHER_EMAIL: &str = "luis@yimall.co";
 const CB: &str = "https://app.yimall.co/callback";
 const BYE: &str = "https://app.yimall.co/bye";
 const API: &str = "https://api.yimall.co";
@@ -299,6 +302,11 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 	.await
 	.expect("authorization");
 	adapters.subscribers = audit.register_client_registry_subscribers(adapters.subscribers);
+	if let Some(authorization) = &authorization {
+		adapters.subscribers = authorization
+			.consent()
+			.register_client_registry_subscribers(adapters.subscribers);
+	}
 	let master = STANDARD.encode([7_u8; 32]);
 	let key_config = KeyManagementConfig::from_lookup(move |name| {
 		(name == MASTER_KEY_VAR).then(|| master.clone())
@@ -320,6 +328,14 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 	identity.adapters = seeds.adapters.clone();
 	seeds
 		.seed_credentials(EMAIL, PASSWORD, AccountState::Active, AdminRole::NotGranted)
+		.await;
+	seeds
+		.seed_credentials(
+			OTHER_EMAIL,
+			PASSWORD,
+			AccountState::Active,
+			AdminRole::NotGranted,
+		)
 		.await;
 	let mut authentication =
 		Authentication::from_config(&config, &audit, &identity, ISSUER, |_| None)
@@ -399,26 +415,34 @@ impl<'a> Browser<'a> {
 		self.send(Method::GET, uri, None).await
 	}
 
-	/// `/authorize` and the sign-in screen: where the browser goes back to.
-	async fn until_return(&mut self, client_id: &str) -> String {
-		let query = encode(&[
+	/// `/authorize`: the identifier of the pending request.
+	async fn authorize(&mut self, client_id: &str, asked: &[(&str, &str)]) -> String {
+		let mut pairs = vec![
 			("response_type", "code"),
 			("client_id", client_id),
 			("redirect_uri", CB),
 			("state", "xyz"),
 			("nonce", "n-1"),
-			("scope", "openid profile email offline_access"),
-			("prompt", "consent"),
 			("code_challenge", CHALLENGE),
 			("code_challenge_method", "S256"),
-		]);
-		let started = self.get(&format!("/authorize?{query}")).await;
+		];
+		pairs.extend_from_slice(asked);
+		let started = self.get(&format!("/authorize?{}", encode(&pairs))).await;
 		assert_eq!(started.status, StatusCode::SEE_OTHER, "{}", started.text);
-		let id = started
+		started
 			.location()
 			.strip_prefix("/signin/requests/")
 			.unwrap_or_else(|| panic!("{}", started.location()))
-			.to_owned();
+			.to_owned()
+	}
+
+	/// `/authorize` and the sign-in screen: where the browser goes back to.
+	async fn until_return(&mut self, client_id: &str) -> String {
+		let asked = [
+			("scope", "openid profile email offline_access"),
+			("prompt", "consent"),
+		];
+		let id = self.authorize(client_id, &asked).await;
 		let screen = self.get(&format!("/signin/requests/{id}")).await;
 		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
 		let form = encode(&[
@@ -1309,6 +1333,13 @@ async fn every_route_carries_the_common_headers() {
 		"/logout/resume/x",
 		"/admin/tokens",
 		"/admin/tokens/revoke",
+		"/consent/requests/x",
+		"/consent/style.css",
+		"/consent/grants",
+		"/consent/grants/x",
+		"/admin/consent/grants",
+		"/admin/consent/grants/x/y",
+		"/admin/consent/audit-events",
 	] {
 		for method in [Method::GET, Method::POST, Method::DELETE] {
 			let reply = send(&app.router, method.clone(), uri, &[], String::new()).await;

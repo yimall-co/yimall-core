@@ -1,11 +1,13 @@
 //! What `authentication` does with a pending request: it reads it and records
 //! the outcome in it (FR-032; FR-001, FR-003 to FR-005 of that context).
+//! `consent-and-grants` only reads it.
 
 use std::sync::Arc;
 
 use super::ports::{Clock, PendingRequestQueries, UnitOfWork};
 use crate::authorization::domain::{
-	NoUserOutcome, PendingRequestId, RequestParameters, Subject, UserAuthentication,
+	NoUserOutcome, PendingAuthorizationRequest, PendingRequestId, RequestParameters, Subject,
+	UserAuthentication,
 };
 use crate::shared_kernel::DomainError;
 
@@ -28,17 +30,25 @@ impl PendingInteractions {
 		}
 	}
 
-	/// The open request with that identifier; `None` if it does not exist,
-	/// expired or was already answered.
+	/// What was asked in the open request with that identifier; `None` if it
+	/// does not exist, expired or was already answered.
 	pub async fn find(&self, id: &str) -> Result<Option<RequestParameters>, DomainError> {
+		let request = self.open_request(id).await?;
+		Ok(request.map(|request| request.data().parameters.clone()))
+	}
+
+	/// The same request with its user and expiry, for `consent-and-grants`
+	/// (FR-131; its FR-010).
+	pub async fn open_request(
+		&self,
+		id: &str,
+	) -> Result<Option<PendingAuthorizationRequest>, DomainError> {
 		let Some(id) = PendingRequestId::parse(id) else {
 			return Ok(None);
 		};
-		let request = self
-			.queries
+		self.queries
 			.open_request(&id.hash(), self.clock.now())
-			.await?;
-		Ok(request.map(|request| request.data().parameters.clone()))
+			.await
 	}
 
 	/// What `authorization` asks to close (FR-101): the `sub` of the hint and

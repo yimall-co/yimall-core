@@ -12,8 +12,10 @@ use std::time::Duration;
 use axum::Router;
 use thiserror::Error;
 
+use super::consent::{ConsentAndGrants, Storage as ConsentStorage};
 use super::{Adapters, AuditSecurity, Authentication, IdentityAccounts, KeyManagement};
 use crate::audit_and_security::domain::OriginContext;
+use crate::audit_and_security::infrastructure::UnionClientMembership;
 use crate::audit_and_security::infrastructure::authorization_acl::{
 	AuthorizationClientMembership, IntrospectionClientAuthenticator,
 };
@@ -21,9 +23,9 @@ use crate::audit_and_security::infrastructure::client_registry_acl::RegistryClie
 use crate::audit_and_security::interface::http as audit_http;
 use crate::authentication::infrastructure::AuthorizationAcl;
 use crate::authorization::application::ports::{
-	AccountDirectory, AdministratorDirectory, ClientDirectory, Clock, CodeQueries, ConsentService,
-	Entropy, HousekeepingStore, InteractionEntry, IssuerKeys, PendingRequestQueries,
-	TokenAttemptQueries, TokenQueries, UnitOfWork,
+	AccountDirectory, AdministratorDirectory, ClientDirectory, Clock, CodeQueries, Entropy,
+	HousekeepingStore, InteractionEntry, IssuerKeys, PendingRequestQueries, TokenAttemptQueries,
+	TokenQueries, UnitOfWork,
 };
 use crate::authorization::application::{
 	AccessTokenInspector, AccessTokenInspectorPorts, AdministratorAuthentication,
@@ -47,9 +49,9 @@ use crate::authorization::infrastructure::postgres::{
 	StorageInitError,
 };
 use crate::authorization::infrastructure::{
-	AuthorizationBackground, CachingClientKeys, Deadline, OsEntropy, ProvisionalConsent,
-	ResourceCatalogConfigError, RustCryptoClientJose, SignInScreens, SystemClock,
-	resource_catalog_from, spawn_authorization_maintenance,
+	AuthorizationBackground, CachingClientKeys, Deadline, OsEntropy, ResourceCatalogConfigError,
+	RustCryptoClientJose, SignInScreens, SystemClock, resource_catalog_from,
+	spawn_authorization_maintenance,
 };
 use crate::authorization::interface::http::{
 	AdminTokensHttpState, AuthorizeHttpState, IntrospectionHttpState, LogoutHttpState,
@@ -61,6 +63,7 @@ use crate::authorization::interface::http::{
 use crate::client_registry::application::ports::JwksFetcher;
 use crate::client_registry::application::{LookupClient, VerifyClientSecret};
 use crate::client_registry::infrastructure::authorization_acl::AccessTokenAdminAuthenticator;
+use crate::consent_and_grants::infrastructure::postgres::StorageInitError as ConsentStorageInitError;
 use crate::outbox::{OutboxRelay, OutboxStore, RelayHandle, SubscriberRegistry, spawn_relay};
 
 /// Seconds between two runs of the maintenance (suspension sweep and purge).
@@ -72,6 +75,8 @@ pub const DEFAULT_AUTHORIZATION_MAINTENANCE_INTERVAL: Duration = Duration::from_
 pub enum AuthorizationInitError {
 	#[error("no se pudo preparar el almacenamiento de authorization: {0}")]
 	Storage(#[source] StorageInitError),
+	#[error("no se pudo preparar el almacenamiento de consent-and-grants: {0}")]
+	ConsentStorage(#[source] ConsentStorageInitError),
 	#[error("catálogo de resource servers inválido: {0}")]
 	Catalog(#[source] ResourceCatalogConfigError),
 	#[error("IDP_AUTHZ_MAINTENANCE_INTERVAL_SECS debe ser un entero de segundos entre 1 y 86400")]
@@ -142,13 +147,16 @@ pub struct Authorization {
 	entropy: Arc<dyn Entropy>,
 	relay: Arc<OutboxRelay>,
 	maintenance_interval: Duration,
+	/// Enabled together with this context (its decision C-01).
+	consent: ConsentAndGrants,
 }
 
 impl Authorization {
 	/// `None` without the catalog of resource servers: the context stays
 	/// disabled. With `IDP_DATABASE_URL` it opens its pool on
-	/// `idp_authorization` and **applies its migrations** (if it fails, the
-	/// start fails); without it, memory.
+	/// `idp_authorization`, the one of `consent-and-grants` on
+	/// `idp_consent_and_grants`, and **applies their migrations** (if it
+	/// fails, the start fails); without it, memory.
 	///
 	/// It connects `audit-and-security` to `client-registry` and to its own
 	/// tokens, so it must be called **before** any subscriber of the central
@@ -162,7 +170,7 @@ impl Authorization {
 		let Some((catalog, interval)) = Self::settings(&lookup)? else {
 			return Ok(None);
 		};
-		let storage = match config.database_url.as_deref() {
+		let (storage, consent) = match config.database_url.as_deref() {
 			Some(url) => {
 				let pool = postgres::connect_pool_from_url(url, PoolSettings::default())
 					.await
@@ -170,19 +178,26 @@ impl Authorization {
 				postgres::migrate(&pool)
 					.await
 					.map_err(AuthorizationInitError::Storage)?;
-				Storage::postgres(pool)
+				let consent = ConsentStorage::postgres(url)
+					.await
+					.map_err(AuthorizationInitError::ConsentStorage)?;
+				(Storage::postgres(pool), consent)
 			}
 			None => {
 				eprintln!(
-					"identity-provider: authorization con almacenamiento volátil: solo \
-					 desarrollo (sin IDP_DATABASE_URL los tokens y su auditoría se pierden al \
-					 reiniciar)"
+					"identity-provider: authorization y consent-and-grants con \
+					 almacenamiento volátil: solo desarrollo (sin IDP_DATABASE_URL los tokens, \
+					 las concesiones y su auditoría se pierden al reiniciar)"
 				);
-				Storage::in_memory()
+				(Storage::in_memory(), ConsentStorage::in_memory())
 			}
 		};
 		Ok(Some(Self::with_storage(
-			storage, catalog, interval, registry, audit,
+			(storage, consent),
+			catalog,
+			interval,
+			registry,
+			audit,
 		)))
 	}
 
@@ -193,7 +208,13 @@ impl Authorization {
 		lookup: impl Fn(&str) -> Option<String>,
 	) -> Result<Option<Self>, AuthorizationInitError> {
 		Ok(Self::settings(&lookup)?.map(|(catalog, interval)| {
-			Self::with_storage(Storage::in_memory(), catalog, interval, registry, audit)
+			Self::with_storage(
+				(Storage::in_memory(), ConsentStorage::in_memory()),
+				catalog,
+				interval,
+				registry,
+				audit,
+			)
 		}))
 	}
 
@@ -221,7 +242,7 @@ impl Authorization {
 	}
 
 	fn with_storage(
-		storage: Storage,
+		(storage, consent): (Storage, ConsentStorage),
 		catalog: ResourceCatalog,
 		maintenance_interval: Duration,
 		registry: &Adapters,
@@ -246,7 +267,11 @@ impl Authorization {
 		audit.adapters = audit
 			.adapters
 			.clone()
-			.with_membership(Arc::new(membership))
+			// BR-015: a client with active tokens or with a grant.
+			.with_membership(Arc::new(UnionClientMembership::new(vec![
+				Arc::new(membership),
+				Arc::new(consent.membership()),
+			])))
 			.with_client_eligibility(Arc::new(RegistryClientEligibility::new(lookup_client)));
 		let subscribers =
 			audit.register_subscribers_of(OriginContext::Authorization, SubscriberRegistry::new());
@@ -256,6 +281,13 @@ impl Authorization {
 			subscribers,
 			Arc::new(move || relay_clock.now()),
 		));
+		let consent = ConsentAndGrants::new(
+			consent,
+			registry,
+			audit,
+			PendingInteractions::new(storage.pending.clone(), storage.uow.clone(), clock.clone()),
+			RevocationNotices::new(storage.uow.clone(), clock.clone()),
+		);
 		Self {
 			storage,
 			catalog,
@@ -265,7 +297,13 @@ impl Authorization {
 			entropy: Arc::new(OsEntropy),
 			relay,
 			maintenance_interval,
+			consent,
 		}
+	}
+
+	/// `consent-and-grants`: its relay, its purge and its notices.
+	pub fn consent(&self) -> &ConsentAndGrants {
+		&self.consent
 	}
 
 	/// Replaces the provisional contract of `authentication` by the real one:
@@ -364,7 +402,7 @@ impl Authorization {
 		}
 	}
 
-	/// Its routes. `/token` refuses a blocked IP (FR-142, FR-143).
+	/// Its routes and the ones of `consent-and-grants`. `/token` refuses a blocked IP (FR-142, FR-143).
 	pub(super) fn router(
 		&self,
 		key_management: &KeyManagement,
@@ -390,9 +428,6 @@ impl Authorization {
 		} = &self.storage;
 		let (clients, clock, entropy) = (&self.clients, &self.clock, &self.entropy);
 		let interaction: Arc<dyn InteractionEntry> = Arc::new(SignInScreens);
-		let consent: Arc<dyn ConsentService> = Arc::new(Deadline::new(Arc::new(
-			ProvisionalConsent::new(clients.clone()),
-		)));
 		let signer = Arc::new(Deadline::new(Arc::new(KeyManagementSigner::new(
 			key_management.signer.clone(),
 		))));
@@ -427,7 +462,7 @@ impl Authorization {
 			sessions: Arc::new(Deadline::new(Arc::new(AuthenticationSessions::new(
 				authentication.adapters.session_queries.clone(),
 			)))),
-			consent,
+			consent: self.consent.service(),
 			interaction: interaction.clone(),
 			uow: uow.clone(),
 			entropy: entropy.clone(),
@@ -511,6 +546,12 @@ impl Authorization {
 			introspection: introspection.clone(),
 			resources: self.catalog.clone(),
 		});
+		let consent = self.consent.router(
+			authentication,
+			introspection.clone(),
+			AdministratorAuthentication::new(introspection.clone(), administrators(identity)),
+			issuer,
+		);
 		let administration = TokenAdministration::new(TokenAdministrationPorts {
 			introspection,
 			administrators: administrators(identity),
@@ -551,6 +592,7 @@ impl Authorization {
 			.merge(build_admin_tokens_router(AdminTokensHttpState::new(
 				Arc::new(administration),
 			)))
+			.merge(consent)
 	}
 
 	/// The relay of its outbox (tests and manual polling).

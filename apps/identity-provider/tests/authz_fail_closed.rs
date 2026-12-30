@@ -68,7 +68,11 @@ impl ConsentService for Stalled {
 		pending().await
 	}
 
-	async fn result(&self, _: &PendingRequestId) -> Result<ConsentResult, DomainError> {
+	async fn result(
+		&self,
+		_: &PendingRequestId,
+		_: &Subject,
+	) -> Result<ConsentResult, DomainError> {
 		pending().await
 	}
 
@@ -154,7 +158,7 @@ async fn consent_and_authentication_are_given_up_on() {
 		request_id: id.clone(),
 	};
 	unavailable(given_up(port.decide(&query)).await);
-	unavailable(given_up(port.result(&id)).await);
+	unavailable(given_up(port.result(&id, &query.sub)).await);
 	assert_eq!(port.screen_location(&id), "/consent");
 	let sid = SessionId::parse("s-1").unwrap();
 	let cookies = PresentedCookies::default();

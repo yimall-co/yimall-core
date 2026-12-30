@@ -194,7 +194,7 @@ impl ResumeAuthorization {
 					}
 				}
 			}
-			ReturningFrom::Consent => match self.ports.consent.result(&flow.id).await {
+			ReturningFrom::Consent => match self.ports.consent.result(&flow.id, &user.sub).await {
 				Ok(ConsentResult::Accepted(consented)) => self.issue(flow, user, &consented).await,
 				// FR-040.
 				Ok(ConsentResult::Rejected) => self.close(flow, ProtocolError::AccessDenied).await,

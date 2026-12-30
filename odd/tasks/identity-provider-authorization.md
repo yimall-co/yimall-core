@@ -50,7 +50,7 @@ No hay IDP-ADR.
 | --- | --- |
 | D-01 | **Vínculo navegador ↔ solicitud (crítico).** La SPEC no ata la solicitud pendiente a un navegador (un atacante podría obtener el código de la víctima). Al reanudar y tras el consentimiento se exigen la cookie `__Host-` `SameSite=Lax` fijada en `/authorize` y una cookie de sesión de ranura que abra el `sid` entregado. Candidata a IDP-ADR. |
 | D-02 | Al reanudar se revalidan `auth_time`, `acr` y `max_age` (`prompt=login` exige `auth_time` ≥ creación de la solicitud). Un solo código por solicitud. |
-| D-03 | **Consentimiento inexistente.** Adaptador provisional: cliente no activo → `cliente_no_activo`; cliente propio → concedido; terceros → `temporarily_unavailable`. **Los clientes de terceros no pueden completar el flujo** hasta que exista `consent-and-grants`. |
+| D-03 | **Consentimiento inexistente.** Adaptador provisional: cliente no activo → `cliente_no_activo`; cliente propio → concedido; terceros → `temporarily_unavailable`. **Los clientes de terceros no pueden completar el flujo** hasta que exista `consent-and-grants`. **Resuelto el 2026-12-30:** lo sustituye el ACL a `consent-and-grants` (`identity-provider-consent-and-grants.md`). |
 | D-04 | OQ-002: `client_credentials` concede solicitados ∩ registrados, sin `openid`, `profile`, `email`, `offline_access`; vacío → `invalid_scope`. Los clientes de registro abierto solo obtienen `ssf.manage` (FR-145). |
 | D-05 | OQ-004: los tokens con `iat` ≤ `tokens_invalid_before` cuentan como revocados, aun tras reactivar; un barrido periódico registra la revocación y su evento. |
 | D-06 | OQ-013: claves del cliente en caché mientras estén frescas (5 min); nunca caducadas ante error. |
@@ -74,7 +74,7 @@ No hay IDP-ADR.
 
 - A-01. Divergencia previa con ADR-002: un solo rol de `IDP_DATABASE_URL` para todos los esquemas (el ADR pide rol SQL dedicado por contexto).
 - A-02. `client-registry` publica con un publicador `Noop` (señalado en ADR-004): los avisos de suspensión no llegan; se suple con D-05. **Actualización (2026-12-30):** `client-registry` ya publica por su outbox; `authorization` sigue con D-05 y no se suscribe.
-- A-03. FR-107 y FR-136 no tienen todavía emisor real (identity no cambia estados; consent no existe): se entregan los casos de uso de entrada con pruebas.
+- A-03. FR-107 y FR-136 no tienen todavía emisor real (identity no cambia estados; consent no existe): se entregan los casos de uso de entrada con pruebas. Actualización (2026-12-30): FR-136 ya tiene emisor (`consent-and-grants`); FR-107 sigue sin él.
 - A-04. `prompt=create` termina en la pantalla de authentication «registro no disponible».
 - A-05. T-01: queda el archivo temporal `apps/identity-provider/tests/client_registry_zz_red.rs` (una línea de comentario); `rm` está denegado por las reglas, **borrarlo a mano**.
 - A-06. FR-101 del registro es ambiguo; se exige que lo pedido sea exactamente `ssf.manage` (falla cerrado).
@@ -165,9 +165,9 @@ Actualización (2026-12-30): el usuario subió todo el contexto en un único com
 **Estado:** T-01 a T-14 implementadas (commit `4e29285`). Última verificación (2026-12-23, PostgreSQL real): `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --no-fail-fast` con 3292 superadas, 0 fallidas y 0 omitidas. Los resultados RED/GREEN de cada tarea están en *Evidencia*; en T-06 y en buena parte de T-13 no se observó RED.
 
 **Antes de desplegar (bloqueos funcionales):**
-1. Los clientes de terceros no pueden completar el flujo: el consentimiento es provisional (D-03) hasta que exista `consent-and-grants`.
+1. ~~Los clientes de terceros no pueden completar el flujo (D-03).~~ Resuelto el 2026-12-30 con `consent-and-grants`.
 2. PKCE obligatorio probablemente haga fallar la conformidad Basic/Dynamic OP de NFR-006 (D-12). La conformidad no se ha ejecutado.
-3. Las bajas de cuenta y las revocaciones de concesión no tienen emisor real (A-03).
+3. Las bajas de cuenta no tienen emisor real (A-03). Las revocaciones de concesión sí, desde el 2026-12-30.
 4. Un solo rol SQL para todos los esquemas: divergencia con ADR-002 anterior a esta tarea (A-01).
 
 **Decisiones que conviene confirmar:** D-01 (vinculación navegador–solicitud, candidata a IDP-ADR), D-19 (audiencia de la API de administración; riesgo de reutilización del token por un *resource server*), D-21 (límite de 2 s), D-17 (`resource` repetible frente a la letra de FR-046).

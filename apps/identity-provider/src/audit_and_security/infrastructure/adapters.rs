@@ -94,7 +94,7 @@ pub struct AuditAdapters {
 	/// falla cerrado: los SETs quedan pendientes de firma y se reintentan.
 	pub set_signer: Arc<dyn SetSigner>,
 	/// Pertenencia usuario-cliente «al emitir» (BR-015). Por defecto vacía:
-	/// provisional hasta que existan `consent-and-grants` y `authorization`.
+	/// así queda con `authorization` y `consent-and-grants` deshabilitados.
 	pub membership: Arc<dyn ClientMembershipQuery>,
 	/// Tipos de evento de entrada que generan señales (decisión 13). Por
 	/// defecto ninguno.

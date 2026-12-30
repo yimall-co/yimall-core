@@ -31,6 +31,11 @@ src/
     application/                  # casos de uso (publicar JWKS, firmar, descifrar, rotar, revocar, descubrimiento), programador, puertos
     infrastructure/               # postgres/ y memory/, crypto/ (RustCrypto + JOSE mínimo), config/, admin_auth/, scheduler.rs
     interface/http/               # axum: /jwks.json, /.well-known/*, /admin/keys*, /admin/key-events
+  consent_and_grants/
+    domain/                       # agregado Grant, resultado del consentimiento, permisos (scopes y claims), auditoría
+    application/                  # decisión, pantalla, aceptar/rechazar, API, avisos de cuentas y clientes, publicación
+    infrastructure/               # postgres/ y memory/, acl/ (authentication, authorization, client_registry), límite de espera, purga
+    interface/http/               # axum: /consent/*, /admin/consent/*
   outbox/                         # Transactional Outbox transversal (ADR-004): puertos, relay en proceso, MemoryOutbox
 tests/                            # aceptación (US-xxx), HTTP, contrato de almacenamiento
 ```
@@ -151,7 +156,7 @@ TEST_DATABASE_URL=postgres://… cargo test   # incluye storage_contract contra 
 - la copia central de `audit-and-security`;
 - su suscriptor de ciclo de vida, que pausa, reanuda o elimina el stream SSF del cliente.
 
-Los avisos a `consent-and-grants` (`ConsentNoticeSubscriber` y el puerto `ConsentNotices`) están implementados y probados, **sin registrar en `serve`** hasta que ese contexto exista.
+Con `authorization` habilitado, un tercer suscriptor (`ConsentNoticeSubscriber`) avisa a `consent-and-grants` de las revocaciones, las eliminaciones y los cambios de nivel (FR-097 a FR-099). Cada aviso espera como mucho 10 segundos. Mientras uno no se confirma, los eventos posteriores **del mismo cliente** esperan.
 
 ### IP bloqueada (FR-104, FR-105)
 
@@ -247,7 +252,8 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 
 - FR-008: autenticacion de administrador con token estatico, sin MFA. FR-037: clientes SSF por token estatico.
 - `reject_blocked_ip` se aplica a `POST /register` de `client-registry`, a `POST /accounts/register`, a los endpoints de inicio de sesion de `authentication` y a `POST /token` de `authorization` (ver sus secciones).
-- La copia central recibe los eventos de `client-registry`, `key-management`, `identity-and-accounts`, `authentication` y `authorization`.
+- La copia central recibe los eventos de `client-registry`, `key-management`, `identity-and-accounts`, `authentication`, `authorization` y `consent-and-grants`.
+- «¿Qué clientes tienen relación con este usuario?» une los que tienen tokens activos (`authorization`) y los que tienen una concesión (`consent-and-grants`). Si uno de los dos no responde, la consulta falla y se reintenta.
 - Las pruebas de PostgreSQL de este contexto requieren `TEST_DATABASE_URL`; sin ella se omiten.
 
 ## `identity-and-accounts`
@@ -363,7 +369,7 @@ Servidor de autorización OAuth 2.0 / OpenID Connect. Esquema PostgreSQL `idp_au
 
 ### Con los demás contextos
 
-- `client-registry`, `identity-and-accounts`, `key-management` y `authentication`: por ACL en proceso.
+- `client-registry`, `identity-and-accounts`, `key-management`, `authentication` y `consent-and-grants`: por ACL en proceso.
 - `audit-and-security`: outbox propio y relay hacia la copia central (revocaciones y rechazos), detección «reuso de credenciales» y señales `session-revoked`, `credential-change` y `account-*`; a su vez autentica por introspección a los receptores SSF y responde qué clientes tienen tokens activos de un usuario.
 - Tareas periódicas: relay, barrido de clientes suspendidos y purga de registros vencidos.
 
@@ -379,8 +385,39 @@ Cada llamada de `authorization` a `client-registry`, `identity-and-accounts`, `k
 
 ### Pendiente
 
-- `consent-and-grants` no existe: el consentimiento es provisional y **los clientes de terceros no pueden completar el flujo**.
 - `authorization` no se suscribe a los avisos de `client-registry`: la suspensión de un cliente se aplica por consulta y barrido. `identity-and-accounts` no publica todavía los cambios de estado: ninguna baja de cuenta llega con su estado (sin señales RISC `account-*` por esa vía).
+
+## `consent-and-grants`
+
+Pide el consentimiento del usuario para los clientes de terceros, guarda una concesión por usuario y cliente, y permite consultarla y revocarla. Esquema PostgreSQL `idp_consent_and_grants` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella; si hay rol dedicado, necesita operar también en este esquema). Especificación: `docs/brain/identity-provider/consent-and-grants/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-consent-and-grants.md`.
+
+**Habilitarlo:** se habilita junto con `authorization`; no tiene variables propias. Un cliente propio no pide consentimiento.
+
+### Rutas (todas con `no-store` y las cabeceras comunes, salvo la caché de la hoja de estilos)
+
+| Ruta | Quién |
+| --- | --- |
+| `GET`/`POST /consent/requests/{id}` | navegador del usuario, con su sesión (`decision=accept` o `reject`, con token CSRF) |
+| `GET /consent/style.css` | pública |
+| `GET /consent/grants` (`?page=N`), `DELETE /consent/grants/{client_id}` | usuario final (access token dirigido a este Identity Provider) |
+| `GET /admin/consent/grants` (`sub`, `client_id` o ambos; `?page=N`) | administrador (access token con `acr=mfa`; **no** `IDP_ADMIN_TOKEN`) |
+| `DELETE /admin/consent/grants/{sub}/{client_id}` | administrador, igual que arriba |
+| `GET /admin/consent/audit-events` | administrador, igual que arriba |
+
+Las páginas son de 100 elementos e incluyen `has_more`.
+
+### Con los demás contextos
+
+- `authorization` pide la decisión y lee el resultado en proceso. Revocar una concesión le avisa por el outbox, y ese aviso revoca los tokens del par usuario y cliente; se reintenta sin límite.
+- `client-registry` avisa de revocaciones y cambios de nivel; `audit-and-security` recibe `grant_revoked`, `grant_trimmed` y `grant_deleted`.
+- Cada llamada a otro contexto se abandona a los **2 segundos** y se trata como caída: sin respuesta no hay consentimiento.
+- Tareas periódicas: relay del outbox y purga de resultados vencidos (cada 5 minutos).
+
+### Pendiente
+
+- Flujo de dispositivo (FR-009, US-012): bloqueado por OQ-001.
+- `identity-and-accounts` no publica los cambios de estado de una cuenta: el caso de uso que elimina sus concesiones (FR-038, FR-039) está probado, pero nadie lo llama.
+- Sin verificar: disponibilidad (NFR-003) y una revisión manual de accesibilidad.
 
 ## Estado frente al SPEC
 

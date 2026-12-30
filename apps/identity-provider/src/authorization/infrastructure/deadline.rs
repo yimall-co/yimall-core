@@ -123,8 +123,12 @@ impl<T: ConsentService + ?Sized> ConsentService for Deadline<T> {
 		self.bounded(self.inner.decide(query)).await
 	}
 
-	async fn result(&self, id: &PendingRequestId) -> Result<ConsentResult, DomainError> {
-		self.bounded(self.inner.result(id)).await
+	async fn result(
+		&self,
+		id: &PendingRequestId,
+		sub: &Subject,
+	) -> Result<ConsentResult, DomainError> {
+		self.bounded(self.inner.result(id, sub)).await
 	}
 
 	fn screen_location(&self, id: &PendingRequestId) -> String {

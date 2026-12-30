@@ -45,7 +45,6 @@ impl OriginContext {
 
 	/// Tipos de evento aprobados (BR-001) con el nombre literal con que el
 	/// origen los publica en su outbox (decisión 5).
-	/// `consent-and-grants` no existe todavía: devuelve una lista vacía.
 	pub fn documented_event_types(&self) -> &'static [&'static str] {
 		match self {
 			// Literales que `client-registry` publica por su outbox (BR-023 de
@@ -114,7 +113,9 @@ impl OriginContext {
 				"client_authentication_failed",
 				"token_rate_limited",
 			],
-			Self::ConsentAndGrants => &[],
+			// BR-001: concesión revocada, recortada y eliminada (FR-054 de
+			// `consent-and-grants`).
+			Self::ConsentAndGrants => &["grant_revoked", "grant_trimmed", "grant_deleted"],
 		}
 	}
 }
@@ -174,6 +175,10 @@ mod tests {
 		assert_eq!(
 			OriginContext::KeyManagement.documented_event_types(),
 			["key_revoked", "rotation_failed", "disabled_by_limit"]
+		);
+		assert_eq!(
+			OriginContext::ConsentAndGrants.documented_event_types(),
+			["grant_revoked", "grant_trimmed", "grant_deleted"]
 		);
 		assert_eq!(
 			OriginContext::Authentication.documented_event_types(),

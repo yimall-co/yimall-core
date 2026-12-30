@@ -8,6 +8,7 @@ mod background;
 pub mod client_auth;
 pub mod client_registry_acl;
 pub mod config;
+pub mod consent_acl;
 pub mod key_management_acl;
 mod membership;
 pub mod memory;
@@ -21,7 +22,7 @@ mod webhook_http;
 pub use adapters::AuditAdapters;
 pub use background::{AuditBackground, BackgroundIntervals, PeriodicTask, spawn_periodic};
 pub use config::{AuditConfig, AuditConfigError};
-pub use membership::StaticClientMembership;
+pub use membership::{StaticClientMembership, UnionClientMembership};
 pub use noop_alert_sink::NoopAlertSink;
 pub use set_push_http::{HttpSetPushSender, is_public_address};
 pub use stream_defaults::{

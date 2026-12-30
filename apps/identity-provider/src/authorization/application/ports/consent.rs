@@ -56,7 +56,12 @@ pub enum ConsentResult {
 pub trait ConsentService: Send + Sync {
 	async fn decide(&self, query: &ConsentQuery) -> Result<ConsentDecision, DomainError>;
 
-	async fn result(&self, id: &PendingRequestId) -> Result<ConsentResult, DomainError>;
+	/// What `sub` decided. If another user did, there is no result for `sub`.
+	async fn result(
+		&self,
+		id: &PendingRequestId,
+		sub: &Subject,
+	) -> Result<ConsentResult, DomainError>;
 
 	/// Where the browser goes to consent (FR-131). The screen sends it back to
 	/// `/authorize/consent/{id}`.

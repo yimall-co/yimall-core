@@ -4,6 +4,7 @@
 pub mod admin_auth;
 pub mod authorization_acl;
 pub mod config;
+pub mod consent_acl;
 pub mod crypto;
 pub mod jwks_http;
 pub mod key_management_acl;

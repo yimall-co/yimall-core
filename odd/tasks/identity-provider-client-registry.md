@@ -160,7 +160,7 @@ Revisión humana del código (commit `f40de96`, 2026-11-23). La suite contra Pos
 | FR-093 (`http` en `post_logout_redirect_uris` de clientes confidenciales) | v0.5.0 | **Contrario a la SPEC:** se rechazaba (D-5). Resuelto en T-01 |
 | BR-022 (errores de administración) | v0.6.0 | **Distinto:** respondía `unauthorized` y `conflict`. Resuelto en T-02 |
 | FR-096 (401 de RFC 9470) | v0.8.0 | **Faltaba.** Resuelto en T-02 y T-07; `IDP_ADMIN_TOKEN` se conserva como credencial provisional |
-| FR-097 a FR-099 (avisos a `consent-and-grants`, US-023) | v0.9.0 | **Faltaba.** Resuelto en T-06, sin registrar en `serve` hasta que exista `consent-and-grants` |
+| FR-097 a FR-099 (avisos a `consent-and-grants`, US-023) | v0.9.0 | **Faltaba.** Resuelto en T-06; registrado en `serve` desde el 2026-12-30, con `consent-and-grants` |
 | FR-100, FR-101, FR-107 (`ssf.manage`, origen del registro, US-025) | v0.10.x | Cumplido (T-01 de `authorization`) |
 | FR-102, FR-103 (outbox y avisos a `audit-and-security`, US-024) | v0.10.0 | **Faltaba.** Resuelto en T-03 y T-04 |
 | FR-104, FR-105 (bloqueo de IP en `POST /register`, US-024) | v0.10.0 | **Faltaba.** Resuelto en T-05 |
