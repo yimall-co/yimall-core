@@ -57,7 +57,7 @@ La nueva lectura del nombre es la clave: **un "mall" es un solo lugar con muchos
 ### Archivos
 
 - **H-08. Los logos traen espacio vacío.** El símbolo ocupa el 48 % del ancho de su lienzo SVG y el elemento distintivo el 28 %. Un símbolo configurado a 64 px se ve de unos 31 px, y se incumple el tamaño mínimo sin que nadie lo note. Los PNG también tienen márgenes desiguales.
-- **H-09. `isotype-black.svg` e `isotype-white.svg` no son vectores reales.** Pesan 1 MB cada uno porque contienen una imagen.
+- **H-09. `isotype-black.svg` e `isotype-white.svg` incluyen dibujos ajenos.** Junto al símbolo quedaron los tres arcos de la paleta de color, con sombras en mapa de bits. Por eso pesan 1 MB cada uno. (La primera versión de este informe decía que el símbolo no era vectorial, y sí lo es.)
 - **H-10. El trazo no sigue del todo la retícula.** Algunos bordes que deberían ser rectos tienen una curva leve, visible en tamaños grandes.
 - **H-11. Faltan los archivos web:** favicon, íconos de aplicación, imagen para redes y Montserrat en WOFF2.
 - **H-12. Los datos de contacto no coinciden.** Los mockups muestran `yimall.com`, `yimall.com.co` y `contacto@yimall.com`. El dominio oficial es `yimall.co`.
@@ -100,7 +100,8 @@ Yimall usa el mango `#FFB23E` como único acento y cada producto tiene el suyo. 
 | Prioridad | Acción | Hallazgos | Responsable |
 | --- | --- | --- | --- |
 | `P0` | Aprobar o ajustar las reglas marcadas como *Proposed* en [`DESIGN.md`](../brand/DESIGN.md) | H-01, H-07 | Dueño de la marca |
-| `P0` | Exportar todos los logos sin espacio vacío y vectorizar los dos isotipos negativos | H-08, H-09, H-10 | Diseño |
+| `P0` | Exportar todos los logos sin espacio vacío y limpiar los dos isotipos negativos | H-08, H-09 | Hecha |
+| `P1` | Enderezar los bordes del símbolo según su retícula | H-10 | Diseño |
 | `P0` | Definir el correo oficial y consultar la disponibilidad de la marca en la SIC (clases 9, 35, 41 y 42, por confirmar con un abogado) | H-12 | Dueño de la marca |
 | `P1` | Preparar favicon, íconos, imagen para redes y Montserrat en WOFF2 | H-11 | Diseño |
 | `P1` | Decidir si las pantallas del Identity Provider sirven Montserrat y un favicon, lo que exige ampliar su CSP con `font-src 'self'` e `img-src 'self'` | H-14 | Dueño de la marca y desarrollo |
@@ -123,7 +124,7 @@ El `2026-12-30`, el dueño de la marca aprobó en una sesión de revisión:
 - el correo `hola@yimall.co`, que cierra la definición pendiente de H-12;
 - nombrar el marketplace cuando empiece su desarrollo (H-03).
 
-De las acciones `P0` quedan abiertas la exportación de los logos y la consulta en la SIC.
+Ese mismo día se exportaron de nuevo los 20 SVG y los 20 PNG de los logos, sin espacio vacío y con la misma geometría, lo que cierra H-08 y H-09. De las acciones `P0` solo queda abierta la consulta en la SIC.
 
 ## Cambios hechos en esta interventoría
 
