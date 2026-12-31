@@ -66,12 +66,14 @@ impl Argon2Settings {
 	}
 
 	/// Lee los parámetros con una función de consulta (p. ej. variables de
-	/// entorno). Lo ausente toma el valor por omisión; lo que no es un
+	/// entorno). Lo ausente o vacío toma el valor por omisión; lo que no es un
 	/// entero válido es un error (no se ignora en silencio).
 	pub fn from_lookup(
 		lookup: impl Fn(&str) -> Option<String>,
 	) -> Result<Self, Argon2SettingsError> {
-		let read = |var: &str, default: u32, name: &'static str| match lookup(var) {
+		let read = |var: &str, default: u32, name: &'static str| match lookup(var)
+			.filter(|raw| !raw.trim().is_empty())
+		{
 			None => Ok(default),
 			Some(raw) => raw
 				.trim()
@@ -320,6 +322,13 @@ mod tests {
 			),
 			(32768, 3, 1)
 		);
+		// Vacío (`VAR=` en un archivo de entorno) equivale a ausente
+		for blank in ["", "  "] {
+			assert_eq!(
+				Argon2Settings::from_lookup(|_| Some(blank.into())),
+				Ok(Argon2Settings::default())
+			);
+		}
 		assert!(Argon2Settings::from_lookup(|_| Some("abc".into())).is_err());
 		assert!(Argon2Settings::from_lookup(|_| Some("1".into())).is_err());
 	}

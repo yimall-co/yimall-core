@@ -112,6 +112,16 @@ Variables de entorno (los valores secretos nunca se imprimen). `TEST_DATABASE_UR
 
 En desarrollo se pueden definir en `.env.local` (ver `.env.example`; está en `.gitignore`). El binario y las pruebas de Postgres lo cargan con `dotenvy`; las variables ya presentes en el entorno tienen prioridad y un archivo ausente se ignora.
 
+Con Docker, desde la raíz del repositorio (requiere `.env.local` y los certificados `cert.pem` y `key.pem` en `~/.idp-dev-certs`):
+
+```bash
+docker compose up -d --build --wait     # IdP (https://localhost:8443) y PostgreSQL
+docker compose up -d --wait postgres    # solo PostgreSQL, para usar `cargo run`
+docker compose up -d --wait postgres-test   # base desechable para `cargo test`
+```
+
+PostgreSQL publica `127.0.0.1:5435` y persiste en `.docker-data/postgres`. Al crearse, prepara la base `yimall` con el rol `idp_app` y los esquemas `idp_*`. En `.env.local`: `IDP_DATABASE_URL=postgres://idp_app:idp_local@127.0.0.1:5435/yimall` y `TEST_DATABASE_URL=postgres://postgres:test_local@127.0.0.1:5436/postgres`. El compose reemplaza la URL, la dirección y las rutas TLS por las del contenedor. `IDP_DB_PASSWORD` cambia la clave de desarrollo, pero solo al crear la base; después exige un `ALTER ROLE`.
+
 | Variable | Obligatoria | Descripción |
 |---|---|---|
 | `IDP_TLS_CERT_PATH`, `IDP_TLS_KEY_PATH` | sí | Certificado y clave PEM. Sin ellas el binario no arranca: solo se sirve con TLS (NFR-004). |

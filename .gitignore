@@ -34,3 +34,6 @@ graphify-out/
 
 # GENTLE AI #
 .atl/
+
+# LOCAL DOCKER DATA #
+.docker-data/
