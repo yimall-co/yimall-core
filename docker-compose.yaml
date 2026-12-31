@@ -1,22 +1,76 @@
-# PostgreSQL NO se define aquí: se reutiliza el contenedor `postgres` (v15) que
-# ya existe y publica el puerto 5432 en el host. El servidor lo alcanza por
-# `host.docker.internal`.
+# Entorno local: el identity-provider y su PostgreSQL.
+#
+#   docker compose up -d --build --wait     # todo
+#   docker compose up -d --wait postgres    # solo la base, para usar `cargo run`
+#   docker compose up -d --wait postgres-test   # base desechable para `cargo test`
+#
+# Requiere apps/identity-provider/.env.local (ver .env.example) y los certificados
+# TLS cert.pem y key.pem en ~/.idp-dev-certs (o en IDP_CERTS_DIR).
+name: yimall
+
 services:
   server:
     build:
       context: ./apps/identity-provider
       target: final
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
-      - 8443:8443
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "127.0.0.1:8443:8443"
+    env_file:
+      - ./apps/identity-provider/.env.local
     environment:
-      - IDP_BIND_ADDR=0.0.0.0:8443
-      - IDP_TLS_CERT_PATH=/certs/cert.pem
-      - IDP_TLS_KEY_PATH=/certs/key.pem
-      - IDP_REGISTRATION_ENDPOINT=https://localhost:8443/register
-      # La clave sale del entorno del host (p. ej. de un .env junto a este archivo).
-      - IDP_DATABASE_URL=postgres://yito:${POSTGRES_PASSWORD}@host.docker.internal:5432/idp-db
-      - IDP_ADMIN_TOKEN=${IDP_ADMIN_TOKEN:-}
+      # Prevalecen sobre .env.local, cuyos valores son para `cargo run` en el host.
+      IDP_BIND_ADDR: 0.0.0.0:8443
+      IDP_TLS_CERT_PATH: /certs/cert.pem
+      IDP_TLS_KEY_PATH: /certs/key.pem
+      IDP_DATABASE_URL: postgres://idp_app:${IDP_DB_PASSWORD:-idp_local}@postgres:5432/yimall
     volumes:
       - ${IDP_CERTS_DIR:-~/.idp-dev-certs}:/certs:ro
+
+  # PostgreSQL general (ADR-002): una base, un esquema por contexto. Solo escucha
+  # en 127.0.0.1; las claves por defecto son de desarrollo.
+  postgres:
+    image: postgres:19
+    restart: unless-stopped
+    # Sin un init como PID 1, un healthcheck que agota su tiempo queda huérfano,
+    # PostgreSQL lo toma por un proceso propio caído y reinicia toda la base.
+    init: true
+    ports:
+      - "127.0.0.1:${YIMALL_PG_PORT:-5435}:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${YIMALL_PG_ADMIN_PASSWORD:-postgres_local}
+      POSTGRES_DB: yimall
+      IDP_DB_PASSWORD: ${IDP_DB_PASSWORD:-idp_local}
+    volumes:
+      # Desde PostgreSQL 18 la imagen guarda los datos en /var/lib/postgresql/<versión>/docker.
+      # Los scripts de init solo se ejecutan cuando la carpeta de datos está vacía.
+      - ./.docker-data/postgres:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Por TCP: el servidor temporal de la inicialización solo escucha en el socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "yimall"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+
+  # Base de TEST_DATABASE_URL, separada de los datos de desarrollo. Las pruebas
+  # crean esquemas y bases, así que usan el superusuario. Se descarta al borrarla.
+  postgres-test:
+    image: postgres:19
+    profiles: ["test"]
+    init: true
+    command: ["postgres", "-c", "max_connections=300", "-c", "fsync=off"]
+    ports:
+      - "127.0.0.1:${YIMALL_PG_TEST_PORT:-5436}:5432"
+    environment:
+      POSTGRES_PASSWORD: test_local
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
