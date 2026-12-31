@@ -1,0 +1,51 @@
+{
+	"name": "@yimall/web",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@12.31.0",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"dev": "next dev",
+		"build": "next build",
+		"start": "next start",
+		"typecheck": "next typegen && tsc --noEmit",
+		"lint": "eslint .",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"e2e": "playwright test"
+	},
+	"dependencies": {
+		"@base-ui/react": "^1.10.0",
+		"@react-three/fiber": "^9.8.2",
+		"@vercel/analytics": "^2.0.1",
+		"@vercel/speed-insights": "^2.1.1",
+		"class-variance-authority": "^0.7.1",
+		"clsx": "^2.1.1",
+		"lucide-react": "^1.97.0",
+		"next": "16.5.3",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"resend": "^6.51.2",
+		"server-only": "^0.0.1",
+		"tailwind-merge": "^3.7.3",
+		"three": "^0.188.0"
+	},
+	"devDependencies": {
+		"@axe-core/playwright": "^4.14.1",
+		"@playwright/test": "^1.66.1",
+		"@tailwindcss/postcss": "^4.3.5",
+		"@types/node": "^26.6.12",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"@types/three": "^0.188.0",
+		"eslint": "^9.39.5",
+		"eslint-config-next": "^16.5.3",
+		"postcss": "^8.5.35",
+		"tailwindcss": "^4.3.5",
+		"typescript": "~5.9.3",
+		"vitest": "^5.1.2"
+	}
+}

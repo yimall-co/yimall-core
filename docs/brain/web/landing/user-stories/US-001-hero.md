@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | `draft` (aprobada el 2026-12-31; bloqueada por OQ-003, OQ-008) |
+| Estado | `draft` (aprobada el 2026-12-31; bloqueada por OQ-003) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-045, FR-064, BR-001, BR-002 |
 | Depende de | ninguna |
@@ -109,4 +109,4 @@ N/A — no captura datos.
 ## Preguntas abiertas
 
 - OQ-003: piezas reales del hero.
-- OQ-008: autorización de la versión 3D del símbolo.
+- OQ-008: respondida; versión 3D autorizada (2026-12-31).

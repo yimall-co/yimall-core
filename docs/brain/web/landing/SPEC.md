@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | aprobado |
-| Versión | 1.4.0 |
+| Versión | 1.4.1 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2026-12-31 |
 | Relacionado | [README de web](../README.md), [ADR de web](../../../adr/web/README.md), [DESIGN.md](../../../brand/DESIGN.md), [AUDIT-002](../../../audit/AUDIT-002-marca-y-sistema-visual.md), [mockups](../../../assets/web/mockups/README.md) |
@@ -389,7 +389,7 @@ Los umbrales de NFR-001 a NFR-003 se miden en el percentil 75 de las visitas mó
 | OQ-005 | ¿Quién es el responsable legal del tratamiento de datos y quién redacta los textos legales? Debe revisarlos un abogado (en Colombia rige la Ley 1581 de 2012). | `briancastro-bc` | FR-048; US-013 | abierta |
 | OQ-006 | ¿Qué longitudes máximas, formato de teléfono y criterio contra envíos automatizados se aplican? | `briancastro-bc` | FR-027, sección 12; US-006, US-007 | respondida (sección 12 y BR-013, 2026-12-31) |
 | OQ-007 | ¿Qué nivel de accesibilidad se exige? Se sugiere WCAG 2.2 AA. | `briancastro-bc` | NFR-009; US-015 | respondida (WCAG 2.2 AA, 2026-12-31) |
-| OQ-008 | ¿Se autoriza una versión 3D de las piezas del símbolo como ilustración? | dueño de la marca | Escena 3D de US-001 | abierta |
+| OQ-008 | ¿Se autoriza una versión 3D de las piezas del símbolo como ilustración? | dueño de la marca | Escena 3D de US-001 | respondida (autorizada, 2026-12-31) |
 | OQ-009 | ¿Cuáles son las palabras clave prioritarias en cada idioma? | `briancastro-bc` | Metas de SEO y rutas; US-010 | abierta |
 | OQ-010 | ¿Cuántos contactos por mes y qué posiciones se consideran un éxito, y en qué plazo? | `briancastro-bc` | Sección 3 | abierta |
 | OQ-011 | ¿Cuáles son la línea de apertura y la acción principal en inglés? La marca solo aprobó las versiones en español. | dueño de la marca | US-001, US-009 | respondida (sección 9, 2026-12-31) |
@@ -520,3 +520,4 @@ Los umbrales de NFR-001 a NFR-003 se miden en el percentil 75 de las visitas mó
 | 1.2.0 | 2026-12-31 | Textos en inglés, límites de los campos, filtro antispam (BR-013), conservación (BR-014) y servicio de correo; se responden OQ-001, OQ-006, OQ-011 y OQ-014, y se abre OQ-018 | `briancastro-bc` |
 | 1.3.0 | 2026-12-31 | Valores del filtro antispam (BR-013); se responde OQ-018 | `briancastro-bc` |
 | 1.4.0 | 2026-12-31 | Lenguaje visual interactivo de WEB-ADR-013 (FR-062 a FR-064); cambian FR-002, FR-007, FR-043 y FR-044 | `briancastro-bc` |
+| 1.4.1 | 2026-12-31 | Se responde OQ-008: se autoriza la versión 3D de las piezas en el hero | `briancastro-bc` |

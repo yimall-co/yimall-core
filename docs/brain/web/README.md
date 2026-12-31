@@ -2,11 +2,11 @@
 
 | Campo | Valor |
 | --- | --- |
-| **Estado:** | Definición aprobada; sin implementar |
+| **Estado:** | Implementado en [`apps/web`](../../../apps/web/README.md); sin publicar |
 | **Versión:** | 1.0.0 |
 | **Responsable:** | `briancastro-bc` |
 
-Portal público de Yimall en `yimall.co`. Es el punto de partida de las ventas y también el portafolio de la empresa. Su código vivirá en `apps/web`.
+Portal público de Yimall en `yimall.co`. Es el punto de partida de las ventas y también el portafolio de la empresa. Su código vive en [`apps/web`](../../../apps/web/README.md).
 
 ## Por dónde empezar
 
