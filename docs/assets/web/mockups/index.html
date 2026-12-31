@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Mockups de la landing de Yimall</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+main{padding:48px;display:grid;gap:40px}
+h1{font-size:40px;font-weight:800;line-height:1.1}
+.pick{display:flex;flex-wrap:wrap;gap:20px 40px}
+.stage{display:flex;gap:40px;overflow:auto;align-items:flex-start;padding-bottom:24px}
+figure{flex:none}figcaption{font-weight:600;margin-bottom:12px}figcaption a{font-weight:400;margin-left:8px}
+.fit{overflow:hidden;border-radius:12px;box-shadow:var(--shadow);background:var(--deep)}
+iframe{border:0;display:block;transform-origin:0 0}
+</style>
+</head>
+<body class="gallery">
+<main>
+<div><h1>Mockups de la landing</h1><p style="margin-top:12px;max-width:70ch">Cada marco se puede recorrer. Lo rotulado como «Muestra» no es contenido real. «Lanzamiento» enseña lo que se publicaría hoy, sin casos ni productos.</p></div>
+<div class="pick">
+<fieldset><legend>Página</legend><div class="chips" data-k="page"></div></fieldset>
+<fieldset><legend>Contenido</legend><div class="chips" data-k="state"></div></fieldset>
+<fieldset><legend>Formulario</legend><div class="chips" data-k="form"></div></fieldset>
+<fieldset><legend>Apertura</legend><div class="chips" data-k="intro"></div></fieldset>
+</div>
+<div class="stage"></div>
+</main>
+<script>
+const opts = { page: [['home', 'Inicio'], ['service&id=software', 'Software'], ['service&id=content', 'Contenido y video'], ['service&id=marketing', 'Marketing'], ['case', 'Caso'], ['404', '404']], state: [['', 'Completo'], ['launch', 'Lanzamiento']], form: [['', 'Sin abrir'], ['1', 'Paso 1'], ['2', 'Paso 2'], ['3', 'Paso 3'], ['4', 'Paso 4'], ['5', 'Paso 5'], ['error', 'Error de campo'], ['failed', 'Envío fallido'], ['sent', 'Enviado']], intro: [['0', 'Sin intro'], ['1', 'Ver la intro']] };
+const pick = { page: 'home', state: '', form: '', intro: '0' };
+const frames = [['mobile', 'Móvil, 390 px', 390, 844, .8], ['tablet', 'Tableta, 820 px', 820, 1180, .572], ['desktop', 'Escritorio, 1440 px', 1440, 900, .75]];
+const draw = () => document.querySelector('.stage').innerHTML = frames.map(([d, n, w, h, s]) => {
+	const u = `screen.html?page=${pick.page}&device=${d}${pick.state && '&state=' + pick.state}&intro=${pick.intro}${pick.form && (Number(pick.form) ? '&step=' : '&form=') + pick.form + '#contacto'}`;
+	return `<figure><figcaption>${n}<a href="${u}" target="_blank">Abrir</a></figcaption><div class="fit" style="width:${w * s}px;height:${h * s}px"><iframe title="${n}" src="${u}" width="${w}" height="${h}" style="transform:scale(${s})"></iframe></div></figure>`;
+}).join('');
+for (const [k, list] of Object.entries(opts)) {
+	const el = document.querySelector(`[data-k=${k}]`);
+	el.innerHTML = list.map(([v, n], i) => `<label><input type="radio" name="${k}" value="${v}" ${i ? '' : 'checked'}><span>${n}</span></label>`).join('');
+	el.onchange = e => { pick[k] = e.target.value; draw(); };
+}
+draw();
+</script>
+</body>
+</html>
