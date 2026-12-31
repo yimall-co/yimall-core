@@ -32,6 +32,7 @@ Las ADR se organizan en dos niveles:
 | Aplicación | Prefijo | Índice |
 | --- | --- | --- |
 | `identity-provider` | `IDP` | [docs/adr/identity-provider/](identity-provider/README.md) |
+| `web` | `WEB` | [docs/adr/web/](web/README.md) |
 
 ## Estados
 
@@ -44,4 +45,4 @@ Las ADR se organizan en dos niveles:
 
 ## Proceso
 
-- AWS Prescriptive Guidance — Proceso de ADR: https://docs.aws.amazon.com/es_es/prescriptive-guidance/latest/architectural-decision-records/adr-process.html
+- AWS Prescriptive Guidance — Proceso de ADR: <https://docs.aws.amazon.com/es_es/prescriptive-guidance/latest/architectural-decision-records/adr-process.html>
