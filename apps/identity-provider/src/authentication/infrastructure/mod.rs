@@ -14,6 +14,7 @@ mod identity_factors_acl;
 mod identity_recovery_acl;
 pub mod memory;
 pub mod postgres;
+mod smtp_email_sender;
 mod system_clock;
 
 pub use adapters::AuthenticationAdapters;
@@ -30,4 +31,5 @@ pub use hibp_probe::{HibpLeakedPasswordProbe, InvalidProbeUrl, PROBE_TIMEOUT};
 pub use identity_acl::IdentityAccountsAcl;
 pub use identity_factors_acl::{IdentityFactorUseCases, IdentitySecondFactorsAcl};
 pub use identity_recovery_acl::IdentityRecoveryAcl;
+pub use smtp_email_sender::SmtpEmailSender;
 pub use system_clock::SystemClock;

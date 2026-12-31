@@ -84,9 +84,8 @@ pub struct AuthenticationAdapters {
 	/// everything until a token is configured.
 	pub admin_authenticator: Arc<dyn AdminAuthenticator>,
 	/// **Development** adapter: keeps the emails in a buffer and sends nothing.
-	/// A real deployment must replace it with
-	/// [`AuthenticationAdapters::with_email_sender`] once the SMTP adapter
-	/// exists.
+	/// The wiring replaces it with `SmtpEmailSender` when `IDP_SMTP_URL` is
+	/// set.
 	pub email_sender: Arc<dyn EmailSender>,
 }
 

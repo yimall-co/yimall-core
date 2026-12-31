@@ -41,7 +41,7 @@ use crate::authentication::infrastructure::postgres::{
 use crate::authentication::infrastructure::{
 	AuthenticationAdapters, AuthnBackground, AuthnConfig, AuthnConfigError, IdentityAccountsAcl,
 	IdentityFactorUseCases, IdentityRecoveryAcl, IdentitySecondFactorsAcl,
-	spawn_session_maintenance,
+	SmtpEmailSender as AuthnSmtpEmailSender, spawn_session_maintenance,
 };
 use crate::authentication::interface::http::{
 	AllowedOrigin, AuthnHttpState, InvalidOrigin, build_router_guarding_sign_in,
@@ -82,8 +82,8 @@ use crate::identity_and_accounts::infrastructure::postgres::{
 };
 use crate::identity_and_accounts::infrastructure::{
 	Argon2Settings, Argon2SettingsError, Argon2idPasswordHasher, HousekeepingConfigError,
-	IdentityAdapters, IdentityBackground, TotpKeyError, housekeeping_interval_from_lookup,
-	spawn_housekeeping,
+	IdentityAdapters, IdentityBackground, SmtpEmailSender as IdentitySmtpEmailSender, TotpKeyError,
+	housekeeping_interval_from_lookup, spawn_housekeeping,
 };
 use crate::identity_and_accounts::interface::http::build_router_guarding_register;
 use crate::key_management::application::ports::{
@@ -113,6 +113,7 @@ use crate::outbox::{
 	SubscriberRegistry, spawn_relay,
 };
 use crate::shared_kernel::DomainError;
+use crate::smtp::{SMTP_URL_VAR, SmtpConfigError, SmtpMailer};
 
 /// Los adaptadores que implementan los puertos de la aplicación. Cambiar de
 /// almacenamiento (en memoria, PostgreSQL) es cambiar `unit_of_work` y
@@ -478,7 +479,8 @@ impl IdentityAccounts {
 	/// Con `IDP_DATABASE_URL` abre el pool, **aplica las migraciones** y, si
 	/// falla, el arranque falla; sin ella usa memoria y lo avisa. Lee
 	/// `IDP_ADMIN_TOKEN` (de `config`), `IDP_ACCOUNTS_TOTP_KEY`,
-	/// `IDP_PASSWORD_ARGON2_*` y `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` con
+	/// `IDP_PASSWORD_ARGON2_*`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` e
+	/// `IDP_SMTP_*` con
 	/// `lookup`; una variable presente pero inválida impide arrancar y el
 	/// error nombra la variable, nunca su valor.
 	pub async fn from_config(
@@ -520,11 +522,14 @@ impl IdentityAccounts {
 		lookup: impl Fn(&str) -> Option<String> + Copy,
 	) -> Result<Self, IdentityInitError> {
 		let argon2 = Argon2Settings::from_lookup(lookup).map_err(IdentityInitError::Argon2)?;
-		let adapters = storage
+		let mut adapters = storage
 			.with_admin_token(config.admin_token.as_deref())
 			.with_password_hasher(Arc::new(Argon2idPasswordHasher::new(argon2)))
 			.with_totp_key_from_lookup(lookup)
 			.map_err(IdentityInitError::TotpKey)?;
+		if let Some(mailer) = SmtpMailer::from_lookup(lookup).map_err(IdentityInitError::Smtp)? {
+			adapters = adapters.with_email_sender(Arc::new(IdentitySmtpEmailSender::new(mailer)));
+		}
 		let housekeeping_interval =
 			housekeeping_interval_from_lookup(lookup).map_err(IdentityInitError::Housekeeping)?;
 		// La copia central se suscribe al outbox del contexto; el relay es
@@ -579,6 +584,8 @@ pub enum IdentityInitError {
 	TotpKey(#[source] TotpKeyError),
 	#[error("{0}")]
 	Housekeeping(#[source] HousekeepingConfigError),
+	#[error("{0}")]
+	Smtp(#[source] SmtpConfigError),
 }
 
 /// `authentication` listo para cablear (T-07b): adaptadores (PostgreSQL con
@@ -603,7 +610,7 @@ pub struct Authentication {
 impl Authentication {
 	/// Con `IDP_DATABASE_URL` abre el pool, **aplica las migraciones** y, si
 	/// falla, el arranque falla; sin ella usa memoria y lo avisa. Lee
-	/// `IDP_AUTHN_*` con `lookup`; una variable presente pero inválida impide
+	/// `IDP_AUTHN_*` e `IDP_SMTP_*` con `lookup`; una variable presente pero inválida impide
 	/// arrancar y el error nombra la variable, nunca su valor. `issuer`
 	/// (`IDP_ISSUER`) es el único origen que puede cambiar estado (NFR-011).
 	pub async fn from_config(
@@ -658,7 +665,8 @@ impl Authentication {
 		issuer: &str,
 		lookup: impl Fn(&str) -> Option<String>,
 	) -> Result<Self, AuthnInitError> {
-		let settings = AuthnConfig::from_lookup(lookup).map_err(AuthnInitError::Config)?;
+		let settings = AuthnConfig::from_lookup(&lookup).map_err(AuthnInitError::Config)?;
+		let mailer = SmtpMailer::from_lookup(&lookup).map_err(AuthnInitError::Smtp)?;
 		let allowed_origin = AllowedOrigin::from_issuer(issuer).map_err(AuthnInitError::Origin)?;
 		let authorization = InMemoryAuthorization::new(storage.clock.clone());
 		let source = &identity.adapters;
@@ -688,6 +696,9 @@ impl Authentication {
 			));
 		if let Some(probe) = settings.leaked_password_probe {
 			adapters = adapters.with_leaked_password_probe(Arc::new(probe));
+		}
+		if let Some(mailer) = mailer {
+			adapters = adapters.with_email_sender(Arc::new(AuthnSmtpEmailSender::new(mailer)));
 		}
 		let subscribers =
 			audit.register_subscribers_of(OriginContext::Authentication, SubscriberRegistry::new());
@@ -745,6 +756,8 @@ pub enum AuthnInitError {
 	Config(#[source] AuthnConfigError),
 	#[error("IDP_ISSUER no sirve como origen de authentication: {0}")]
 	Origin(#[source] InvalidOrigin),
+	#[error("{0}")]
+	Smtp(#[source] SmtpConfigError),
 }
 
 /// `key-management` ya arrancado: el inventario consultable y el resultado
@@ -1364,6 +1377,12 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		})
 		.await
 		.map_err(ServeError::Authentication)?;
+	if std::env::var(SMTP_URL_VAR).map_or(true, |url| url.trim().is_empty()) {
+		eprintln!(
+			"identity-provider: sin {SMTP_URL_VAR} los correos no se envían: los códigos y avisos \
+			 no llegan a nadie (solo desarrollo)"
+		);
+	}
 	if authorization.is_some() && !audit_config.ssf_clients.is_empty() {
 		eprintln!(
 			"identity-provider: IDP_SSF_CLIENTS se ignora: con authorization habilitado los \

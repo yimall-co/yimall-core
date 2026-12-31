@@ -9,6 +9,7 @@ mod dev_email_sender;
 mod local_leaked_passwords;
 pub mod memory;
 pub mod postgres;
+mod smtp_email_sender;
 mod system_clock;
 mod totp_cipher;
 
@@ -21,6 +22,7 @@ pub use background::{
 };
 pub use dev_email_sender::DevEmailSender;
 pub use local_leaked_passwords::LocalLeakedPasswords;
+pub use smtp_email_sender::SmtpEmailSender;
 pub use system_clock::SystemClock;
 pub use totp_cipher::{
 	AesGcmSecretCipher, TOTP_KEY_VAR, TotpKey, TotpKeyError, UnconfiguredSecretCipher,

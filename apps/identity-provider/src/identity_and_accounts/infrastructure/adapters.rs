@@ -61,9 +61,8 @@ pub struct IdentityAdapters {
 	/// Lista local estática embebida (decisión 3 del ODD).
 	pub leaked_passwords: Arc<dyn LeakedPasswordCheck>,
 	/// Adaptador de **desarrollo**: guarda los correos en un buffer y no los
-	/// envía. Un despliegue real debe sustituirlo con
-	/// [`IdentityAdapters::with_email_sender`] cuando exista el adaptador
-	/// SMTP.
+	/// envía. El cableado lo sustituye por `SmtpEmailSender` cuando
+	/// `IDP_SMTP_URL` está definida.
 	pub email_sender: Arc<dyn EmailSender>,
 	/// Cifrado del secreto TOTP en reposo (decisión 11). Por defecto, **sin
 	/// clave**: los casos de uso de TOTP fallan cerrados hasta configurarla

@@ -16,6 +16,7 @@ dotenvy = "0.15.7"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "zeroize", "pkcs8", "rand_core"] }
 getrandom = { version = "0.4.3", features = ["sys_rng"] }
 hmac = "0.13.0"
+lettre = { version = "0.11.27", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
 p256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "pkcs8", "std"] }
 qrcode = { version = "0.15.0", default-features = false }
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
@@ -33,3 +34,11 @@ zeroize = "1.9.2"
 [dev-dependencies]
 http-body-util = "0.1.5"
 tower = { version = "0.5.3", features = ["util"] }
+
+# Sin optimizar, los diez hashes Argon2id de los códigos de respaldo superan los
+# 2 segundos que `authentication` espera, e inscribir un factor responde 503.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

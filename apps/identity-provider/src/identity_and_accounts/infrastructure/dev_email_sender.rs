@@ -2,7 +2,8 @@
 //!
 //! No envía nada por la red ni escribe en logs: guarda cada correo en un
 //! buffer en memoria que las pruebas inspeccionan. Códigos y enlaces nunca se
-//! escriben fuera de ese buffer (NFR-008). SMTP real es un siguiente paso.
+//! escriben fuera de ese buffer (NFR-008). `SmtpEmailSender` lo
+//! sustituye cuando `IDP_SMTP_URL` está definida.
 
 use std::sync::{Arc, Mutex};
 

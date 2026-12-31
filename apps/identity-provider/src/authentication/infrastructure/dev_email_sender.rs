@@ -2,8 +2,8 @@
 //!
 //! It sends nothing over the network and writes nothing to logs: it keeps
 //! every message in an in-memory buffer that tests inspect. Codes and links are
-//! never written outside that buffer (NFR-007). A real SMTP adapter is a later
-//! step.
+//! never written outside that buffer (NFR-007). `SmtpEmailSender` replaces it
+//! when `IDP_SMTP_URL` is set.
 
 use std::sync::{Arc, Mutex};
 

@@ -1,7 +1,7 @@
-# Entorno local: el identity-provider y su PostgreSQL.
+# Entorno local: el identity-provider, su PostgreSQL y un buzón de correo.
 #
 #   docker compose up -d --build --wait     # todo
-#   docker compose up -d --wait postgres    # solo la base, para usar `cargo run`
+#   docker compose up -d --wait postgres mailpit   # base y buzón, para usar `cargo run`
 #   docker compose up -d --wait postgres-test   # base desechable para `cargo test`
 #
 # Requiere apps/identity-provider/.env.local (ver .env.example) y los certificados
@@ -17,6 +17,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8443:8443"
     env_file:
@@ -27,6 +29,10 @@ services:
       IDP_TLS_CERT_PATH: /certs/cert.pem
       IDP_TLS_KEY_PATH: /certs/key.pem
       IDP_DATABASE_URL: postgres://idp_app:${IDP_DB_PASSWORD:-idp_local}@postgres:5432/yimall
+      # El buzón local no ofrece TLS.
+      IDP_SMTP_URL: smtp://mailpit:1025
+      IDP_SMTP_FROM: Yimall <no-responder@yimall.localhost>
+      IDP_SMTP_ALLOW_PLAINTEXT: "true"
     volumes:
       - ${IDP_CERTS_DIR:-~/.idp-dev-certs}:/certs:ro
 
@@ -57,6 +63,16 @@ services:
       timeout: 10s
       retries: 12
       start_period: 60s
+
+  # Buzón de desarrollo: acepta por SMTP cualquier correo y lo muestra en
+  # http://localhost:8025. No reenvía nada a internet y se vacía al recrearlo.
+  # La imagen trae su propio healthcheck.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${YIMALL_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${YIMALL_MAIL_UI_PORT:-8025}:8025"
 
   # Base de TEST_DATABASE_URL, separada de los datos de desarrollo. Las pruebas
   # crean esquemas y bases, así que usan el superusuario. Se descarta al borrarla.

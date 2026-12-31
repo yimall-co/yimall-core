@@ -115,12 +115,30 @@ En desarrollo se pueden definir en `.env.local` (ver `.env.example`; está en `.
 Con Docker, desde la raíz del repositorio (requiere `.env.local` y los certificados `cert.pem` y `key.pem` en `~/.idp-dev-certs`):
 
 ```bash
-docker compose up -d --build --wait     # IdP (https://localhost:8443) y PostgreSQL
-docker compose up -d --wait postgres    # solo PostgreSQL, para usar `cargo run`
+docker compose up -d --build --wait     # IdP (https://localhost:8443), PostgreSQL y Mailpit
+docker compose up -d --wait postgres mailpit   # base y buzón, para usar `cargo run`
 docker compose up -d --wait postgres-test   # base desechable para `cargo test`
 ```
 
 PostgreSQL publica `127.0.0.1:5435` y persiste en `.docker-data/postgres`. Al crearse, prepara la base `yimall` con el rol `idp_app` y los esquemas `idp_*`. En `.env.local`: `IDP_DATABASE_URL=postgres://idp_app:idp_local@127.0.0.1:5435/yimall` y `TEST_DATABASE_URL=postgres://postgres:test_local@127.0.0.1:5436/postgres`. El compose reemplaza la URL, la dirección y las rutas TLS por las del contenedor. `IDP_DB_PASSWORD` cambia la clave de desarrollo, pero solo al crear la base; después exige un `ALTER ROLE`.
+
+Mailpit recibe todos los correos del entorno local y los muestra en <http://localhost:8025>; no reenvía nada a internet. El compose ya configura el contenedor del IdP; para `cargo run`, en `.env.local`:
+
+```bash
+IDP_SMTP_URL=smtp://127.0.0.1:1025
+IDP_SMTP_FROM="Yimall <no-responder@yimall.localhost>"
+IDP_SMTP_ALLOW_PLAINTEXT=true
+```
+
+### Probar OpenID Connect y OAuth 2.0 completos
+
+1. Con el IdP en marcha, `python scripts/register_dev_clients.py` registra un resource server y una aplicación web. Copia en `.env.local` las dos variables `IDP_AUTHZ_*` que imprime y recrea o reinicia el IdP (`docker compose up -d server`).
+2. `python scripts/oidc_flow.py --client-id <aplicación web>` recorre alta, código por correo, `authorize` con PKCE, inicio de sesión, segundo factor por correo, consentimiento, `token`, `userinfo`, refresh y revocación. Pide el secreto del cliente.
+3. Para hacerlo a mano en el navegador, `python scripts/oidc_flow.py` sin argumentos solo crea y verifica una cuenta (el autorregistro aún no tiene pantalla) e imprime sus credenciales; los códigos se leen en Mailpit.
+
+Un cliente de terceros solo recibe refresh token si pide `offline_access` con `prompt=consent`.
+
+### Variables de entorno
 
 | Variable | Obligatoria | Descripción |
 |---|---|---|
@@ -130,6 +148,9 @@ PostgreSQL publica `127.0.0.1:5435` y persiste en `.docker-data/postgres`. Al cr
 | `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*`, salvo `/admin/tokens*`. Sin él, la administración deniega todo, excepto la de `client-registry` con `authorization` habilitado, que acepta además el access token de un administrador (ver «`client-registry`»). |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
 | `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |
+| `IDP_SMTP_URL` | no | Servidor de correo: `smtps://usuario:clave@host`, `smtp://usuario:clave@host:587?tls=required` (STARTTLS) o, solo en desarrollo, `smtp://host:1025`. Los caracteres especiales de la clave van codificados (`@` → `%40`). Si falta, los correos se quedan en memoria y no llegan a nadie, con aviso en stderr. |
+| `IDP_SMTP_FROM` | con `IDP_SMTP_URL` | Remitente: `Yimall <no-responder@yimall.co>`. |
+| `IDP_SMTP_ALLOW_PLAINTEXT` | no | `true` admite un servidor sin TLS obligatorio. Solo para desarrollo: los códigos viajan en claro. |
 | `IDP_ISSUER` | sí | URL pública `https` del Identity Provider, sin consulta ni fragmento (p. ej. `https://idp.yimall.co`). Es el `issuer` del descubrimiento y de ella sale el `jwks_uri` (`<IDP_ISSUER>/jwks.json`). Ausente o inválida: el binario no arranca. |
 | `IDP_KEY_MASTER_KEY` | no (ver modo degradado) | Clave maestra de 32 bytes en base64 (`openssl rand -base64 32`) con la que se cifra el material privado (AES-256-GCM). Ausente o inválida: **modo degradado** (ver abajo), no error de arranque. Nunca se imprime. |
 
@@ -287,7 +308,7 @@ Las lecturas y los rechazos (`credentials_*`, `totp_rejected`, `account_queried`
 
 ### Variables
 
-`IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ACCOUNTS_TOTP_KEY` (opcional; sin ella el TOTP falla cerrado), `IDP_PASSWORD_ARGON2_MEMORY_KIB` / `_ITERATIONS` / `_PARALLELISM`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` (ver `.env.example`). Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
+`IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ACCOUNTS_TOTP_KEY` (opcional; sin ella el TOTP falla cerrado), `IDP_PASSWORD_ARGON2_MEMORY_KIB` / `_ITERATIONS` / `_PARALLELISM`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS`, `IDP_SMTP_*` (ver «Ejecutar»). Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
 
 ### Tareas periódicas
 
@@ -296,7 +317,6 @@ Relay del `outbox` (una tarea por instancia) y limpieza periódica de intentos, 
 ### Desviaciones provisionales y pendientes
 
 - Administrador con `IDP_ADMIN_TOKEN` en lugar de rol de administrador + `acr` (FR-039/FR-090).
-- Correo con `DevEmailSender` (buzón en memoria, sin SMTP real).
 - `second_factor_enrolled`/`second_factor_confirmed`/`backup_codes_generated` se señalan a SSF como cambio de credencial `totp` (`CredentialType` no distingue factor por correo ni códigos de respaldo); los `credentials_rejected` y `totp_rejected` alimentan la detección de «una IP, muchas cuentas»/«una cuenta, muchas IP», pero el selector de inicios fallidos admite un solo origen, así que los fallos de `authentication` no se cuentan junto con ellos.
 - Un código de respaldo rechazado no tiene literal en el catálogo y no se audita ni se cuenta.
 - Sin probar: NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
@@ -345,7 +365,7 @@ Servidas por el propio servicio, en español y sin JavaScript. Usan los mismos c
 
 ### Variables
 
-`IDP_AUTHN_HIBP_URL` (opcional, solo `https`; sin ella no se llama a ningún tercero y decide solo la lista local de `identity-and-accounts`) e `IDP_AUTHN_MAINTENANCE_INTERVAL_SECS` (por defecto 60), además de `IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ISSUER` e `IDP_MAX_BODY_BYTES`. Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
+`IDP_AUTHN_HIBP_URL` (opcional, solo `https`; sin ella no se llama a ningún tercero y decide solo la lista local de `identity-and-accounts`) e `IDP_AUTHN_MAINTENANCE_INTERVAL_SECS` (por defecto 60), además de `IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_SMTP_*`, `IDP_ISSUER` e `IDP_MAX_BODY_BYTES`. Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
 
 ### Tareas periódicas
 
@@ -355,7 +375,8 @@ Relay del `outbox` hacia la copia central y mantenimiento de sesiones (cierra la
 
 ### Desviaciones provisionales y pendientes
 
-- Correo con `DevEmailSender` (buzón en memoria, sin SMTP real): los códigos y avisos **no llegan** a nadie.
+- La recuperación espera a que el servidor SMTP acepte el código (hasta 2 s) solo si la cuenta existe: el tiempo de respuesta puede revelarlo (NFR-006). Hay que resolverlo antes de producción.
+- Un envío que supere 2 s se da por fallido, aunque el correo pueda llegar.
 - Administrador con token estático, sin rol ni `acr`.
 - Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); las pantallas en un navegador real; NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
 

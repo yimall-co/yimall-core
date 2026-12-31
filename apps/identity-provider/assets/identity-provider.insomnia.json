@@ -1,0 +1,4925 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-12-31T00:00:00.000Z",
+  "__export_source": "yimall",
+  "resources": [
+    {
+      "_id": "wrk_yimall_idp",
+      "_type": "workspace",
+      "parentId": null,
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Yimall · Identity Provider",
+      "description": "Colección de QA del Identity Provider, con una carpeta por bounded context.\n\n**Preparación**\n1. Desactiva «Validate certificates» en Preferences (el certificado local es autofirmado).\n2. En el entorno base, define `admin_token` (IDP_ADMIN_TOKEN) y, si no es https://localhost:8443, `base_url` y `origin` (el origen de IDP_ISSUER).\n\n**Flujo completo** (los scripts guardan los valores entre pasos)\n1. Carpeta 2: emitir initial access token → registrar cliente web.\n2. Carpeta 3: registrar cuenta → carpeta 8: leer código → carpeta 3: verificar correo.\n3. Carpeta 4: iniciar autorización → carpeta 5: token CSRF → iniciar sesión.\n4. Carpeta 4: volver del inicio de sesión → carpeta 6: pantalla y aceptar → carpeta 4: volver del consentimiento → token · authorization_code → UserInfo.\n\nLas redirecciones no se siguen, para poder inspeccionarlas. Cada petición comprueba su estado de éxito.",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_yimall_idp",
+      "_type": "environment",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Base Environment",
+      "data": {
+        "base_url": "https://localhost:8443",
+        "origin": "https://localhost:8443",
+        "mailpit_url": "http://localhost:8025",
+        "admin_token": "",
+        "email": "qa1@yimall.test",
+        "alias": "qa.uno",
+        "password": "Qa-Yimall#2026-prueba",
+        "new_password": "Qa-Yimall#2027-nueva",
+        "email_code": "",
+        "totp_code": "",
+        "totp_secret": "",
+        "backup_code": "",
+        "redirect_uri": "https://localhost:3000/callback",
+        "post_logout_redirect_uri": "https://localhost:3000/logout",
+        "resource": "https://api.yimall.localhost",
+        "scope": "openid profile email offline_access",
+        "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "client_id": "",
+        "client_secret": "",
+        "registration_access_token": "",
+        "initial_access_token": "",
+        "initial_access_token_id": "",
+        "rs_client_id": "",
+        "rs_client_secret": "",
+        "request_id": "",
+        "csrf_token": "",
+        "auth_code": "",
+        "access_token": "",
+        "refresh_token": "",
+        "id_token": "",
+        "ssf_access_token": "",
+        "sub": "",
+        "sid": "",
+        "logout_request_id": "",
+        "consent_request_id": "",
+        "consent_return_id": "",
+        "consent_csrf_token": "",
+        "consent_shown_to": "",
+        "key_alg": "ES256",
+        "kid": "",
+        "blocked_ip": "203.0.113.7"
+      },
+      "dataPropertyOrder": null,
+      "color": null,
+      "isPrivate": false,
+      "metaSortKey": 1798675200000
+    },
+    {
+      "_id": "jar_yimall_idp",
+      "_type": "cookie_jar",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Default Jar",
+      "cookies": []
+    },
+    {
+      "_id": "fld_keys",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "1. key-management",
+      "description": "Claves, JWKS y descubrimiento. La administración usa `admin_token` (IDP_ADMIN_TOKEN).",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 1
+    },
+    {
+      "_id": "req_get_well_known_openid_configuration",
+      "_type": "request",
+      "parentId": "fld_keys",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Descubrimiento OpenID",
+      "description": "",
+      "url": "{{ _.base_url }}/.well-known/openid-configuration",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 2,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_well_known_ssf_configuration",
+      "_type": "request",
+      "parentId": "fld_keys",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Descubrimiento SSF",
+      "description": "",
+      "url": "{{ _.base_url }}/.well-known/ssf-configuration",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 3,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_jwks_json",
+      "_type": "request",
+      "parentId": "fld_keys",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "JWKS",
+      "description": "",
+      "url": "{{ _.base_url }}/jwks.json",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 4,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_keys",
+      "_type": "request",
+      "parentId": "fld_keys",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Listar claves",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/keys",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 5,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_keys_rotate_key_alg",
+      "_type": "request",
+      "parentId": "fld_keys",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Rotar clave",
+      "description": "Algoritmos: RS256, ES256, EdDSA, RSA-OAEP, RSA-OAEP-256. Publica la clave siguiente y guarda su `kid`. Repetirla da 409 `rotation_in_progress`.",
+      "url": "{{ _.base_url }}/admin/keys/rotate/{{ _.key_alg }}",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 201', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([201]);\n});\nif ([201].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  save(\"kid\", insomnia.response.json().key.kid);\n}\n",
+      "metaSortKey": 6,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_keys_kid_revoke",
+      "_type": "request",
+      "parentId": "fld_keys",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Revocar clave",
+      "description": "DESTRUCTIVA. Usa el `kid` que guardó la rotación.",
+      "url": "{{ _.base_url }}/admin/keys/{{ _.kid }}/revoke",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 7,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_key_events",
+      "_type": "request",
+      "parentId": "fld_keys",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Eventos de claves",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/key-events",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 8,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_clients",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "2. client-registry",
+      "description": "Registro dinámico de clientes (RFC 7591 y 7592). Cada initial access token sirve para un solo registro: emite uno antes de cada alta con token.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 9
+    },
+    {
+      "_id": "req_post_admin_initial_access_tokens",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Emitir initial access token",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/initial-access-tokens",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 201', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([201]);\n});\nif ([201].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const token = insomnia.response.json();\n  save(\"initial_access_token\", token.initial_access_token);\n  save(\"initial_access_token_id\", token.id);\n}\n",
+      "metaSortKey": 10,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_delete_admin_initial_access_tokens_initial_access_token_id",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Revocar initial access token",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/initial-access-tokens/{{ _.initial_access_token_id }}",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204]);\n});\n",
+      "metaSortKey": 11,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_register",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Registrar cliente web (con token)",
+      "description": "Cliente principal de la colección. Guarda `client_id`, `client_secret` y `registration_access_token`.",
+      "url": "{{ _.base_url }}/register",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"client_name\": \"Web de pruebas QA\",\n  \"redirect_uris\": [\n    \"{{ _.redirect_uri }}\"\n  ],\n  \"post_logout_redirect_uris\": [\n    \"{{ _.post_logout_redirect_uri }}\"\n  ],\n  \"grant_types\": [\n    \"authorization_code\",\n    \"refresh_token\",\n    \"client_credentials\"\n  ],\n  \"token_endpoint_auth_method\": \"client_secret_basic\",\n  \"scope\": \"openid profile email offline_access ssf.manage\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.initial_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 201', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([201]);\n});\nif ([201].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const client = insomnia.response.json();\n  save(\"client_id\", client.client_id);\n  save(\"client_secret\", client.client_secret);\n  save(\"registration_access_token\", client.registration_access_token);\n}\n",
+      "metaSortKey": 12,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_register_resource_server",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Registrar resource server (con token)",
+      "description": "Necesario para `/introspect`. Tras crearlo, declara `IDP_AUTHZ_RESOURCE_SERVERS=<rs_client_id>=https://api.yimall.localhost` e `IDP_AUTHZ_DEFAULT_RESOURCE_SERVER=https://api.yimall.localhost` y reinicia el servicio. Si ya usaste `scripts/register_dev_clients.py`, copia sus valores en `rs_client_id` y `rs_client_secret`.",
+      "url": "{{ _.base_url }}/register",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"client_name\": \"API de pruebas QA\",\n  \"redirect_uris\": [\n    \"https://api.yimall.localhost/callback\"\n  ],\n  \"token_endpoint_auth_method\": \"client_secret_basic\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.initial_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 201', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([201]);\n});\nif ([201].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const client = insomnia.response.json();\n  save(\"rs_client_id\", client.client_id);\n  save(\"rs_client_secret\", client.client_secret);\n}\n",
+      "metaSortKey": 13,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_register_native",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Registrar app nativa pública (abierto)",
+      "description": "Registro abierto, sin token: máximo 5 por hora e IP. No reemplaza al cliente guardado.",
+      "url": "{{ _.base_url }}/register",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"client_name\": \"App nativa QA\",\n  \"application_type\": \"native\",\n  \"token_endpoint_auth_method\": \"none\",\n  \"redirect_uris\": [\n    \"co.yimall.app:/callback\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 201', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([201]);\n});\n",
+      "metaSortKey": 14,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_register_client_id",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Leer mi registro",
+      "description": "",
+      "url": "{{ _.base_url }}/register/{{ _.client_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.registration_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 15,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_put_register_client_id",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Actualizar mi registro",
+      "description": "Reemplaza todos los metadatos y rota el `registration_access_token`.",
+      "url": "{{ _.base_url }}/register/{{ _.client_id }}",
+      "method": "PUT",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"client_id\": \"{{ _.client_id }}\",\n  \"client_name\": \"Web de pruebas QA (editada)\",\n  \"redirect_uris\": [\n    \"{{ _.redirect_uri }}\"\n  ],\n  \"post_logout_redirect_uris\": [\n    \"{{ _.post_logout_redirect_uri }}\"\n  ],\n  \"grant_types\": [\n    \"authorization_code\",\n    \"refresh_token\",\n    \"client_credentials\"\n  ],\n  \"token_endpoint_auth_method\": \"client_secret_basic\",\n  \"scope\": \"openid profile email offline_access ssf.manage\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.registration_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  save(\"registration_access_token\", insomnia.response.json().registration_access_token);\n}\n",
+      "metaSortKey": 16,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_delete_register_client_id",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Eliminar mi registro",
+      "description": "DESTRUCTIVA. Elimina el cliente que usa el resto de la colección.",
+      "url": "{{ _.base_url }}/register/{{ _.client_id }}",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.registration_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204]);\n});\n",
+      "metaSortKey": 17,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_clients",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Listar clientes",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/clients",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 18,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_clients_client_id",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Detalle de cliente",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.client_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 19,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_clients_client_id_suspend",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Suspender",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.client_id }}/suspend",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 20,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_clients_client_id_reactivate",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Reactivar",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.client_id }}/reactivate",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 21,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_clients_client_id_promote",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Promover a cliente propio",
+      "description": "Un cliente propio no pide consentimiento.",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.client_id }}/promote",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 22,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_clients_client_id_demote",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Degradar a terceros",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.client_id }}/demote",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 23,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_clients_rs_client_id_promote",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Promover resource server",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.rs_client_id }}/promote",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 24,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_clients_client_id_rotate_secret",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Rotar secreto",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.client_id }}/rotate-secret",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  save(\"client_secret\", insomnia.response.json().client_secret);\n}\n",
+      "metaSortKey": 25,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_clients_client_id_revoke",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Revocar cliente",
+      "description": "DESTRUCTIVA e irreversible.",
+      "url": "{{ _.base_url }}/admin/clients/{{ _.client_id }}/revoke",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 26,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_audit_events",
+      "_type": "request",
+      "parentId": "fld_clients",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Auditoría de clientes",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/audit-events",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 27,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_accounts",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "3. identity-and-accounts",
+      "description": "Autorregistro de cuentas. La cookie `__Secure-idp_registration` del alta es obligatoria para verificar y reenviar.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 28
+    },
+    {
+      "_id": "req_post_accounts_register",
+      "_type": "request",
+      "parentId": "fld_accounts",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Registrar cuenta",
+      "description": "Responde 202 exista o no la cuenta. `alias` y `phone` son opcionales. Cambia `email` y `alias` para cada cuenta nueva.",
+      "url": "{{ _.base_url }}/accounts/register",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"{{ _.email }}\",\n  \"password\": \"{{ _.password }}\",\n  \"given_name\": \"Ana\",\n  \"family_name\": \"Gómez\",\n  \"birth_date\": \"1990-01-01\",\n  \"alias\": \"{{ _.alias }}\",\n  \"phone\": \"+573001234567\",\n  \"accept_terms\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 202', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([202]);\n});\n",
+      "metaSortKey": 29,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_accounts_verify_email",
+      "_type": "request",
+      "parentId": "fld_accounts",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Verificar correo",
+      "description": "Antes: «8. Soporte · Leer código del último correo».",
+      "url": "{{ _.base_url }}/accounts/verify-email",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"code\": \"{{ _.email_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 30,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_accounts_resend_code",
+      "_type": "request",
+      "parentId": "fld_accounts",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Reenviar código",
+      "description": "",
+      "url": "{{ _.base_url }}/accounts/resend-code",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 202', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([202]);\n});\n",
+      "metaSortKey": 31,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_accounts_audit_events",
+      "_type": "request",
+      "parentId": "fld_accounts",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Auditoría de cuentas",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/accounts/audit-events",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "type",
+          "value": "account_registered",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "ip",
+          "value": "127.0.0.1",
+          "disabled": true
+        },
+        {
+          "id": "pair_3",
+          "name": "from",
+          "value": "2026-12-01",
+          "disabled": true
+        },
+        {
+          "id": "pair_4",
+          "name": "to",
+          "value": "2026-12-31",
+          "disabled": true
+        },
+        {
+          "id": "pair_5",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 32,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_authz",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "4. authorization",
+      "description": "OAuth 2.0 / OpenID Connect. Sus rutas solo existen con IDP_AUTHZ_RESOURCE_SERVERS e IDP_AUTHZ_DEFAULT_RESOURCE_SERVER. PKCE usa el par fijo de la RFC 7636, válido solo para pruebas.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 33
+    },
+    {
+      "_id": "req_get_authorize",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Iniciar autorización (GET)",
+      "description": "Guarda `request_id`. `prompt=consent` es necesario para que un cliente de terceros reciba `offline_access` (refresh token). Otros valores: `none`, `login`, `select_account`, `create`. Activa `acr_values=mfa` para obtener un token con segundo factor.",
+      "url": "{{ _.base_url }}/authorize",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "response_type",
+          "value": "code",
+          "disabled": false
+        },
+        {
+          "id": "pair_1",
+          "name": "client_id",
+          "value": "{{ _.client_id }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_2",
+          "name": "redirect_uri",
+          "value": "{{ _.redirect_uri }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_3",
+          "name": "scope",
+          "value": "{{ _.scope }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_4",
+          "name": "state",
+          "value": "qa-state",
+          "disabled": false
+        },
+        {
+          "id": "pair_5",
+          "name": "nonce",
+          "value": "qa-nonce",
+          "disabled": false
+        },
+        {
+          "id": "pair_6",
+          "name": "code_challenge",
+          "value": "{{ _.code_challenge }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_7",
+          "name": "code_challenge_method",
+          "value": "S256",
+          "disabled": false
+        },
+        {
+          "id": "pair_8",
+          "name": "prompt",
+          "value": "consent",
+          "disabled": false
+        },
+        {
+          "id": "pair_9",
+          "name": "acr_values",
+          "value": "mfa",
+          "disabled": true
+        },
+        {
+          "id": "pair_10",
+          "name": "max_age",
+          "value": "300",
+          "disabled": true
+        },
+        {
+          "id": "pair_11",
+          "name": "login_hint",
+          "value": "{{ _.email }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_12",
+          "name": "resource",
+          "value": "{{ _.resource }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_13",
+          "name": "id_token_hint",
+          "value": "{{ _.id_token }}",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([303]);\n});\nif ([303].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const locationHeader = insomnia.response.headers.find(h => h.key.toLowerCase() === \"location\", {});\n  const location = locationHeader ? locationHeader.value : \"\";\n  const match = location.match(/\\/signin\\/requests\\/([^/?]+)/);\n  if (match) save(\"request_id\", match[1]);\n  insomnia.test(\"Lleva al inicio de sesión\", () => insomnia.expect(Boolean(match)).to.eql(true));\n}\n",
+      "metaSortKey": 34,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authorize",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Iniciar autorización (POST)",
+      "description": "",
+      "url": "{{ _.base_url }}/authorize",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "response_type",
+            "value": "code",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "client_id",
+            "value": "{{ _.client_id }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "redirect_uri",
+            "value": "{{ _.redirect_uri }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_3",
+            "name": "scope",
+            "value": "{{ _.scope }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_4",
+            "name": "state",
+            "value": "qa-state",
+            "disabled": false
+          },
+          {
+            "id": "pair_5",
+            "name": "nonce",
+            "value": "qa-nonce",
+            "disabled": false
+          },
+          {
+            "id": "pair_6",
+            "name": "code_challenge",
+            "value": "{{ _.code_challenge }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_7",
+            "name": "code_challenge_method",
+            "value": "S256",
+            "disabled": false
+          },
+          {
+            "id": "pair_8",
+            "name": "prompt",
+            "value": "consent",
+            "disabled": false
+          },
+          {
+            "id": "pair_9",
+            "name": "acr_values",
+            "value": "mfa",
+            "disabled": true
+          },
+          {
+            "id": "pair_10",
+            "name": "max_age",
+            "value": "300",
+            "disabled": true
+          },
+          {
+            "id": "pair_11",
+            "name": "login_hint",
+            "value": "{{ _.email }}",
+            "disabled": true
+          },
+          {
+            "id": "pair_12",
+            "name": "resource",
+            "value": "{{ _.resource }}",
+            "disabled": true
+          },
+          {
+            "id": "pair_13",
+            "name": "id_token_hint",
+            "value": "{{ _.id_token }}",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([303]);\n});\nif ([303].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const locationHeader = insomnia.response.headers.find(h => h.key.toLowerCase() === \"location\", {});\n  const location = locationHeader ? locationHeader.value : \"\";\n  const match = location.match(/\\/signin\\/requests\\/([^/?]+)/);\n  if (match) save(\"request_id\", match[1]);\n  insomnia.test(\"Lleva al inicio de sesión\", () => insomnia.expect(Boolean(match)).to.eql(true));\n}\n",
+      "metaSortKey": 35,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_authorize_resume_request_id",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Volver del inicio de sesión",
+      "description": "Guarda `auth_code`, o `consent_request_id` si el cliente es de terceros.",
+      "url": "{{ _.base_url }}/authorize/resume/{{ _.request_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([303]);\n});\nif ([303].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const locationHeader = insomnia.response.headers.find(h => h.key.toLowerCase() === \"location\", {});\n  const location = locationHeader ? locationHeader.value : \"\";\n  const consent = location.match(/\\/consent\\/requests\\/([^/?]+)/);\n  const code = location.match(/[?&]code=([^&]+)/);\n  if (consent) save(\"consent_request_id\", consent[1]);\n  if (code) save(\"auth_code\", decodeURIComponent(code[1]));\n  const denied = /[?&]error=access_denied/.test(location);\n  insomnia.test(\"Lleva al consentimiento o devuelve el resultado al cliente\", () => insomnia.expect(Boolean(consent || code || denied)).to.eql(true));\n}\n",
+      "metaSortKey": 36,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_authorize_consent_consent_return_id",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Volver del consentimiento",
+      "description": "Guarda `auth_code`. Si se rechazó, vuelve al cliente con `error=access_denied`.",
+      "url": "{{ _.base_url }}/authorize/consent/{{ _.consent_return_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([303]);\n});\nif ([303].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const locationHeader = insomnia.response.headers.find(h => h.key.toLowerCase() === \"location\", {});\n  const location = locationHeader ? locationHeader.value : \"\";\n  const consent = location.match(/\\/consent\\/requests\\/([^/?]+)/);\n  const code = location.match(/[?&]code=([^&]+)/);\n  if (consent) save(\"consent_request_id\", consent[1]);\n  if (code) save(\"auth_code\", decodeURIComponent(code[1]));\n  const denied = /[?&]error=access_denied/.test(location);\n  insomnia.test(\"Lleva al consentimiento o devuelve el resultado al cliente\", () => insomnia.expect(Boolean(consent || code || denied)).to.eql(true));\n}\n",
+      "metaSortKey": 37,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_token_code",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Token · authorization_code",
+      "description": "",
+      "url": "{{ _.base_url }}/token",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "grant_type",
+            "value": "authorization_code",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "code",
+            "value": "{{ _.auth_code }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "redirect_uri",
+            "value": "{{ _.redirect_uri }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_3",
+            "name": "code_verifier",
+            "value": "{{ _.code_verifier }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_4",
+            "name": "resource",
+            "value": "{{ _.resource }}",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.client_id }}",
+        "password": "{{ _.client_secret }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const tokens = insomnia.response.json();\n  save(\"access_token\", tokens.access_token);\n  save(\"refresh_token\", tokens.refresh_token);\n  save(\"id_token\", tokens.id_token);\n}\n",
+      "metaSortKey": 38,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_token_refresh",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Token · refresh_token",
+      "description": "Requiere el scope `offline_access` concedido. El refresh token rota en cada uso.",
+      "url": "{{ _.base_url }}/token",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "grant_type",
+            "value": "refresh_token",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "refresh_token",
+            "value": "{{ _.refresh_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "scope",
+            "value": "openid",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.client_id }}",
+        "password": "{{ _.client_secret }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const tokens = insomnia.response.json();\n  save(\"access_token\", tokens.access_token);\n  save(\"refresh_token\", tokens.refresh_token);\n  save(\"id_token\", tokens.id_token);\n}\n",
+      "metaSortKey": 39,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_token_client_credentials",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Token · client_credentials (SSF)",
+      "description": "Guarda `ssf_access_token`, el que usan las rutas `/ssf/*`.",
+      "url": "{{ _.base_url }}/token",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "grant_type",
+            "value": "client_credentials",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "scope",
+            "value": "ssf.manage",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.client_id }}",
+        "password": "{{ _.client_secret }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  save(\"ssf_access_token\", insomnia.response.json().access_token);\n}\n",
+      "metaSortKey": 40,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_userinfo",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "UserInfo (GET)",
+      "description": "Guarda `sub`.",
+      "url": "{{ _.base_url }}/userinfo",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  if ((insomnia.response.headers.find(h => h.key.toLowerCase() === \"content-type\", {}) || { value: \"\" }).value.includes(\"json\")) save(\"sub\", insomnia.response.json().sub);\n}\n",
+      "metaSortKey": 41,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_userinfo",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "UserInfo (POST)",
+      "description": "",
+      "url": "{{ _.base_url }}/userinfo",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "access_token",
+            "value": "{{ _.access_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  if ((insomnia.response.headers.find(h => h.key.toLowerCase() === \"content-type\", {}) || { value: \"\" }).value.includes(\"json\")) save(\"sub\", insomnia.response.json().sub);\n}\n",
+      "metaSortKey": 42,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_introspect",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Introspección",
+      "description": "Se autentica el resource server del catálogo, no el cliente web.",
+      "url": "{{ _.base_url }}/introspect",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "token",
+            "value": "{{ _.access_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.rs_client_id }}",
+        "password": "{{ _.rs_client_secret }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 43,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_revoke",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Revocar token",
+      "description": "DESTRUCTIVA: revoca el `refresh_token` guardado y también el `access_token` de la misma concesión.",
+      "url": "{{ _.base_url }}/revoke",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "token",
+            "value": "{{ _.refresh_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "token_type_hint",
+            "value": "refresh_token",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.client_id }}",
+        "password": "{{ _.client_secret }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 44,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_logout",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Iniciar cierre de sesión (GET)",
+      "description": "Guarda `logout_request_id`. Sigue con «5. authentication / Cierre de sesión».",
+      "url": "{{ _.base_url }}/logout",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "id_token_hint",
+          "value": "{{ _.id_token }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_1",
+          "name": "post_logout_redirect_uri",
+          "value": "{{ _.post_logout_redirect_uri }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_2",
+          "name": "state",
+          "value": "qa-logout",
+          "disabled": false
+        },
+        {
+          "id": "pair_3",
+          "name": "client_id",
+          "value": "{{ _.client_id }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_4",
+          "name": "logout_hint",
+          "value": "{{ _.email }}",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([303]);\n});\nif ([303].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const locationHeader = insomnia.response.headers.find(h => h.key.toLowerCase() === \"location\", {});\n  const location = locationHeader ? locationHeader.value : \"\";\n  const match = location.match(/[?&]request=([^&]+)/);\n  if (match) save(\"logout_request_id\", match[1]);\n  insomnia.test(\"Lleva a la confirmación del cierre\", () => insomnia.expect(Boolean(match)).to.eql(true));\n}\n",
+      "metaSortKey": 45,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_logout",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Iniciar cierre de sesión (POST)",
+      "description": "",
+      "url": "{{ _.base_url }}/logout",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "id_token_hint",
+            "value": "{{ _.id_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "post_logout_redirect_uri",
+            "value": "{{ _.post_logout_redirect_uri }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "state",
+            "value": "qa-logout",
+            "disabled": false
+          },
+          {
+            "id": "pair_3",
+            "name": "client_id",
+            "value": "{{ _.client_id }}",
+            "disabled": true
+          },
+          {
+            "id": "pair_4",
+            "name": "logout_hint",
+            "value": "{{ _.email }}",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([303]);\n});\nif ([303].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const locationHeader = insomnia.response.headers.find(h => h.key.toLowerCase() === \"location\", {});\n  const location = locationHeader ? locationHeader.value : \"\";\n  const match = location.match(/[?&]request=([^&]+)/);\n  if (match) save(\"logout_request_id\", match[1]);\n  insomnia.test(\"Lleva a la confirmación del cierre\", () => insomnia.expect(Boolean(match)).to.eql(true));\n}\n",
+      "metaSortKey": 46,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_logout_resume_logout_request_id",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Volver del cierre de sesión",
+      "description": "303 a `post_logout_redirect_uri`, o 200 con la página de cierre si no había una registrada.",
+      "url": "{{ _.base_url }}/logout/resume/{{ _.logout_request_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200 o 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200,303]);\n});\n",
+      "metaSortKey": 47,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_tokens",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin MFA · Tokens activos",
+      "description": "Exige el access token de una cuenta administradora con `acr=mfa`; `admin_token` no sirve. Envía `client_id` o `sub`, nunca ambos.",
+      "url": "{{ _.base_url }}/admin/tokens",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "client_id",
+          "value": "{{ _.client_id }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_1",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 48,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_tokens_revoke",
+      "_type": "request",
+      "parentId": "fld_authz",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin MFA · Revocar tokens",
+      "description": "DESTRUCTIVA. Cuerpo con `client_id` o `sub`, nunca ambos. Exige administrador con `acr=mfa`.",
+      "url": "{{ _.base_url }}/admin/tokens/revoke",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"client_id\": \"{{ _.client_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 49,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_authn",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "5. authentication",
+      "description": "Inicio de sesión. Pide el token CSRF una vez: los POST exigen `X-CSRF-Token` y un `Origin` igual al de IDP_ISSUER.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 50
+    },
+    {
+      "_id": "fld_authn_login",
+      "_type": "request_group",
+      "parentId": "fld_authn",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Inicio de sesión (JSON)",
+      "description": "",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 51
+    },
+    {
+      "_id": "req_get_authn_csrf",
+      "_type": "request",
+      "parentId": "fld_authn_login",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Obtener token CSRF",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/csrf",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  save(\"csrf_token\", insomnia.response.json().csrf_token);\n}\n",
+      "metaSortKey": 52,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_resolve",
+      "_type": "request",
+      "parentId": "fld_authn_login",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Resolver solicitud",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/resolve",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 53,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_login",
+      "_type": "request",
+      "parentId": "fld_authn_login",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Iniciar sesión",
+      "description": "`action` indica el paso siguiente: `return_to_authorization`, `second_factor` o `factor_enrollment`. Con el máximo de sesiones abiertas, añade `close_session` con el `sid` a cerrar.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/login",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.email }}\",\n  \"password\": \"{{ _.password }}\",\n  \"remember\": false\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 54,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_account",
+      "_type": "request",
+      "parentId": "fld_authn_login",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Elegir cuenta con sesión",
+      "description": "Usa `{\"other\": true}` para entrar con otra cuenta.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/account",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"sub\": \"{{ _.sub }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 55,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_cancel",
+      "_type": "request",
+      "parentId": "fld_authn_login",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Cancelar",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/cancel",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 56,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_self_registration",
+      "_type": "request",
+      "parentId": "fld_authn_login",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Ir al autorregistro",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/self-registration",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 57,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_registration_return",
+      "_type": "request",
+      "parentId": "fld_authn_login",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Volver del autorregistro",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/registration-return",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 58,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_authn_factor",
+      "_type": "request_group",
+      "parentId": "fld_authn",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Segundo factor (JSON)",
+      "description": "Requieren un inicio de sesión que haya respondido `second_factor` o `factor_enrollment`. Límite: 3 códigos por correo por cuenta cada 15 minutos, compartido con la recuperación.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 59
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_enrollment_email_code",
+      "_type": "request",
+      "parentId": "fld_authn_factor",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Inscripción · Enviar código por correo",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/enrollment/email-code",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 60,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_enrollment_totp",
+      "_type": "request",
+      "parentId": "fld_authn_factor",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Inscripción · Iniciar TOTP",
+      "description": "Carga `secret` en una app de autenticación y copia el código en `totp_code`.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/enrollment/totp",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  save(\"totp_secret\", insomnia.response.json().secret);\n}\n",
+      "metaSortKey": 61,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_enrollment",
+      "_type": "request",
+      "parentId": "fld_authn_factor",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Inscripción · Confirmar factor",
+      "description": "`factor`: `email` o `totp`. Los códigos de respaldo se muestran una sola vez; el primero se guarda en `backup_code`.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/enrollment",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"factor\": \"email\",\n  \"code\": \"{{ _.email_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  save(\"backup_code\", (insomnia.response.json().backup_codes || [])[0]);\n}\n",
+      "metaSortKey": 62,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_authn_requests_request_id_second_factor",
+      "_type": "request",
+      "parentId": "fld_authn_factor",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Factores disponibles",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/second-factor",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 63,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_second_factor_email_code",
+      "_type": "request",
+      "parentId": "fld_authn_factor",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Enviar código por correo",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/second-factor/email-code",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 64,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_second_factor",
+      "_type": "request",
+      "parentId": "fld_authn_factor",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Verificar segundo factor",
+      "description": "`factor`: `email`, `totp` o `backup_code`. Para los dos últimos, cambia también `code` por `totp_code` o `backup_code`.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/second-factor",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"factor\": \"email\",\n  \"code\": \"{{ _.email_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 65,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_authn_recovery",
+      "_type": "request_group",
+      "parentId": "fld_authn",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Recuperación de contraseña (JSON)",
+      "description": "Necesita un `request_id` vigente. Al terminar, actualiza `password` con `new_password`.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 66
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_recovery",
+      "_type": "request",
+      "parentId": "fld_authn_recovery",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Solicitar código",
+      "description": "La respuesta es la misma exista o no la cuenta.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/recovery",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.email }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 67,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_recovery_code",
+      "_type": "request",
+      "parentId": "fld_authn_recovery",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Verificar código",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/recovery/code",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.email }}\",\n  \"code\": \"{{ _.email_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 68,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_authn_requests_request_id_recovery_second_factor",
+      "_type": "request",
+      "parentId": "fld_authn_recovery",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Factores disponibles",
+      "description": "Solo si la cuenta tiene segundo factor.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/recovery/second-factor",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 69,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_recovery_second_factor_email_code",
+      "_type": "request",
+      "parentId": "fld_authn_recovery",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Enviar segundo factor por correo",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/recovery/second-factor/email-code",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 70,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_recovery_second_factor",
+      "_type": "request",
+      "parentId": "fld_authn_recovery",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Verificar segundo factor",
+      "description": "`factor`: `email`, `totp` o `backup_code`. Para los dos últimos, cambia también `code` por `totp_code` o `backup_code`.",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/recovery/second-factor",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"factor\": \"email\",\n  \"code\": \"{{ _.email_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 71,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_requests_request_id_recovery_password",
+      "_type": "request",
+      "parentId": "fld_authn_recovery",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Definir nueva contraseña",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/requests/{{ _.request_id }}/recovery/password",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"password\": \"{{ _.new_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 72,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_authn_logout",
+      "_type": "request_group",
+      "parentId": "fld_authn",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Cierre de sesión (JSON)",
+      "description": "",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 73
+    },
+    {
+      "_id": "req_post_authn_logout_resolve",
+      "_type": "request",
+      "parentId": "fld_authn_logout",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Resolver cierre",
+      "description": "Guarda `sid`. Sin solicitud de `/logout`, envía `{}` o `sid`, `sub` o `logout_hint`.",
+      "url": "{{ _.base_url }}/authn/logout/resolve",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"request\": \"{{ _.logout_request_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const step = insomnia.response.json();\n  const session = step.session || (step.sessions || [])[0];\n  if (session) save(\"sid\", session.sid);\n}\n",
+      "metaSortKey": 74,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_logout_confirm",
+      "_type": "request",
+      "parentId": "fld_authn_logout",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Confirmar cierre",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/logout/confirm",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"sid\": \"{{ _.sid }}\",\n  \"request\": \"{{ _.logout_request_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 75,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_authn_logout_reject",
+      "_type": "request",
+      "parentId": "fld_authn_logout",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Rechazar cierre",
+      "description": "",
+      "url": "{{ _.base_url }}/authn/logout/reject",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 76,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_authn_screens",
+      "_type": "request_group",
+      "parentId": "fld_authn",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Pantallas HTML",
+      "description": "Los mismos casos de uso que la API JSON, con formularios. Usan el mismo `csrf_token`. Responden 200 con la pantalla siguiente.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 77
+    },
+    {
+      "_id": "req_get_signin_style_css",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Hoja de estilos",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/style.css",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 78,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_signin_requests_request_id",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Pantalla de entrada",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200 o 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200,303]);\n});\n",
+      "metaSortKey": 79,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_login",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Iniciar sesión",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/login",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "identifier",
+            "value": "{{ _.email }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "password",
+            "value": "{{ _.password }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_3",
+            "name": "remember",
+            "value": "1",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 80,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_account",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Elegir cuenta",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/account",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "sub",
+            "value": "{{ _.sub }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "other",
+            "value": "1",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 81,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_cancel",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Cancelar",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/cancel",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 82,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_enrollment_email_code",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Inscripción · Enviar código",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/enrollment/email-code",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 83,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_enrollment_totp",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Inscripción · Iniciar TOTP",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/enrollment/totp",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 84,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_enrollment",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Inscripción · Confirmar factor",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/enrollment",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "factor",
+            "value": "email",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "code",
+            "value": "{{ _.email_code }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 85,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_second_factor_email_code",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Segundo factor · Enviar código",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/second-factor/email-code",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 86,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_second_factor",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Segundo factor · Verificar",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/second-factor",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "factor",
+            "value": "email",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "code",
+            "value": "{{ _.email_code }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 87,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_signin_requests_request_id_recovery",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Recuperación · Pantalla",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/recovery",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 88,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_recovery",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Recuperación · Solicitar código",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/recovery",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "identifier",
+            "value": "{{ _.email }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 89,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_recovery_code",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Recuperación · Verificar código",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/recovery/code",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "identifier",
+            "value": "{{ _.email }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "code",
+            "value": "{{ _.email_code }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 90,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_recovery_second_factor_email_code",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Recuperación · Enviar segundo factor",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/recovery/second-factor/email-code",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 91,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_recovery_second_factor",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Recuperación · Verificar segundo factor",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/recovery/second-factor",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "factor",
+            "value": "email",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "code",
+            "value": "{{ _.email_code }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 92,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_requests_request_id_recovery_password",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Recuperación · Nueva contraseña",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/requests/{{ _.request_id }}/recovery/password",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "password",
+            "value": "{{ _.new_password }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 93,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_signin_logout",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Cierre · Pantalla",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/logout",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "request",
+          "value": "{{ _.logout_request_id }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "sid",
+          "value": "{{ _.sid }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_3",
+          "name": "logout_hint",
+          "value": "{{ _.email }}",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200 o 303', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200,303]);\n});\n",
+      "metaSortKey": 94,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_logout_confirm",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Cierre · Confirmar",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/logout/confirm",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "sid",
+            "value": "{{ _.sid }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "request",
+            "value": "{{ _.logout_request_id }}",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 95,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_signin_logout_reject",
+      "_type": "request",
+      "parentId": "fld_authn_screens",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Cierre · Rechazar",
+      "description": "",
+      "url": "{{ _.base_url }}/signin/logout/reject",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.csrf_token }}",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 96,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_authn_audit_events",
+      "_type": "request",
+      "parentId": "fld_authn",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin · Auditoría de autenticación",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/authn/audit-events",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "type",
+          "value": "login_succeeded",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "from",
+          "value": "2026-12-01",
+          "disabled": true
+        },
+        {
+          "id": "pair_3",
+          "name": "to",
+          "value": "2026-12-31",
+          "disabled": true
+        },
+        {
+          "id": "pair_4",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 97,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_consent",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "6. consent-and-grants",
+      "description": "Consentimiento y concesiones. Se habilita junto con authorization.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 98
+    },
+    {
+      "_id": "req_get_consent_requests_consent_request_id",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Pantalla de consentimiento",
+      "description": "Guarda los campos ocultos del formulario. Es otro token CSRF, distinto del de authentication.",
+      "url": "{{ _.base_url }}/consent/requests/{{ _.consent_request_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const html = insomnia.response.text();\n  const field = name => (html.match(new RegExp(`name=\"${name}\" value=\"([^\"]*)\"`)) || [])[1];\n  save(\"consent_csrf_token\", field(\"csrf_token\"));\n  save(\"consent_shown_to\", field(\"shown_to\"));\n}\n",
+      "metaSortKey": 99,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_consent_accept",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Aceptar consentimiento",
+      "description": "Sigue con «4. authorization / Volver del consentimiento».",
+      "url": "{{ _.base_url }}/consent/requests/{{ _.consent_request_id }}",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.consent_csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "shown_to",
+            "value": "{{ _.consent_shown_to }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "decision",
+            "value": "accept",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const back = insomnia.response.text().match(/\\/authorize\\/consent\\/([^\"?&<\\s]+)/);\n  if (back) save(\"consent_return_id\", back[1]);\n  insomnia.test(\"Vuelve a authorization\", () => insomnia.expect(Boolean(back)).to.eql(true));\n}\n",
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_consent_reject",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Rechazar consentimiento",
+      "description": "Sigue con «4. authorization / Volver del consentimiento».",
+      "url": "{{ _.base_url }}/consent/requests/{{ _.consent_request_id }}",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "id": "pair_0",
+            "name": "csrf_token",
+            "value": "{{ _.consent_csrf_token }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_1",
+            "name": "shown_to",
+            "value": "{{ _.consent_shown_to }}",
+            "disabled": false
+          },
+          {
+            "id": "pair_2",
+            "name": "decision",
+            "value": "reject",
+            "disabled": false
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        },
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const back = insomnia.response.text().match(/\\/authorize\\/consent\\/([^\"?&<\\s]+)/);\n  if (back) save(\"consent_return_id\", back[1]);\n  insomnia.test(\"Vuelve a authorization\", () => insomnia.expect(Boolean(back)).to.eql(true));\n}\n",
+      "metaSortKey": 101,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_consent_style_css",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Hoja de estilos",
+      "description": "",
+      "url": "{{ _.base_url }}/consent/style.css",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 102,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_consent_grants",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Mis concesiones",
+      "description": "",
+      "url": "{{ _.base_url }}/consent/grants",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 103,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_delete_consent_grants_client_id",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Revocar mi concesión",
+      "description": "DESTRUCTIVA: también revoca los tokens de ese cliente.",
+      "url": "{{ _.base_url }}/consent/grants/{{ _.client_id }}",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204]);\n});\n",
+      "metaSortKey": 104,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_consent_grants",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin MFA · Concesiones",
+      "description": "Exige el access token de una cuenta administradora con `acr=mfa`; `admin_token` no sirve. Requiere `client_id`, `sub` o ambos.",
+      "url": "{{ _.base_url }}/admin/consent/grants",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "client_id",
+          "value": "{{ _.client_id }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_1",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 105,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_delete_admin_consent_grants_sub_client_id",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin MFA · Revocar concesión",
+      "description": "DESTRUCTIVA. Exige el access token de una cuenta administradora con `acr=mfa`; `admin_token` no sirve.",
+      "url": "{{ _.base_url }}/admin/consent/grants/{{ _.sub }}/{{ _.client_id }}",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204]);\n});\n",
+      "metaSortKey": 106,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_consent_audit_events",
+      "_type": "request",
+      "parentId": "fld_consent",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Admin MFA · Auditoría",
+      "description": "Exige el access token de una cuenta administradora con `acr=mfa`; `admin_token` no sirve.",
+      "url": "{{ _.base_url }}/admin/consent/audit-events",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "type",
+          "value": "grant_created",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "from",
+          "value": "2026-12-01",
+          "disabled": true
+        },
+        {
+          "id": "pair_3",
+          "name": "to",
+          "value": "2026-12-31",
+          "disabled": true
+        },
+        {
+          "id": "pair_4",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 107,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_audit",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "7. audit-and-security",
+      "description": "Eventos, alertas, bloqueos de IP y señales compartidas (SSF).",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 108
+    },
+    {
+      "_id": "fld_audit_admin",
+      "_type": "request_group",
+      "parentId": "fld_audit",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Administración",
+      "description": "Usa `admin_token`.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 109
+    },
+    {
+      "_id": "req_get_admin_security_events",
+      "_type": "request",
+      "parentId": "fld_audit_admin",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Eventos de seguridad",
+      "description": "`context`: client-registry, identity-and-accounts, authentication, authorization, consent-and-grants o key-management.",
+      "url": "{{ _.base_url }}/admin/security-events",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "context",
+          "value": "authentication",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "event_type",
+          "value": "login_succeeded",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_3",
+          "name": "client_id",
+          "value": "{{ _.client_id }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_4",
+          "name": "from",
+          "value": "2026-12-01",
+          "disabled": true
+        },
+        {
+          "id": "pair_5",
+          "name": "to",
+          "value": "2026-12-31",
+          "disabled": true
+        },
+        {
+          "id": "pair_6",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 110,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_alerts",
+      "_type": "request",
+      "parentId": "fld_audit_admin",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Alertas",
+      "description": "`type`: ip_many_accounts, account_many_ips, credential_reuse u operational_failure.",
+      "url": "{{ _.base_url }}/admin/alerts",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "type",
+          "value": "credential_reuse",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "sub",
+          "value": "{{ _.sub }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "ip",
+          "value": "127.0.0.1",
+          "disabled": true
+        },
+        {
+          "id": "pair_3",
+          "name": "client_id",
+          "value": "{{ _.client_id }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_4",
+          "name": "from",
+          "value": "2026-12-01",
+          "disabled": true
+        },
+        {
+          "id": "pair_5",
+          "name": "to",
+          "value": "2026-12-31",
+          "disabled": true
+        },
+        {
+          "id": "pair_6",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 111,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_security_audit_events",
+      "_type": "request",
+      "parentId": "fld_audit_admin",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Auditoría propia",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/security-audit-events",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "type",
+          "value": "stream_created",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "client_id",
+          "value": "{{ _.client_id }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "ip",
+          "value": "127.0.0.1",
+          "disabled": true
+        },
+        {
+          "id": "pair_3",
+          "name": "from",
+          "value": "2026-12-01",
+          "disabled": true
+        },
+        {
+          "id": "pair_4",
+          "name": "to",
+          "value": "2026-12-31",
+          "disabled": true
+        },
+        {
+          "id": "pair_5",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 112,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_ip_blocks",
+      "_type": "request",
+      "parentId": "fld_audit_admin",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Bloqueos de IP",
+      "description": "`status`: active o historical.",
+      "url": "{{ _.base_url }}/admin/ip-blocks",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "ip",
+          "value": "{{ _.blocked_ip }}",
+          "disabled": true
+        },
+        {
+          "id": "pair_1",
+          "name": "status",
+          "value": "active",
+          "disabled": true
+        },
+        {
+          "id": "pair_2",
+          "name": "page",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 113,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_ip_blocks_blocked_ip_unblock",
+      "_type": "request",
+      "parentId": "fld_audit_admin",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Desbloquear IP",
+      "description": "404 si la IP no tiene un bloqueo activo.",
+      "url": "{{ _.base_url }}/admin/ip-blocks/{{ _.blocked_ip }}/unblock",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204 o 404', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204,404]);\n});\n",
+      "metaSortKey": 114,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_admin_streams_client_id",
+      "_type": "request",
+      "parentId": "fld_audit_admin",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Ver stream de un cliente",
+      "description": "",
+      "url": "{{ _.base_url }}/admin/streams/{{ _.client_id }}",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 115,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_admin_streams_client_id_disable",
+      "_type": "request",
+      "parentId": "fld_audit_admin",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Deshabilitar stream",
+      "description": "El cliente no puede volver a habilitarlo por su cuenta (403).",
+      "url": "{{ _.base_url }}/admin/streams/{{ _.client_id }}/disable",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.admin_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204]);\n});\n",
+      "metaSortKey": 116,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_audit_ssf",
+      "_type": "request_group",
+      "parentId": "fld_audit",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "SSF (cliente receptor)",
+      "description": "Usa `ssf_access_token`: antes, «4. authorization / Token · client_credentials (SSF)».",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 117
+    },
+    {
+      "_id": "req_post_ssf_stream",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Crear stream",
+      "description": "Para push: `{\"method\": \"push\", \"endpoint_url\": \"https://…\"}`. Repetirla da 409.",
+      "url": "{{ _.base_url }}/ssf/stream",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"delivery\": {\n    \"method\": \"poll\"\n  },\n  \"events_requested\": [\n    \"session-revoked\",\n    \"credential-change\",\n    \"account-disabled\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 201', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([201]);\n});\n",
+      "metaSortKey": 118,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_ssf_stream",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Leer stream",
+      "description": "",
+      "url": "{{ _.base_url }}/ssf/stream",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 119,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_patch_ssf_stream",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Actualizar stream (PATCH)",
+      "description": "",
+      "url": "{{ _.base_url }}/ssf/stream",
+      "method": "PATCH",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"events_requested\": [\n    \"session-revoked\",\n    \"account-enabled\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 120,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_put_ssf_stream",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Actualizar stream (PUT)",
+      "description": "",
+      "url": "{{ _.base_url }}/ssf/stream",
+      "method": "PUT",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"delivery\": {\n    \"method\": \"poll\"\n  },\n  \"events_requested\": [\n    \"session-revoked\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 121,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_get_ssf_status",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Leer estado",
+      "description": "",
+      "url": "{{ _.base_url }}/ssf/status",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 122,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_ssf_status",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Cambiar estado",
+      "description": "`status`: enabled, paused o disabled.",
+      "url": "{{ _.base_url }}/ssf/status",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"status\": \"enabled\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 123,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_ssf_verify",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Solicitar verificación",
+      "description": "",
+      "url": "{{ _.base_url }}/ssf/verify",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"state\": \"qa-verificacion\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204]);\n});\n",
+      "metaSortKey": 124,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_post_ssf_poll",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Consultar SET pendientes",
+      "description": "Confirma los recibidos enviando sus `jti` en `ack`.",
+      "url": "{{ _.base_url }}/ssf/poll",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"maxEvents\": 10,\n  \"returnImmediately\": true,\n  \"ack\": []\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\n",
+      "metaSortKey": 125,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_delete_ssf_stream",
+      "_type": "request",
+      "parentId": "fld_audit_ssf",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Eliminar stream",
+      "description": "DESTRUCTIVA.",
+      "url": "{{ _.base_url }}/ssf/stream",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.ssf_access_token }}",
+        "prefix": "Bearer"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 204', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([204]);\n});\n",
+      "metaSortKey": 126,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "fld_support",
+      "_type": "request_group",
+      "parentId": "wrk_yimall_idp",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "8. Soporte (Mailpit)",
+      "description": "No es parte de la API: lee los códigos del buzón local de docker compose.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 127
+    },
+    {
+      "_id": "req_get_api_v1_messages",
+      "_type": "request",
+      "parentId": "fld_support",
+      "created": 1798675200000,
+      "modified": 1798675200000,
+      "name": "Leer código del último correo",
+      "description": "Guarda en `email_code` el código más reciente enviado a `email`.",
+      "url": "{{ _.mailpit_url }}/api/v1/messages",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "id": "pair_0",
+          "name": "limit",
+          "value": "50",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('Estado 200', () => {\n  insomnia.expect(insomnia.response.code).to.be.oneOf([200]);\n});\nif ([200].includes(insomnia.response.code)) {\n  const save = (k, value) => { if (value !== undefined && value !== null && value !== \"\") insomnia.collectionVariables.set(k, value); };\n  const mail = insomnia.response.json().messages.find(m => /c[oó]digo.* es: \\d{6}/i.test(m.Snippet) && m.To.some(to => to.Address === insomnia.collectionVariables.get(\"email\")));\n  if (mail) save(\"email_code\", mail.Snippet.match(/ es: (\\d{6})/)[1]);\n  insomnia.test(\"Hay un código para `email`\", () => insomnia.expect(Boolean(mail)).to.eql(true));\n}\n",
+      "metaSortKey": 128,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "off"
+    }
+  ]
+}

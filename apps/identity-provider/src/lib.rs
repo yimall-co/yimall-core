@@ -14,3 +14,4 @@ pub mod identity_and_accounts;
 pub mod key_management;
 pub mod outbox;
 pub mod shared_kernel;
+pub mod smtp;
