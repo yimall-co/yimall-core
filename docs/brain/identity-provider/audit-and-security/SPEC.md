@@ -112,7 +112,7 @@ El usuario final no es actor de este contexto en el MVP; su vista de actividad e
 | Contexto de origen | Contexto que generó y publicó un evento de seguridad. | `authorization` |
 | Copia central | Réplica, guardada por el servicio de seguridad, de los eventos de seguridad de todos los contextos de origen. Se conserva 90 días (BR-002). | — |
 | Identificador del evento de origen | Identificador único que el contexto de origen asigna a cada evento publicado; permite reconocer un evento recibido dos veces. | — |
-| `EventBus` | Canal de mensajería asíncrona entre contextos del Identity Provider (`CLAUDE.md` del repositorio). | — |
+| `EventBus` | Canal de mensajería asíncrona entre contextos del Identity Provider (`AGENTS.md` del repositorio). | — |
 | Transactional Outbox | Patrón en el que un contexto guarda el evento en su propia base de datos en la misma transacción que el cambio y lo publica después, reintentando hasta que se entrega. | — |
 | Entrega al menos una vez | Garantía de que un evento publicado llega, aunque puede llegar más de una vez. | — |
 | Ingesta idempotente | Guardar un evento una sola vez aunque se reciba varias veces. | — |

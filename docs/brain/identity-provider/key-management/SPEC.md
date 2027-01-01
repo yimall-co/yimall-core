@@ -140,7 +140,7 @@ Estos temas no los resuelve este bounded context, ni ahora ni después; los resu
 - **Supuestos:** N/A — no hay supuestos sin confirmar; lo no confirmado está en la sección 17.
 - **Restricciones:**
 	- El Identity Provider se construye en Rust con Cargo ([README](../README.md)).
-	- Base de datos: Postgres ([CLAUDE.md](../../../../CLAUDE.md)).
+	- Base de datos: Postgres ([AGENTS.md](../../../../AGENTS.md)).
 	- Conformidad con las RFC 7515, 7516, 7517, 7518, 7519 y 8037, y con OpenID Connect Discovery 1.0.
 	- El JWKS y el documento de descubrimiento se sirven solo por TLS (OpenID Connect Discovery 1.0, secciones 3 y 4).
 	- La clave maestra es fija en el MVP y llega con la configuración del despliegue.

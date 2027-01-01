@@ -1,6 +1,6 @@
 # Yimall
 
-> **Paridad normativa**: `AGENTS.md` y `CLAUDE.md` mantienen simetría obligatoria para estandarizar el comportamiento de cualquier agente de IA (Codex, Gemini/Antigravity, Cursor, OpenCode, Copilot, Claude, etc.). Todo cambio en las reglas, convenciones o lineamientos arquitectónicos globales debe reflejarse en ambos archivos.
+> **Fuente única de verdad**: `AGENTS.md` contiene todas las reglas, convenciones y lineamientos arquitectónicos del repositorio, válidos para cualquier agente de IA (Codex, Gemini/Antigravity, Cursor, OpenCode, Copilot, Claude, etc.). `CLAUDE.md` lo importa y solo añade reglas exclusivas de Claude Code; ninguna regla común se duplica allí.
 
 ## Estructura del repositorio y documentación como punto inicial
 
