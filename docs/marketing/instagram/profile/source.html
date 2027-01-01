@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="es"><meta charset="utf-8"><title>Foto de perfil de Instagram</title>
+<!-- Foto de perfil, 1080 x 1080. Instagram la recorta en círculo. Abrir con #preview para ver el recorte.
+     El símbolo es el archivo oficial de docs/brand/isotype/. -->
+<style>
+body{margin:0;background:#fff}
+.photo{position:relative;width:1080px;height:1080px;background:linear-gradient(135deg,#402D63,#1C0832);display:grid;place-items:center}
+.photo img{height:600px;display:block}
+.row{display:flex;gap:40px;align-items:center;padding:40px}
+.c{overflow:hidden;border-radius:50%;flex:none}
+</style>
+<body><script>
+const photo='<div class="photo"><img src="../../../brand/isotype/svg/isotype-warm-white.svg" alt="Yimall"></div>';
+const circle=s=>`<div class="c" style="width:${s}px;height:${s}px"><div style="zoom:${s/1080}">${photo}</div></div>`;
+document.body.innerHTML=location.hash==='#preview'?['#fff','#0c1014'].map(b=>`<div class="row" style="background:${b}">${[320,150,77,32].map(circle).join('')}</div>`).join(''):photo;
+</script></body></html>
