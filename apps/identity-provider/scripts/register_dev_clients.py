@@ -6,7 +6,8 @@ ningún archivo. Cada ejecución crea clientes nuevos: basta con una por base.
 
     python scripts/register_dev_clients.py
 
-Pide el token de administración (IDP_ADMIN_TOKEN) si no está en el entorno.
+Pide el token de administración si no está en IDP_ADMIN_TOKEN: el estático antes de
+habilitar `authorization`; después, el access token de un administrador con mfa.
 """
 
 import argparse

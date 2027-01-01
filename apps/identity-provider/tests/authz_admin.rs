@@ -38,7 +38,6 @@ use identity_provider::client_registry::application::ports::{
 	AdminAuthError, AdminAuthenticator, JwksFetcher,
 };
 use identity_provider::client_registry::domain::{AbsoluteUrl, Jwks};
-use identity_provider::client_registry::infrastructure::admin_auth::StaticTokenAdminAuthenticator;
 use identity_provider::client_registry::infrastructure::authorization_acl::AccessTokenAdminAuthenticator;
 use identity_provider::identity_and_accounts::application::CheckAdministrator;
 use identity_provider::identity_and_accounts::application::ports::AdministratorQuery;
@@ -972,19 +971,16 @@ async fn a_malformed_request_is_invalid(w: World) {
 	assert!(w.backend.admin_events().await.is_empty());
 }
 
-/// FR-070 and FR-096 of `client-registry`: its administration API accepts the
-/// static token and the access token of an active administrator with `mfa`.
+/// FR-070 and FR-096 of `client-registry`: its administration API accepts only
+/// the access token of an active administrator with `mfa`.
 async fn the_client_registry_recognises_the_administrator(w: World) {
-	let static_token = "token-de-administracion-0123456789";
-	let authenticator = AccessTokenAdminAuthenticator::new(
-		Arc::new(StaticTokenAdminAuthenticator::new(Some(static_token))),
-		AdministratorAuthentication::new(
+	let authenticator =
+		AccessTokenAdminAuthenticator::new(Arc::new(AdministratorAuthentication::new(
 			w.introspection.clone(),
 			Arc::new(IdentityAdministrators::new(CheckAdministrator::new(
 				w.roles.clone(),
 			))),
-		),
-	);
+		)));
 	let check = async |token: &str| {
 		authenticator
 			.authenticate(Some(&format!("Bearer {token}")))
@@ -992,7 +988,6 @@ async fn the_client_registry_recognises_the_administrator(w: World) {
 	};
 	let admin = w.admin().await;
 	assert_eq!(check(&admin).await, Ok(()));
-	assert_eq!(check(static_token).await, Ok(()));
 
 	let password_only = w
 		.token(Spec {
@@ -1034,10 +1029,9 @@ async fn the_client_registry_recognises_the_administrator(w: World) {
 		Err(AdminAuthError::Unauthenticated)
 	);
 
-	// Without its dependency nobody gets in, except with the static token.
+	// Without its dependency nobody gets in.
 	w.roles.down.store(true, Ordering::SeqCst);
 	assert_eq!(check(&admin).await, Err(AdminAuthError::Unavailable));
-	assert_eq!(check(static_token).await, Ok(()));
 	w.roles.down.store(false, Ordering::SeqCst);
 
 	// Role, state and expiry are looked at on every request.

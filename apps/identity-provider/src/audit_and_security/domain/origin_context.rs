@@ -78,6 +78,15 @@ impl OriginContext {
 				// Cambio de contraseña por recuperación (FR-078, BR-022;
 				// decisión 5 de `authentication`).
 				"password_reset",
+				// Cambio de rol (FR-066, BR-033 de ese contexto).
+				"admin_role_granted",
+				"admin_role_revoked",
+				// Cambios de estado (FR-073, FR-107 de ese contexto).
+				"account_deactivated",
+				"account_reactivated",
+				"account_deletion_requested",
+				"account_deletion_canceled",
+				"account_deleted",
 			],
 			// Literales que `authentication` publica por su outbox (FR-106,
 			// BR-034; T-07a). Solo documentados: ninguno es cambio de
@@ -170,6 +179,13 @@ mod tests {
 				"credentials_rejected",
 				"account_queried",
 				"password_reset",
+				"admin_role_granted",
+				"admin_role_revoked",
+				"account_deactivated",
+				"account_reactivated",
+				"account_deletion_requested",
+				"account_deletion_canceled",
+				"account_deleted",
 			]
 		);
 		assert_eq!(

@@ -8,6 +8,7 @@
 //! 3). The lockout that follows the tenth failure and the successful login are
 //! audited and published (FR-085, FR-106).
 
+use super::account_removal::NotKept;
 use super::audit_trail::fact_event;
 use super::flow::{LoginFlow, RequestError, Who};
 use super::lockout::record_failure;
@@ -310,6 +311,12 @@ impl LoginFlow {
 			}
 		};
 		tx.commit().await.map_err(|_| LoginError::Unavailable)?;
+		self.keep_if_active(&session)
+			.await
+			.map_err(|refusal| match refusal {
+				NotKept::AccountRemoved => LoginError::AccountDisabled,
+				NotKept::Unavailable => LoginError::Unavailable,
+			})?;
 		self.deliver(
 			&command.request_id,
 			AuthenticationOutcome::Authenticated(AuthenticationResult {

@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 
+use crate::identity_and_accounts::domain::AccountId;
 use crate::shared_kernel::{DomainError, Timestamp};
 
 /// Cuántas filas borró cada barrido.
@@ -19,7 +20,7 @@ impl PurgeReport {
 }
 
 /// Una sola sentencia por tabla, sin transacción de negocio ni candados.
-/// Nunca toca cuentas ni auditoría (la auditoría es permanente).
+/// `purge` nunca toca cuentas ni auditoría (la auditoría es permanente).
 #[async_trait]
 pub trait HousekeepingStore: Send + Sync {
 	/// Borra los intentos de autorregistro anteriores a `attempts_before`,
@@ -32,6 +33,15 @@ pub trait HousekeepingStore: Send + Sync {
 		sends_before: Timestamp,
 		verifications_before: Timestamp,
 	) -> Result<PurgeReport, DomainError>;
+
+	/// Hasta `limit` cuentas `en borrado` cuya gracia terminó en `now` o
+	/// antes, la más antigua primero. Solo lectura: quien las elimina las
+	/// vuelve a mirar en su transacción.
+	async fn due_deletions(
+		&self,
+		now: Timestamp,
+		limit: usize,
+	) -> Result<Vec<AccountId>, DomainError>;
 }
 
 #[cfg(test)]

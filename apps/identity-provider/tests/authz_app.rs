@@ -36,10 +36,13 @@ use identity_provider::audit_and_security::domain::{
 	IpBlockId, StreamStatus, Subject,
 };
 use identity_provider::audit_and_security::infrastructure::config::AuditConfig;
+use identity_provider::authentication::application::ports::EmailContent;
+use identity_provider::authentication::infrastructure::DevEmailSender;
 use identity_provider::client_registry::infrastructure::config::AppConfig;
 use identity_provider::identity_and_accounts::domain::{
 	Account, AccountId, AccountState, AdminRole, RestoredAccount,
 };
+use identity_provider::identity_and_accounts::infrastructure::memory::ManualClock;
 use identity_provider::key_management::infrastructure::config::{
 	KeyManagementConfig, MASTER_KEY_VAR,
 };
@@ -49,11 +52,14 @@ use sea_orm::{
 	ConnectionTrait, Database, DatabaseConnection, DatabaseTransaction, TransactionTrait,
 };
 use serde_json::{Value, json};
+use tokio::sync::OnceCell;
 use tower::ServiceExt;
 use url::{Url, form_urlencoded};
 
 const ISSUER: &str = "https://idp.yimall.co";
+/// `IDP_ADMIN_TOKEN`: it only counts while `authorization` is disabled.
 const ADMIN: &str = "token-de-administracion-0123456789";
+const ADMIN_EMAIL: &str = "jefa@yimall.co";
 const EMAIL: &str = "ana@yimall.co";
 const OTHER_EMAIL: &str = "luis@yimall.co";
 const CB: &str = "https://app.yimall.co/callback";
@@ -66,6 +72,10 @@ const IP: &str = "203.0.113.5";
 /// Well above the timeout of a dependency, below any patience of a client.
 const STALL_LIMIT: Duration = Duration::from_secs(8);
 const SIGNAL: &str = "https://schemas.openid.net/secevent/caep/event-type/session-revoked";
+
+const DISABLED: &str = "https://schemas.openid.net/secevent/risc/event-type/account-disabled";
+const PURGED: &str = "https://schemas.openid.net/secevent/risc/event-type/account-purged";
+const ENABLED: &str = "https://schemas.openid.net/secevent/risc/event-type/account-enabled";
 
 struct Registered {
 	id: String,
@@ -93,6 +103,14 @@ struct App {
 	web: Registered,
 	/// The resource server of the catalog.
 	api: Registered,
+	/// The first party client of the administrators.
+	console: Registered,
+	/// What `authentication` sends.
+	mail: DevEmailSender,
+	/// The access token of an administrator with `mfa`.
+	administrator: OnceCell<String>,
+	/// The clock of `identity-and-accounts`.
+	identity_clock: Arc<ManualClock>,
 }
 
 struct Reply {
@@ -179,8 +197,13 @@ async fn post_form(router: &Router, uri: &str, auth: &str, pairs: &[(&str, &str)
 	send(router, Method::POST, uri, &headers, encode(pairs)).await
 }
 
-async fn register(router: &Router, metadata: Value, first_party: bool) -> Registered {
-	let admin = format!("Bearer {ADMIN}");
+async fn register(
+	router: &Router,
+	administrator: &str,
+	metadata: Value,
+	first_party: bool,
+) -> Registered {
+	let admin = format!("Bearer {administrator}");
 	let issued = send(
 		router,
 		Method::POST,
@@ -263,6 +286,7 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 	let registry = build_app_with(&config, copy(&adapters));
 	let web = register(
 		&registry,
+		ADMIN,
 		json!({
 			"application_type": "web",
 			"redirect_uris": [CB],
@@ -276,10 +300,23 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 	.await;
 	let api = register(
 		&registry,
+		ADMIN,
 		json!({
 			"application_type": "web",
 			"redirect_uris": ["https://api.yimall.co/callback"],
 			"token_endpoint_auth_method": "client_secret_basic",
+		}),
+		true,
+	)
+	.await;
+	let console = register(
+		&registry,
+		ADMIN,
+		json!({
+			"application_type": "web",
+			"redirect_uris": [CB],
+			"token_endpoint_auth_method": "client_secret_basic",
+			"scope": "openid",
 		}),
 		true,
 	)
@@ -315,7 +352,7 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 		.await
 		.expect("key storage");
 	key_adapters.subscribers = audit.register_subscribers(key_adapters.subscribers);
-	let key_management = KeyManagement::start(key_adapters).await.expect("keys");
+	let mut key_management = KeyManagement::start(key_adapters).await.expect("keys");
 	audit.connect_key_management(&key_management);
 	let mut identity = IdentityAccounts::from_config(&config, &audit, |_| None)
 		.await
@@ -337,15 +374,39 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 			AdminRole::NotGranted,
 		)
 		.await;
+	let administrator = seeds
+		.seed_credentials(
+			ADMIN_EMAIL,
+			PASSWORD,
+			AccountState::Active,
+			AdminRole::Granted,
+		)
+		.await;
+	seeds
+		.adapters
+		.store_email_factor()
+		.execute(administrator.id())
+		.await
+		.expect("factor");
 	let mut authentication =
 		Authentication::from_config(&config, &audit, &identity, ISSUER, |_| None)
 			.await
 			.expect("authentication");
+	let mail = DevEmailSender::new();
+	authentication.adapters.email_sender = Arc::new(mail.clone());
 	if let Some(authorization) = &authorization {
 		authorization.connect_authentication(&mut authentication);
 		authorization.connect_audit(&mut audit, &key_management, &identity, ISSUER);
-		authorization.connect_client_registry(&mut adapters, &key_management, &identity, ISSUER);
+		authorization.connect_administration(
+			&mut adapters,
+			&mut key_management,
+			&mut audit,
+			&mut identity,
+			&mut authentication,
+			ISSUER,
+		);
 	}
+	identity.connect_account_notices(&authentication, authorization.as_ref());
 	let registry_relay = adapters.outbox_relay();
 	let router = build_app_with_authorization(
 		&config,
@@ -367,6 +428,10 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 		registry_relay,
 		web,
 		api,
+		console,
+		mail,
+		administrator: OnceCell::new(),
+		identity_clock: seeds.clock.clone(),
 	}
 }
 
@@ -475,6 +540,55 @@ impl<'a> Browser<'a> {
 			.unwrap_or_else(|| panic!("{}", answer.location()))
 	}
 
+	/// The whole way to the code of an administrator, with the second factor
+	/// by email.
+	async fn sign_in_administrator(&mut self, app: &App) -> String {
+		let asked = [("scope", "openid"), ("acr_values", "mfa")];
+		let id = self.authorize(&app.console.id, &asked).await;
+		let uri = format!("/signin/requests/{id}");
+		let screen = self.get(&uri).await;
+		let form = encode(&[
+			("csrf_token", screen.hidden("csrf_token")),
+			("identifier", ADMIN_EMAIL),
+			("password", PASSWORD),
+		]);
+		let factor = self
+			.send(Method::POST, &format!("{uri}/login"), Some(form))
+			.await;
+		let form = encode(&[("csrf_token", factor.hidden("csrf_token"))]);
+		let sent = self
+			.send(
+				Method::POST,
+				&format!("{uri}/second-factor/email-code"),
+				Some(form),
+			)
+			.await;
+		assert_eq!(sent.status, StatusCode::OK, "{}", sent.text);
+		let code = app
+			.mail
+			.sent()
+			.into_iter()
+			.rev()
+			.find_map(|message| match message.content {
+				EmailContent::OneTimeCode { code, .. } => Some(code.expose().to_owned()),
+				EmailContent::SecurityNotice(_) => None,
+			})
+			.expect("a code by email");
+		let form = encode(&[
+			("csrf_token", sent.hidden("csrf_token")),
+			("factor", "email"),
+			("code", &code),
+		]);
+		let signed = self
+			.send(Method::POST, &format!("{uri}/second-factor"), Some(form))
+			.await;
+		assert_eq!(signed.status, StatusCode::OK, "{}", signed.text);
+		let answer = self.get(signed.refresh()).await;
+		answer
+			.param("code")
+			.unwrap_or_else(|| panic!("{}", answer.text))
+	}
+
 	/// RP-initiated logout, confirmed on the screen of `authentication`.
 	async fn log_out(&mut self, client_id: &str, id_token: &str) -> Reply {
 		let query = encode(&[
@@ -553,8 +667,31 @@ impl App {
 		.await
 	}
 
+	/// The access token of an administrator that signed in with `mfa`.
+	async fn administrator(&self) -> &str {
+		self.administrator
+			.get_or_init(|| async {
+				let mut browser = Browser::new(&self.router);
+				let code = browser.sign_in_administrator(self).await;
+				let tokens = self
+					.token(
+						&self.console,
+						&[
+							("grant_type", "authorization_code"),
+							("code", &code),
+							("redirect_uri", CB),
+							("code_verifier", VERIFIER),
+						],
+					)
+					.await;
+				assert_eq!(tokens.status, StatusCode::OK, "{}", tokens.text);
+				tokens.json()["access_token"].as_str().unwrap().to_owned()
+			})
+			.await
+	}
+
 	async fn admin(&self, uri: &str) -> Value {
-		let bearer = format!("Bearer {ADMIN}");
+		let bearer = format!("Bearer {}", self.administrator().await);
 		let reply = send(
 			&self.router,
 			Method::GET,
@@ -587,7 +724,7 @@ impl App {
 
 	/// An operation of the administrator on a client of the registry.
 	async fn admin_client(&self, client_id: &str, action: &str) {
-		let bearer = format!("Bearer {ADMIN}");
+		let bearer = format!("Bearer {}", self.administrator().await);
 		let reply = send(
 			&self.router,
 			Method::POST,
@@ -624,6 +761,7 @@ impl App {
 			profile: base.profile().clone(),
 			password_hash: base.password_hash().clone(),
 			terms: base.terms().clone(),
+			deletion: None,
 			created_at: base.created_at(),
 			updated_at: base.updated_at(),
 		});
@@ -1210,6 +1348,8 @@ async fn the_lifecycle_of_a_client_reaches_audit_and_security_on_postgresql() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_blocked_ip_cannot_register_a_client() {
 	let app = compose(None, true).await;
+	// Signs in before the block, that also refuses the sign-in.
+	app.administrator().await;
 	app.block_ip().await;
 	let body = json!({
 		"application_type": "web",
@@ -1250,7 +1390,7 @@ async fn a_blocked_ip_cannot_register_a_client() {
 
 // FR-070, FR-096 of `client-registry`: an access token of this Identity
 // Provider operates its administration API only for an administrator with
-// `mfa`. The static token keeps working.
+// `mfa`.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_access_token_identifies_who_operates_the_client_registry() {
 	let app = compose(None, true).await;
@@ -1292,6 +1432,205 @@ async fn an_access_token_identifies_who_operates_the_client_registry() {
 	);
 	let detail = app.admin(&format!("/admin/clients/{}", app.api.id)).await;
 	assert_eq!(detail["status"], "active");
+}
+
+/// One administration route of every context.
+const ADMINISTRATION: [&str; 6] = [
+	"/admin/clients",
+	"/admin/keys",
+	"/admin/security-events",
+	"/admin/accounts/audit-events",
+	"/admin/authn/audit-events",
+	"/admin/consent/audit-events",
+];
+
+/// US-017 of `identity-and-accounts` (FR-062 to FR-064, FR-090): every
+/// administration API asks for an active administrator with `mfa`, now.
+async fn administration(app: &App) {
+	let tokens = format!("/admin/tokens?client_id={}", app.web.id);
+	let routes: Vec<&str> = ADMINISTRATION
+		.into_iter()
+		.chain([tokens.as_str()])
+		.collect();
+	let administrator = app.administrator().await;
+	let mut browser = Browser::new(&app.router);
+	let code = browser.sign_in(&app.web.id).await;
+	let answer = app.exchange(&code).await.json();
+	let person = answer["access_token"].as_str().unwrap();
+	let ask = async |uri: &str, token: &str| {
+		let bearer = format!("Bearer {token}");
+		let headers = [("authorization", bearer.as_str())];
+		send(&app.router, Method::GET, uri, &headers, String::new()).await
+	};
+	let refused = async |token: &str, status: StatusCode, error: &str| {
+		for uri in routes.iter().copied() {
+			let reply = ask(uri, token).await;
+			assert_eq!(reply.status, status, "{uri}: {}", reply.text);
+			assert_eq!(reply.json()["error"], error, "{uri}");
+		}
+	};
+	for uri in routes.iter().copied() {
+		let reply = ask(uri, administrator).await;
+		assert_eq!(reply.status, StatusCode::OK, "{uri}: {}", reply.text);
+	}
+	refused(ADMIN, StatusCode::UNAUTHORIZED, "unauthenticated").await;
+	refused(person, StatusCode::FORBIDDEN, "forbidden").await;
+
+	// FR-066: the administrator names another one, who signed in without `mfa`.
+	let sub = claims(person)["sub"].as_str().unwrap().to_owned();
+	let role = format!("/admin/accounts/{sub}/admin-role");
+	let bearer = format!("Bearer {administrator}");
+	let headers = [("authorization", bearer.as_str())];
+	let change = async |method: Method| {
+		send(&app.router, method, &role, &headers, String::new())
+			.await
+			.status
+	};
+	assert_eq!(change(Method::PUT).await, StatusCode::NO_CONTENT);
+	refused(
+		person,
+		StatusCode::UNAUTHORIZED,
+		"insufficient_user_authentication",
+	)
+	.await;
+	// The role is checked on every request.
+	assert_eq!(change(Method::DELETE).await, StatusCode::NO_CONTENT);
+	refused(person, StatusCode::FORBIDDEN, "forbidden").await;
+
+	// The audit names who did it, and audit-and-security receives the change.
+	let own = claims(administrator)["sub"].as_str().unwrap().to_owned();
+	let events = app
+		.admin("/admin/accounts/audit-events?type=admin_role_granted")
+		.await;
+	assert_eq!(events["events"][0]["actor"]["id"], own.as_str(), "{events}");
+	let relay = app.identity.outbox_relay();
+	while relay.poll_once().await.expect("relay").progress() {}
+	let copied = app.admin("/admin/security-events").await.to_string();
+	assert!(copied.contains("admin_role_revoked"), "{copied}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_an_administrator_with_mfa_operates_every_context_in_memory() {
+	administration(&compose(None, true).await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_an_administrator_with_mfa_operates_every_context_on_postgresql() {
+	on_own_database("administration", |url| async {
+		administration(&compose(Some(url), true).await).await;
+	})
+	.await;
+}
+
+/// US-014 and US-021 of `identity-and-accounts`, US-008 of `authentication`:
+/// a removed account loses its sessions and its tokens, and the receivers of
+/// its streams are told its state. Its erasure is in `consent.rs`.
+async fn account_lifecycle(app: &App) {
+	let machine = app
+		.token(
+			&app.web,
+			&[
+				("grant_type", "client_credentials"),
+				("scope", "ssf.manage"),
+			],
+		)
+		.await
+		.json();
+	let machine = machine["access_token"].as_str().unwrap().to_owned();
+	let body = json!({
+		"delivery": {"method": "urn:ietf:rfc:8936"},
+		"events_requested": [DISABLED, ENABLED, PURGED],
+	})
+	.to_string();
+	let created = app
+		.stream(&machine, Method::POST, "/ssf/stream", &body)
+		.await;
+	assert!(created.status.is_success(), "{}", created.text);
+
+	let mut browser = Browser::new(&app.router);
+	let code = browser.sign_in(&app.web.id).await;
+	let tokens = app.exchange(&code).await.json();
+	let access = tokens["access_token"].as_str().unwrap().to_owned();
+	let sub = claims(&access)["sub"].as_str().unwrap().to_owned();
+	assert_eq!(app.introspect(&access).await["active"], true);
+
+	let bearer = format!("Bearer {}", app.administrator().await);
+	let act = async |method: Method, action: &str| {
+		let uri = format!("/admin/accounts/{sub}{action}");
+		let headers = [("authorization", bearer.as_str())];
+		let reply = send(&app.router, method, &uri, &headers, String::new()).await;
+		assert_eq!(reply.status, StatusCode::OK, "{action}: {}", reply.text);
+		reply.json()["state"].as_str().unwrap().to_owned()
+	};
+	let deliver = async || {
+		let relay = app.identity.outbox_relay();
+		while relay.poll_once().await.expect("relay").progress() {}
+		app.relay().await;
+	};
+
+	assert_eq!(act(Method::POST, "/deactivate").await, "deactivated");
+	deliver().await;
+	assert_eq!(app.introspect(&access).await, json!({"active": false}));
+	// No session is left: the browser is asked to sign in again.
+	let asked = [("scope", "openid")];
+	let id = browser.authorize(&app.web.id, &asked).await;
+	let screen = browser.get(&format!("/signin/requests/{id}")).await;
+	assert!(screen.text.contains("name=\"password\""), "{}", screen.text);
+
+	// The revocation carries the state, so the receiver learns it (FR-054).
+	let signals = async || {
+		let polled = app.stream(&machine, Method::POST, "/ssf/poll", "{}").await;
+		assert_eq!(polled.status, StatusCode::OK, "{}", polled.text);
+		let mut kinds: Vec<String> = polled.json()["sets"]
+			.as_object()
+			.expect("sets")
+			.values()
+			.flat_map(|set| {
+				let set = claims(set.as_str().unwrap());
+				let events = set["events"].as_object().unwrap();
+				events.keys().cloned().collect::<Vec<_>>()
+			})
+			.collect();
+		kinds.sort();
+		kinds
+	};
+	assert_eq!(signals().await, [DISABLED]);
+
+	assert_eq!(act(Method::POST, "/reactivate").await, "active");
+	deliver().await;
+	let code = browser.sign_in(&app.web.id).await;
+	let tokens = app.exchange(&code).await.json();
+	let access = tokens["access_token"].as_str().unwrap().to_owned();
+	assert_eq!(app.introspect(&access).await["active"], true);
+
+	assert_eq!(act(Method::DELETE, "").await, "pending_deletion");
+	deliver().await;
+	assert_eq!(app.introspect(&access).await, json!({"active": false}));
+	assert_eq!(act(Method::POST, "/cancel-deletion").await, "active");
+	deliver().await;
+
+	// FR-054 and FR-087 of `audit-and-security`: erased, whoever had its tokens is told,
+	// although there is nothing left to revoke.
+	assert_eq!(act(Method::DELETE, "").await, "pending_deletion");
+	deliver().await;
+	app.identity_clock.advance_secs(30 * 86_400);
+	let erase = app.identity.adapters.erase_due_accounts();
+	assert_eq!(erase.run_once().await.unwrap(), 1);
+	deliver().await;
+	assert_eq!(signals().await, [DISABLED, DISABLED, PURGED]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_account_loses_its_sessions_and_tokens_in_memory() {
+	account_lifecycle(&compose(None, true).await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_account_loses_its_sessions_and_tokens_on_postgresql() {
+	on_own_database("account lifecycle", |url| async {
+		account_lifecycle(&compose(Some(url), true).await).await;
+	})
+	.await;
 }
 
 // FR-142, FR-143, FR-144

@@ -104,6 +104,8 @@ pub struct FakeIdentity {
 	local_leaked: Mutex<Vec<String>>,
 	/// Every call to the fake `SetPassword`, with the password it got.
 	set_calls: Mutex<Vec<String>>,
+	/// See [`FakeIdentity::deactivate_after_next_read`].
+	leaving: Mutex<Option<String>>,
 	/// The fake `SetPassword` waits this long before answering (ms).
 	set_delay_millis: std::sync::atomic::AtomicU64,
 	/// The fake `SetPassword` answers `Unavailable` without changing anything.
@@ -178,6 +180,23 @@ impl FakeIdentity {
 
 	pub fn factor_calls(&self) -> usize {
 		self.factor_calls.load(Ordering::SeqCst)
+	}
+
+	/// The account is deactivated right after the next time it is read as
+	/// active, while whoever read it is still working.
+	pub fn deactivate_after_next_read(&self, email: &str) {
+		*self.leaving.lock().unwrap_or_else(PoisonError::into_inner) = Some(normalize(email));
+	}
+
+	fn leave(&self) {
+		let leaving = self
+			.leaving
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.take();
+		if let Some(email) = leaving {
+			self.set_state(&email, FakeState::Inactive);
+		}
 	}
 
 	pub fn set_state(&self, email: &str, state: FakeState) {
@@ -284,6 +303,7 @@ impl PasswordVerifier for FakeIdentity {
 			return PasswordVerification::Unavailable;
 		}
 		let found = self.lock().get(&normalize(identifier)).cloned();
+		self.leave();
 		match found {
 			Some(account)
 				if account.state != FakeState::Pending && account.password == password.expose() =>
@@ -309,7 +329,7 @@ impl AccountDirectory for FakeIdentity {
 		if self.down.load(Ordering::SeqCst) {
 			return Err(DirectoryUnavailable);
 		}
-		Ok(self
+		let found = self
 			.lock()
 			.values()
 			.find(|account| account.sub == *sub && account.state != FakeState::Pending)
@@ -321,7 +341,9 @@ impl AccountDirectory for FakeIdentity {
 				} else {
 					AccountStanding::Inactive
 				},
-			}))
+			});
+		self.leave();
+		Ok(found)
 	}
 
 	async fn has_second_factor(&self, sub: &Subject) -> Result<bool, DirectoryUnavailable> {

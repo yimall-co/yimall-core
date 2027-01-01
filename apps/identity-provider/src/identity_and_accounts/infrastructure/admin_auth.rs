@@ -1,6 +1,7 @@
-//! Autenticación **provisional** del administrador de `identity-and-accounts`
-//! (decisión 5 del ODD): token estático `IDP_ADMIN_TOKEN`, hasta que exista el
-//! flujo con `acr=mfa`. Mismo patrón que los otros tres contextos.
+//! Autenticación del administrador de `identity-and-accounts` con el token
+//! estático `IDP_ADMIN_TOKEN`, solo para la puesta en marcha: con
+//! `authorization` habilitado lo sustituye el access token de un administrador
+//! con `mfa` (`administrator_acl`).
 
 use std::fmt;
 

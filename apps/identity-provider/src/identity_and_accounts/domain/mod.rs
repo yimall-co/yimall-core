@@ -16,6 +16,7 @@ mod base32;
 mod birth_date;
 mod email;
 mod encrypted_secret;
+mod erased_account;
 mod error;
 mod password;
 mod person_name;
@@ -33,8 +34,8 @@ mod totp;
 mod verification_code;
 
 pub use account::{
-	Account, AccountError, AccountEvent, AccountOrigin, AccountState, RestoredAccount,
-	TermsAcceptance,
+	Account, AccountError, AccountEvent, AccountOrigin, AccountState, DELETION_GRACE_SECS,
+	RestoredAccount, ScheduledDeletion, StateChange, TermsAcceptance,
 };
 pub use account_id::{AccountId, InvalidAccountId};
 pub use admin_role::AdminRole;
@@ -56,6 +57,7 @@ pub use encrypted_secret::{
 	EncryptedSecret, InvalidEncryptedSecret, MIN_ENCRYPTED_LEN, NONCE_LEN, SECRET_FORMAT_VERSION,
 	TAG_LEN,
 };
+pub use erased_account::ErasedAccount;
 pub use error::{
 	FieldIssue, FieldRule, PasswordRejection, PasswordRule, ProfileField, ProfileValidationError,
 };

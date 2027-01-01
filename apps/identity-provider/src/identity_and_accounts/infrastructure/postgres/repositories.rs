@@ -12,16 +12,18 @@ use sea_orm::{
 };
 
 use super::codec::{
-	account_from_model, account_to_active, to_datetime, to_timestamp, verification_from_model,
-	verification_to_active,
+	account_from_model, account_to_active, erased_from_model, erased_to_active, to_datetime,
+	to_timestamp, verification_from_model, verification_to_active,
 };
-use super::entity::{account, registration_attempt, registration_verification, verification_send};
+use super::entity::{
+	account, erased_account, registration_attempt, registration_verification, verification_send,
+};
 use super::error::{constraint_of, corrupt};
 use super::session::Session;
 use crate::identity_and_accounts::domain::{
 	ALIAS_CONFLICT, Account, AccountId, AccountRepository, AccountState, Alias, Email,
-	RegistrationAttemptRepository, RegistrationVerification, SendReservation, SourceIp, TokenHash,
-	VerificationRepository, VerificationSendRepository, WindowUsage,
+	ErasedAccount, RegistrationAttemptRepository, RegistrationVerification, SendReservation,
+	SourceIp, TokenHash, VerificationRepository, VerificationSendRepository, WindowUsage,
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 
@@ -84,12 +86,47 @@ impl PgAccounts {
 		)?;
 		row.map(account_from_model).transpose()
 	}
+
+	/// ¿Alguna cuenta con el rol `admin` cumple además `condition`?
+	async fn any_administrator(&self, condition: Condition) -> Result<bool, DomainError> {
+		let row = self.session.track(
+			account::Entity::find()
+				.select_only()
+				.column(account::Column::Sub)
+				.filter(account::Column::AdminRole.eq(true))
+				.filter(condition)
+				.into_tuple::<String>()
+				.one(self.session.txn())
+				.await,
+		)?;
+		Ok(row.is_some())
+	}
 }
 
 #[async_trait]
 impl AccountRepository for PgAccounts {
 	async fn lock_email(&mut self, email: &Email) -> Result<(), DomainError> {
 		advisory_lock(&self.session, format!("account_email:{}", email.as_str())).await
+	}
+
+	async fn lock_administrators(&mut self) -> Result<(), DomainError> {
+		advisory_lock(&self.session, "administrators".to_owned()).await
+	}
+
+	async fn has_administrator(&mut self) -> Result<bool, DomainError> {
+		self.any_administrator(Condition::all()).await
+	}
+
+	async fn has_active_administrator_other_than(
+		&mut self,
+		id: &AccountId,
+	) -> Result<bool, DomainError> {
+		self.any_administrator(
+			Condition::all()
+				.add(account::Column::State.eq(AccountState::Active.as_str()))
+				.add(account::Column::Sub.ne(id.as_str())),
+		)
+		.await
 	}
 
 	async fn find_by_email(&mut self, email: &Email) -> Result<Option<Account>, DomainError> {
@@ -136,6 +173,8 @@ impl AccountRepository for PgAccounts {
 				Column::Email,
 				Column::EmailVerified,
 				Column::AdminRole,
+				Column::DeletionDueAt,
+				Column::StateBeforeDeletion,
 				Column::GivenName,
 				Column::FamilyName,
 				Column::BirthDate,
@@ -165,6 +204,42 @@ impl AccountRepository for PgAccounts {
 		}
 		self.session.track(result)?;
 		Ok(())
+	}
+
+	/// Los factores, los códigos de respaldo y la verificación caen con la
+	/// cuenta (`ON DELETE CASCADE` dentro del esquema).
+	async fn erase(
+		&mut self,
+		account: &Account,
+		erased: &ErasedAccount,
+	) -> Result<(), DomainError> {
+		let s = &self.session;
+		s.track(
+			erased_account::Entity::insert(erased_to_active(erased)?)
+				.exec_without_returning(s.txn())
+				.await,
+		)?;
+		s.track(
+			verification_send::Entity::delete_many()
+				.filter(verification_send::Column::Email.eq(account.email().as_str()))
+				.exec(s.txn())
+				.await,
+		)?;
+		s.track(
+			account::Entity::delete_by_id(account.id().as_str().to_owned())
+				.exec(s.txn())
+				.await,
+		)?;
+		Ok(())
+	}
+
+	async fn find_erased(&mut self, id: &AccountId) -> Result<Option<ErasedAccount>, DomainError> {
+		let row = self.session.track(
+			erased_account::Entity::find_by_id(id.as_str().to_owned())
+				.one(self.session.txn())
+				.await,
+		)?;
+		row.map(erased_from_model).transpose()
 	}
 }
 

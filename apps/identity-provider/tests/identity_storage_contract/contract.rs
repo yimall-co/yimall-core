@@ -127,6 +127,7 @@ pub async fn an_account_survives_a_round_trip_with_every_field(uow: Arc<dyn Unit
 		profile,
 		password_hash: hash("clave"),
 		terms: TermsAcceptance::new("2026-12", at(5)),
+		deletion: None,
 		created_at: at(1),
 		updated_at: at(2),
 	});
@@ -171,6 +172,7 @@ pub async fn the_admin_role_round_trips_and_survives_deactivation(uow: Arc<dyn U
 			profile: base.profile().clone(),
 			password_hash: base.password_hash().clone(),
 			terms: base.terms().clone(),
+			deletion: None,
 			created_at: base.created_at(),
 			updated_at: base.updated_at(),
 		})
@@ -275,6 +277,7 @@ pub async fn the_alias_key_ignores_case_and_deleted_accounts_free_it(uow: Arc<dy
 		profile: first.profile().clone(),
 		password_hash: first.password_hash().clone(),
 		terms: first.terms().clone(),
+		deletion: None,
 		created_at: first.created_at(),
 		updated_at: first.updated_at(),
 	};

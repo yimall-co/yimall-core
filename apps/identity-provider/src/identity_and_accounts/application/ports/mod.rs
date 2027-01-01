@@ -1,5 +1,6 @@
 //! Puertos secundarios de `identity-and-accounts`.
 
+mod account_notices;
 mod account_query;
 mod admin_authenticator;
 mod audit_queries;
@@ -11,6 +12,7 @@ mod password_hasher;
 mod secret_cipher;
 mod unit_of_work;
 
+pub use account_notices::{AccountNotices, RemovedState};
 pub use account_query::{AccountClaims, AccountQuery, AccountView, AdministratorQuery};
 pub use admin_authenticator::{AdminAuthError, AdminAuthenticator, AdminIdentity};
 pub use audit_queries::{AUDIT_PAGE_SIZE, AccountAuditQueries, AuditEventFilter, AuditEventPage};

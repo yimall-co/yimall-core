@@ -3,11 +3,13 @@
 
 mod adapters;
 pub mod admin_auth;
+pub mod administrator_acl;
 mod argon2_hasher;
 mod background;
 mod dev_email_sender;
 mod local_leaked_passwords;
 pub mod memory;
+pub mod notices_acl;
 pub mod postgres;
 mod smtp_email_sender;
 mod system_clock;

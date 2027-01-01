@@ -1,5 +1,5 @@
 //! Generación de las señales SSF a partir de los eventos guardados (US-014 a
-//! US-018; FR-046, FR-051 a FR-057, FR-064, FR-070, FR-077 a FR-081; BR-015,
+//! US-018; FR-046, FR-051 a FR-057, FR-064, FR-070, FR-077 a FR-081, FR-087; BR-015,
 //! BR-016, BR-022, BR-023).
 //!
 //! No abre su propia transacción: corre **dentro de la transacción de la
@@ -18,9 +18,11 @@
 //!   los `client_id` de la revocación de `authorization` «cambio de
 //!   contraseña» **si ya está guardada y trae la misma `correlation_id`**; no
 //!   se espera ni se difiere.
-//! - `account-disabled`: los `client_id` del evento; con la cuenta «en
-//!   borrado» se guardan para el `sub` (FR-080).
-//! - `account-purged`: los `client_id` del evento más los guardados (FR-055).
+//! - `account-disabled`: los `client_id` del evento, que se guardan para el
+//!   `sub` (FR-054, FR-080).
+//! - `account-purged`: los `client_id` del evento de `authorization` más los
+//!   guardados (FR-055); con el evento de eliminación de
+//!   `identity-and-accounts`, los guardados (FR-087). Se olvidan al usarlos.
 //!
 //! Solo se genera SET para destinatarios con stream cuyo cliente sea elegible
 //! (FR-051) y que haya pedido ese tipo (FR-046). Con el stream `paused` o
@@ -31,7 +33,8 @@
 //!
 //! Además de `sub` y `client_id`: `client_ids` (arreglo de textos, más de un
 //! cliente), `account_state` (`desactivada`, `en borrado` o `borrada`,
-//! BR-023) y `correlation_id` (une `credential-change` con su revocación).
+//! BR-023; `activa` o `desactivada` al cancelar un borrado, FR-081) y
+//! `correlation_id` (une `credential-change` con su revocación).
 //! Un evento de baja de cuenta **sin** `account_state` no genera ninguna
 //! señal RISC `account-*` (FR-054).
 
@@ -190,22 +193,16 @@ impl GenerateSignals {
 				// Sin estado (cierre de sesión de `authentication`): ninguna
 				// señal RISC `account-*` (FR-054, FR-055, FR-080).
 				None => Vec::new(),
-				Some(AccountState::Deactivated) => vec![signal(
-					SignalType::AccountDisabled,
-					event_clients(event),
-					Vec::new(),
-				)],
-				Some(AccountState::PendingDeletion) => {
+				Some(AccountState::Deactivated | AccountState::PendingDeletion) => {
 					let clients = event_clients(event);
-					// FR-080: se guardan aunque algún stream no los reciba.
+					// FR-054, FR-080: se guardan aunque algún stream no los
+					// reciba. Después ya no quedan tokens que los indiquen.
 					tx.account_clients().remember(&sub, &clients, now).await?;
 					vec![signal(SignalType::AccountDisabled, clients, Vec::new())]
 				}
 				Some(AccountState::Deleted) => {
 					let mut clients = event_clients(event);
-					let stored = tx.account_clients().recall(&sub).await?;
-					merge(&mut clients, stored);
-					tx.account_clients().forget(&sub).await?;
+					merge(&mut clients, take_remembered(tx, &sub).await?);
 					// FR-055: sin `client_id` guardados ni del evento, no hay SET.
 					vec![signal(SignalType::AccountPurged, clients, Vec::new())]
 				}
@@ -223,6 +220,17 @@ impl GenerateSignals {
 						("change_type", change.as_str()),
 					],
 				)]
+			}
+			SignalSource::AccountErasure => vec![signal(
+				SignalType::AccountPurged,
+				take_remembered(tx, &sub).await?,
+				Vec::new(),
+			)],
+			// FR-081: se canceló el borrado, pero la cuenta sigue deshabilitada.
+			SignalSource::AccountReactivation
+				if matches!(account_state(event), Some(AccountState::Deactivated)) =>
+			{
+				Vec::new()
 			}
 			SignalSource::AccountReactivation => vec![signal(
 				SignalType::AccountEnabled,
@@ -341,6 +349,17 @@ impl GenerateSignals {
 		batch.issued += 1;
 		Ok(())
 	}
+}
+
+/// Los `client_id` guardados al darse de baja la cuenta (FR-054, FR-080),
+/// que se olvidan.
+async fn take_remembered(
+	tx: &mut dyn Transaction,
+	sub: &Subject,
+) -> Result<Vec<ClientId>, DomainError> {
+	let stored = tx.account_clients().recall(sub).await?;
+	tx.account_clients().forget(sub).await?;
+	Ok(stored)
 }
 
 /// Estado alcanzado por la cuenta (BR-023), con los literales de la SPEC.

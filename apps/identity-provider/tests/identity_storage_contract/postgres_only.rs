@@ -122,8 +122,8 @@ pg_tests! {
 		assert_eq!(rows, i64::try_from(migration_count()).unwrap());
 		let tables = backend.count(&tables_in(&backend.schema)).await;
 		assert_eq!(
-			tables, 11,
-			"seaql_migrations, las cuatro tablas de T-02, las dos de T-04, las tres del outbox y audit_events de T-05"
+			tables, 12,
+			"seaql_migrations, las cuatro tablas de T-02, las dos de T-04, las tres del outbox, audit_events de T-05 y erased_accounts"
 		);
 		for table in [
 			"accounts",
@@ -136,6 +136,7 @@ pg_tests! {
 			"outbox_confirmations",
 			"outbox_failed_events",
 			"audit_events",
+			"erased_accounts",
 		] {
 			let found = backend
 				.count(&format!(

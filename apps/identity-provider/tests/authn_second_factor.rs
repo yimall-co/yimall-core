@@ -84,6 +84,7 @@ flow_tests!(
 	a_mail_failure_offers_the_other_factors_and_authenticates_nobody,
 	an_email_code_needs_the_email_factor,
 	a_disabled_account_does_not_authenticate_at_the_second_factor,
+	an_account_deactivated_during_the_second_factor_keeps_no_session,
 	an_unreachable_identity_fails_closed_at_the_second_factor,
 	a_gone_request_stops_the_second_factor,
 	the_browser_limit_is_checked_before_a_code_is_spent,
@@ -899,6 +900,23 @@ async fn a_disabled_account_does_not_authenticate_at_the_second_factor(h: FlowHa
 	);
 	assert_eq!(
 		h.second_factor.options(&ctx).await.unwrap_err(),
+		StepError::AccountDisabled
+	);
+	assert_eq!(valid_sessions(&h, &browser).await, 0);
+	assert!(h.delivered(&ctx.request_id).is_empty());
+}
+
+// The same, after the state was checked and while the code is verified
+async fn an_account_deactivated_during_the_second_factor_keeps_no_session(h: FlowHarness) {
+	eva(&h, &[FactorKind::Totp]);
+	let browser = browser();
+	let ctx = pending(&h, &browser).await;
+	h.identity.deactivate_after_next_read(EVA);
+	assert_eq!(
+		h.second_factor
+			.verify(&ctx, SecondFactorKind::Totp, &code(TOTP_CODE))
+			.await
+			.unwrap_err(),
 		StepError::AccountDisabled
 	);
 	assert_eq!(valid_sessions(&h, &browser).await, 0);

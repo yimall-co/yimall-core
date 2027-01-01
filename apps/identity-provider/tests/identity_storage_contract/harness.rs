@@ -22,8 +22,8 @@ use identity_provider::identity_and_accounts::application::{
 };
 use identity_provider::identity_and_accounts::domain::{
 	Account, AccountId, AccountOrigin, AccountState, AdminRole, BirthDate, BrowserToken,
-	CandidatePassword, Email, PasswordHash, PersonName, Profile, RawProfile, RestoredAccount,
-	SecretText, SourceIp, TermsAcceptance,
+	CandidatePassword, DELETION_GRACE_SECS, Email, PasswordHash, PersonName, Profile, RawProfile,
+	RestoredAccount, ScheduledDeletion, SecretText, SourceIp, TermsAcceptance,
 };
 use identity_provider::identity_and_accounts::infrastructure::memory::ManualClock;
 use identity_provider::identity_and_accounts::infrastructure::{DevEmailSender, IdentityAdapters};
@@ -215,7 +215,7 @@ impl Harness {
 			.filter(|m| m.recipient.as_str() == email)
 			.filter_map(|m| match m.content {
 				EmailContent::VerificationCode { code } => Some(code.expose().to_owned()),
-				EmailContent::ExistingAccountNotice => None,
+				_ => None,
 			})
 			.collect()
 	}
@@ -269,6 +269,7 @@ impl Harness {
 			profile: base.profile().clone(),
 			password_hash: hash,
 			terms: base.terms().clone(),
+			deletion: scheduled_deletion(state),
 			created_at: base.created_at(),
 			updated_at: base.updated_at(),
 		});
@@ -309,6 +310,14 @@ pub fn profile(email: &str, alias: Option<&str>) -> Profile {
 	)
 }
 
+/// An account `en borrado` always knows when its data go and what it was.
+pub fn scheduled_deletion(state: AccountState) -> Option<ScheduledDeletion> {
+	(state == AccountState::PendingDeletion).then(|| ScheduledDeletion {
+		due_at: Timestamp::from_epoch_secs(T0 + DELETION_GRACE_SECS),
+		previous: AccountState::Active,
+	})
+}
+
 pub fn account_with(
 	email: &str,
 	alias: Option<&str>,
@@ -325,6 +334,7 @@ pub fn account_with(
 		password_hash: PasswordHash::restore("$argon2id$v=19$m=19456,t=2,p=1$c2VlZA$c2VlZGhhc2g")
 			.unwrap(),
 		terms: TermsAcceptance::new("2026-12", Timestamp::from_epoch_secs(T0)),
+		deletion: scheduled_deletion(state),
 		created_at: Timestamp::from_epoch_secs(T0),
 		updated_at: Timestamp::from_epoch_secs(T0),
 	})

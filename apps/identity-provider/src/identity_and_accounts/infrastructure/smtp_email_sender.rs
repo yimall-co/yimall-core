@@ -4,9 +4,11 @@
 
 use async_trait::async_trait;
 
+use crate::identity_and_accounts::application::instant::format_rfc3339;
 use crate::identity_and_accounts::application::ports::{
 	EmailContent, EmailMessage, EmailSendError, EmailSender,
 };
+use crate::shared_kernel::Timestamp;
 use crate::smtp::SmtpMailer;
 
 pub struct SmtpEmailSender {
@@ -50,6 +52,55 @@ fn render(content: &EmailContent) -> (&'static str, String) {
 			 inicio de sesión. Si no fuiste tú, ignora este mensaje.\n"
 				.to_owned(),
 		),
+		EmailContent::AccountDeactivatedNotice => (
+			"Tu cuenta de Yimall está desactivada",
+			"Un administrador desactivó tu cuenta de Yimall. Cerramos tus sesiones y no podrás \
+			 iniciar sesión mientras siga desactivada. Conservamos tus datos.\n\n\
+			 Si crees que es un error, escribe a soporte.\n"
+				.to_owned(),
+		),
+		EmailContent::AccountReactivatedNotice => (
+			"Tu cuenta de Yimall está activa de nuevo",
+			"Un administrador reactivó tu cuenta de Yimall. Ya puedes iniciar sesión.\n".to_owned(),
+		),
+		EmailContent::AccountDeletionNotice { due_at } => (
+			"Tu cuenta de Yimall se va a eliminar",
+			format!(
+				"Un administrador borró tu cuenta de Yimall. Cerramos tus sesiones y ya no puedes \
+				 iniciar sesión.\n\n\
+				 Eliminaremos tus datos el {}.\n\n\
+				 Si crees que es un error, escribe a soporte antes de esa fecha.\n",
+				date(*due_at)
+			),
+		),
+	}
+}
+
+/// «31 de enero de 2027 (UTC)».
+fn date(at: Timestamp) -> String {
+	const MONTHS: [&str; 12] = [
+		"enero",
+		"febrero",
+		"marzo",
+		"abril",
+		"mayo",
+		"junio",
+		"julio",
+		"agosto",
+		"septiembre",
+		"octubre",
+		"noviembre",
+		"diciembre",
+	];
+	let iso = format_rfc3339(at);
+	let mut parts = iso
+		.split(['-', 'T'])
+		.map_while(|part| part.parse::<usize>().ok());
+	match (parts.next(), parts.next(), parts.next()) {
+		(Some(year), Some(month @ 1..=12), Some(day)) => {
+			format!("{day} de {} de {year} (UTC)", MONTHS[month - 1])
+		}
+		_ => iso,
 	}
 }
 
@@ -67,6 +118,16 @@ mod tests {
 		assert_eq!(subject, "Verifica tu correo en Yimall");
 		assert!(body.contains("código de verificación es: 493027"), "{body}");
 		assert!(body.contains("10 minutos"), "{body}");
+	}
+
+	// FR-077, FR-079, BR-014
+	#[test]
+	fn the_deletion_notice_has_the_date_and_no_link() {
+		let (_, body) = render(&EmailContent::AccountDeletionNotice {
+			due_at: Timestamp::from_epoch_secs(1_801_389_600),
+		});
+		assert!(body.contains("el 31 de enero de 2027 (UTC)"), "{body}");
+		assert!(!body.contains("http"), "{body}");
 	}
 
 	// FR-010, BR-006

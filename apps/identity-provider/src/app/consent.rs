@@ -146,15 +146,18 @@ impl ConsentAndGrants {
 		registry: SubscriberRegistry,
 	) -> SubscriberRegistry {
 		ConsentNoticeSubscriber::register(
-			Arc::new(ConsentLifecycleNotices::new(Arc::new(
-				LifecycleNotices::new(
-					self.clients.clone(),
-					self.storage.uow.clone(),
-					self.clock.clone(),
-				),
-			))),
+			Arc::new(ConsentLifecycleNotices::new(self.lifecycle_notices())),
 			registry,
 		)
+	}
+
+	/// What clients and accounts notify (FR-038 to FR-043).
+	pub(super) fn lifecycle_notices(&self) -> Arc<LifecycleNotices> {
+		Arc::new(LifecycleNotices::new(
+			self.clients.clone(),
+			self.storage.uow.clone(),
+			self.clock.clone(),
+		))
 	}
 
 	/// What `authorization` asks before it issues a code.

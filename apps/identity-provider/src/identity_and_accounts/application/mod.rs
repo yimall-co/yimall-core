@@ -1,5 +1,9 @@
 //! Capa de aplicación de `identity-and-accounts`: casos de uso y puertos.
 
+mod account_administration;
+mod account_lifecycle;
+mod account_notice_subscriber;
+mod admin_role;
 mod audit_trail;
 mod find_account_by_email;
 mod housekeeping;
@@ -16,6 +20,14 @@ mod verification_dispatch;
 mod verify_credentials;
 mod verify_email;
 
+pub use account_administration::AccountAdministrationError;
+pub use account_lifecycle::{
+	AccountLifecycle, EraseDueAccounts, LifecycleAction, ManageAccountLifecycle,
+};
+pub use account_notice_subscriber::AccountNoticeSubscriber;
+pub use admin_role::{
+	AdminRoleChange, DefineFirstAdministrator, FirstAdministratorError, ManageAdminRole,
+};
 pub use audit_trail::{ACCOUNT_AGGREGATE_TYPE, IDENTITY_EVENT_SCHEMA_VERSION, outbox_message};
 pub use find_account_by_email::{FindAccountByEmail, RecoveryAccount};
 pub use housekeeping::{PurgeExpired, VERIFICATION_RETENTION_SECS};

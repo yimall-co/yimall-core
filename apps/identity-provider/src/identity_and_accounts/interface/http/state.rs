@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::identity_and_accounts::application::ports::AdminAuthenticator;
 use crate::identity_and_accounts::application::{
-	QueryAccountAuditEvents, RegisterAccount, ResendVerificationCode, VerifyEmail,
+	ManageAccountLifecycle, ManageAdminRole, QueryAccountAuditEvents, RegisterAccount,
+	ResendVerificationCode, VerifyEmail,
 };
 
 /// Casos de uso del router y límite de cuerpo. Clonarlo es barato.
@@ -14,6 +15,10 @@ pub struct IdentityHttpState {
 	pub admin_authenticator: Arc<dyn AdminAuthenticator>,
 	/// Consulta de la auditoría de cuentas (US-022).
 	pub query_audit_events: Arc<QueryAccountAuditEvents>,
+	/// Otorgar y retirar el rol `admin` (US-018).
+	pub manage_admin_role: Arc<ManageAdminRole>,
+	/// Desactivar, reactivar, borrar y cancelar el borrado (US-021).
+	pub manage_account_lifecycle: Arc<ManageAccountLifecycle>,
 	/// Autorregistro (US-001, US-003).
 	pub register_account: Arc<RegisterAccount>,
 	/// Verificación del correo (US-002).

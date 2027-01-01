@@ -3,6 +3,7 @@
 
 mod adapters;
 pub mod admin_auth;
+pub mod administrator_acl;
 mod argon2_code_hasher;
 mod authorization_acl;
 mod background;

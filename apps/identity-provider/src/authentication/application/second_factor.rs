@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 
+use super::account_removal::NotKept;
 use super::audit_trail::{fact_event, login_event, record, record_alone};
 use super::email_codes::{EmailCodes, IssueError};
 use super::flow::{LoginFlow, RequestError, Who};
@@ -551,6 +552,13 @@ impl SecondFactorFlow {
 			}
 		};
 		tx.commit().await.map_err(storage)?;
+		self.base
+			.keep_if_active(&session)
+			.await
+			.map_err(|refusal| match refusal {
+				NotKept::AccountRemoved => StepError::AccountDisabled,
+				NotKept::Unavailable => StepError::Unavailable,
+			})?;
 		self.base
 			.deliver(
 				&ctx.request_id,

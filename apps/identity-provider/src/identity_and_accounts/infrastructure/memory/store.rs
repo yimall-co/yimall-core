@@ -21,9 +21,9 @@ use crate::identity_and_accounts::application::ports::{
 };
 use crate::identity_and_accounts::domain::{
 	Account, AccountAuditEvent, AccountAuditRepository, AccountId, AccountRepository,
-	AdministratorStanding, BackupCodeRepository, BackupCodeSet, RegistrationAttemptRepository,
-	RegistrationVerification, SecondFactor, SecondFactorRepository, VerificationRepository,
-	VerificationSendRepository,
+	AdministratorStanding, BackupCodeRepository, BackupCodeSet, ErasedAccount,
+	RegistrationAttemptRepository, RegistrationVerification, SecondFactor, SecondFactorRepository,
+	VerificationRepository, VerificationSendRepository,
 };
 use crate::outbox::{EventId, MemoryOutbox, NewOutboxMessage, OutboxWriter};
 use crate::shared_kernel::{DomainError, Timestamp};
@@ -40,6 +40,7 @@ pub(super) struct SendRecord {
 #[derive(Clone, Default)]
 pub(super) struct State {
 	pub(super) accounts: Vec<Account>,
+	pub(super) erased: Vec<ErasedAccount>,
 	pub(super) verifications: Vec<RegistrationVerification>,
 	pub(super) sends: Vec<SendRecord>,
 	pub(super) next_send_id: i64,
@@ -294,6 +295,26 @@ impl HousekeepingStore for InMemoryStore {
 			verification_sends: (sends - state.sends.len()) as u64,
 			verifications: (verifications - state.verifications.len()) as u64,
 		})
+	}
+
+	async fn due_deletions(
+		&self,
+		now: Timestamp,
+		limit: usize,
+	) -> Result<Vec<AccountId>, DomainError> {
+		let state = lock_state(&self.shared.state)?;
+		let mut due: Vec<_> = state
+			.accounts
+			.iter()
+			.filter_map(|account| Some((account.deletion()?.due_at, account.id())))
+			.filter(|(due_at, _)| !now.is_before(*due_at))
+			.collect();
+		due.sort_by_key(|(due_at, _)| due_at.epoch_secs());
+		Ok(due
+			.into_iter()
+			.take(limit)
+			.map(|(_, id)| id.clone())
+			.collect())
 	}
 }
 

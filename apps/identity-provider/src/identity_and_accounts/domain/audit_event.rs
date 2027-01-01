@@ -35,12 +35,28 @@ pub enum AuditKind {
 	/// `authentication`). Literal provisional: la SPEC no lo fija y
 	/// `audit-and-security` aún no lo registra (T-07 de `authentication`).
 	PasswordReset,
+	/// La cuenta recibió el rol `admin` (FR-066).
+	AdminRoleGranted,
+	/// A la cuenta se le retiró el rol `admin` (FR-066).
+	AdminRoleRevoked,
+	/// La cuenta se desactivó (FR-075).
+	AccountDeactivated,
+	/// La cuenta se reactivó (FR-076).
+	AccountReactivated,
+	/// La cuenta quedó `en borrado` (FR-077).
+	AccountDeletionRequested,
+	/// Se canceló el borrado (FR-078).
+	AccountDeletionCanceled,
+	/// Se eliminaron los datos de la cuenta (FR-034, FR-094).
+	AccountDeleted,
+	/// Falló el correo que avisa un cambio al usuario (FR-081). No se publica.
+	AccountNoticeFailed,
 	/// El administrador consultó esta auditoría (FR-073). No se publica.
 	AuditQueried,
 }
 
 impl AuditKind {
-	pub const ALL: [AuditKind; 15] = [
+	pub const ALL: [AuditKind; 23] = [
 		Self::AccountRegistered,
 		Self::EmailVerified,
 		Self::RegistrationCodeSent,
@@ -55,6 +71,14 @@ impl AuditKind {
 		Self::CredentialsRejected,
 		Self::AccountQueried,
 		Self::PasswordReset,
+		Self::AdminRoleGranted,
+		Self::AdminRoleRevoked,
+		Self::AccountDeactivated,
+		Self::AccountReactivated,
+		Self::AccountDeletionRequested,
+		Self::AccountDeletionCanceled,
+		Self::AccountDeleted,
+		Self::AccountNoticeFailed,
 		Self::AuditQueried,
 	];
 
@@ -75,6 +99,14 @@ impl AuditKind {
 			Self::CredentialsRejected => "credentials_rejected",
 			Self::AccountQueried => "account_queried",
 			Self::PasswordReset => "password_reset",
+			Self::AdminRoleGranted => "admin_role_granted",
+			Self::AdminRoleRevoked => "admin_role_revoked",
+			Self::AccountDeactivated => "account_deactivated",
+			Self::AccountReactivated => "account_reactivated",
+			Self::AccountDeletionRequested => "account_deletion_requested",
+			Self::AccountDeletionCanceled => "account_deletion_canceled",
+			Self::AccountDeleted => "account_deleted",
+			Self::AccountNoticeFailed => "account_notice_failed",
 			Self::AuditQueried => "audit_queried",
 		}
 	}
@@ -84,9 +116,10 @@ impl AuditKind {
 	}
 
 	/// ¿Se publica en el outbox hacia `audit-and-security`? Todos los de la
-	/// decisión 13; la consulta de la propia auditoría solo queda en local.
+	/// decisión 13 y los cambios de rol y de estado; la consulta de la propia
+	/// auditoría y el fallo de un aviso solo quedan en local.
 	pub fn is_published(&self) -> bool {
-		!matches!(self, Self::AuditQueried)
+		!matches!(self, Self::AuditQueried | Self::AccountNoticeFailed)
 	}
 }
 
@@ -301,6 +334,13 @@ mod tests {
 				"credentials_rejected",
 				"account_queried",
 				"password_reset",
+				"admin_role_granted",
+				"admin_role_revoked",
+				"account_deactivated",
+				"account_reactivated",
+				"account_deletion_requested",
+				"account_deletion_canceled",
+				"account_deleted",
 			]
 		);
 		assert_eq!(AuditKind::AuditQueried.as_str(), "audit_queried");

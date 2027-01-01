@@ -8,35 +8,20 @@ use async_trait::async_trait;
 use crate::authorization::application::{AdminError, AdministratorAuthentication};
 use crate::client_registry::application::ports::{AdminAuthError, AdminAuthenticator};
 
-/// Acepta el token estático provisional (D-19) y, si no lo es, un access
-/// token de una cuenta administradora activa con `mfa`.
-///
-/// El token estático se conserva mientras no haya forma de crear la primera
-/// cuenta administradora; retirarlo es sustituir `provisional`.
+/// Acepta el access token de una cuenta administradora activa con `mfa`.
 pub struct AccessTokenAdminAuthenticator {
-	provisional: Arc<dyn AdminAuthenticator>,
-	administrators: AdministratorAuthentication,
+	administrators: Arc<AdministratorAuthentication>,
 }
 
 impl AccessTokenAdminAuthenticator {
-	pub fn new(
-		provisional: Arc<dyn AdminAuthenticator>,
-		administrators: AdministratorAuthentication,
-	) -> Self {
-		Self {
-			provisional,
-			administrators,
-		}
+	pub fn new(administrators: Arc<AdministratorAuthentication>) -> Self {
+		Self { administrators }
 	}
 }
 
 #[async_trait]
 impl AdminAuthenticator for AccessTokenAdminAuthenticator {
 	async fn authenticate(&self, authorization: Option<&str>) -> Result<(), AdminAuthError> {
-		match self.provisional.authenticate(authorization).await {
-			Err(AdminAuthError::Unauthenticated) => {}
-			decided => return decided,
-		}
 		match self.administrators.authenticate(authorization).await {
 			Ok(_) => Ok(()),
 			Err(AdminError::Unauthenticated) => Err(AdminAuthError::Unauthenticated),

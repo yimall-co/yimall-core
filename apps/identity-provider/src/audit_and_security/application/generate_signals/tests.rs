@@ -760,6 +760,75 @@ async fn fr055_deleted_without_any_client_id_sends_nothing() {
 	assert_eq!(f.total(), 0);
 }
 
+// FR-087, FR-080: al eliminar los datos ya no quedan tokens que revocar: avisa
+// el evento de `identity-and-accounts`, a los guardados y una sola vez
+#[tokio::test]
+async fn fr087_the_erasure_sends_account_purged_to_the_stored_clients_once() {
+	let f = fixture_with(SignalRules::documented());
+	f.enabled(A).await;
+	f.enabled(B).await;
+	f.membership.set_failing(true);
+	f.authz
+		.ingest(&msg(
+			"tokens_revoked_account_deactivation",
+			json!({"sub": SUB, "client_id": A, "account_state": "en borrado"}),
+		))
+		.await
+		.unwrap();
+	for _ in 0..2 {
+		f.ia.ingest(&msg("account_deleted", json!({"sub": SUB})))
+			.await
+			.unwrap();
+	}
+	let sets = f.sets(A).await;
+	assert_eq!(
+		sets.iter().filter(|set| uri(set) == URI_PURGED).count(),
+		1,
+		"once"
+	);
+	assert!(f.sets(B).await.is_empty());
+}
+
+// FR-054, FR-087: desactivada y borrada después: al borrarla ya no hay tokens, y
+// `authorization` no publica ninguna revocación «en borrado»
+#[tokio::test]
+async fn fr054_an_account_deactivated_and_then_erased_is_purged_at_its_clients() {
+	let f = fixture_with(SignalRules::documented());
+	f.enabled(A).await;
+	f.authz
+		.ingest(&msg(
+			"tokens_revoked_account_deactivation",
+			json!({"sub": SUB, "client_id": A, "account_state": "desactivada"}),
+		))
+		.await
+		.unwrap();
+	f.ia.ingest(&msg("account_deleted", json!({"sub": SUB})))
+		.await
+		.unwrap();
+	let sets = f.sets(A).await;
+	let kinds: Vec<&str> = sets.iter().map(uri).collect();
+	assert_eq!(kinds, [URI_DISABLED, URI_PURGED]);
+}
+
+// FR-081: cancelar el borrado solo habilita a la cuenta que vuelve a `activa`
+#[tokio::test]
+async fn fr081_a_cancellation_enables_only_an_account_that_is_active_again() {
+	for (state, enabled) in [("activa", 1), ("desactivada", 0)] {
+		let f = fixture_with(SignalRules::documented());
+		f.enabled(A).await;
+		f.member(&[A]);
+		f.ia.ingest(&msg(
+			"account_deletion_canceled",
+			json!({"sub": SUB, "account_state": state}),
+		))
+		.await
+		.unwrap();
+		let sets = f.sets(A).await;
+		assert_eq!(sets.len(), enabled, "{state}");
+		assert!(sets.iter().all(|set| uri(set) == URI_ENABLED));
+	}
+}
+
 // ---- US-017: account-enabled ------------------------------------------------
 
 // FR-056, FR-081: reactivación → account-enabled a los de la pertenencia

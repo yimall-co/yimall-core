@@ -15,6 +15,7 @@ const ASKED: [(&str, &str); 2] = [
 async fn third_party(app: &App) -> Registered {
 	register(
 		&app.router,
+		app.administrator().await,
 		json!({
 			"application_type": "web",
 			"client_name": "Tienda <externa>",
@@ -531,6 +532,56 @@ async fn at_fifty_requests_per_second_the_answers_are_on_time() {
 		let accept = p95(&browser, posts, StatusCode::OK).await;
 		println!("p95 ms: decision {decision:.1}, screen {screen:.1}, accept {accept:.1}");
 		assert!(decision <= 50.0 && screen <= 200.0 && accept <= 200.0);
+	})
+	.await;
+}
+
+/// US-008 (FR-038, FR-039) and US-010 of `identity-and-accounts`: the grants
+/// of an account stay during the grace and go with its data.
+async fn erased_account(app: &App) {
+	let shop = third_party(app).await;
+	let mut browser = Browser::new(&app.router);
+	let id = browser.authorize(&shop.id, &ASKED).await;
+	browser.log_in(&id).await;
+	let code = browser.answer(&id, "accept").await.param("code").unwrap();
+	let tokens = app.exchange_for(&shop, &code).await;
+	let access = text(&tokens, "access_token").to_owned();
+	let sub = text(&claims(&access), "sub").to_owned();
+	let granted = async || {
+		let listed = app.admin(&format!("/admin/consent/grants?sub={sub}")).await;
+		listed.to_string().contains(shop.id.as_str())
+	};
+	let deliver = async || {
+		let relay = app.identity.outbox_relay();
+		while relay.poll_once().await.expect("relay").progress() {}
+	};
+
+	let administrator = app.administrator().await;
+	let uri = format!("/admin/accounts/{sub}");
+	let deleted = app.as_user(Method::DELETE, &uri, administrator).await;
+	assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.text);
+	deliver().await;
+	assert!(!app.is_active(&access).await);
+	assert!(granted().await, "kept during the grace");
+
+	app.identity_clock.advance_secs(30 * 86_400);
+	let erase = app.identity.adapters.erase_due_accounts();
+	assert_eq!(erase.run_once().await.unwrap(), 1);
+	deliver().await;
+	assert!(!granted().await, "gone with the account");
+	let again = app.as_user(Method::DELETE, &uri, administrator).await;
+	assert_eq!(again.status, StatusCode::NOT_FOUND, "{}", again.text);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_grants_of_an_account_go_with_its_data_in_memory() {
+	erased_account(&compose(None, true).await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_grants_of_an_account_go_with_its_data_on_postgresql() {
+	on_own_database("erased account", |url| async {
+		erased_account(&compose(Some(url), true).await).await;
 	})
 	.await;
 }

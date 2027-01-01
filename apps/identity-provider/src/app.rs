@@ -77,6 +77,10 @@ use crate::client_registry::interface::http::{
 	AppState, build_router,
 	build_router_guarding_register as build_registry_router_guarding_register,
 };
+use crate::identity_and_accounts::application::{AccountNoticeSubscriber, FirstAdministratorError};
+use crate::identity_and_accounts::infrastructure::notices_acl::{
+	AuthenticationAccountNotices, AuthorizationAccountNotices, ConsentAccountNotices,
+};
 use crate::identity_and_accounts::infrastructure::postgres::{
 	self as identity_postgres, StorageInitError as IdentityStorageInitError,
 };
@@ -471,6 +475,7 @@ impl AuditSecurity {
 /// `audit-and-security` y el intervalo de la limpieza periódica.
 pub struct IdentityAccounts {
 	pub adapters: IdentityAdapters,
+	subscribers: SubscriberRegistry,
 	relay: Arc<OutboxRelay>,
 	housekeeping_interval: Duration,
 }
@@ -538,17 +543,71 @@ impl IdentityAccounts {
 			OriginContext::IdentityAndAccounts,
 			SubscriberRegistry::new(),
 		);
-		let clock = adapters.clock.clone();
-		let relay = Arc::new(OutboxRelay::new(
-			adapters.outbox.clone(),
-			subscribers,
-			Arc::new(move || clock.now()),
-		));
+		let relay = Self::relay_over(&adapters, &subscribers);
 		Ok(Self {
 			adapters,
+			subscribers,
 			relay,
 			housekeeping_interval,
 		})
+	}
+
+	fn relay_over(
+		adapters: &IdentityAdapters,
+		subscribers: &SubscriberRegistry,
+	) -> Arc<OutboxRelay> {
+		let clock = adapters.clock.clone();
+		Arc::new(OutboxRelay::new(
+			adapters.outbox.clone(),
+			subscribers.clone(),
+			Arc::new(move || clock.now()),
+		))
+	}
+
+	/// Avisa cada baja de cuenta a los demás contextos (FR-049). Hay que
+	/// llamarlo después de [`Authorization::connect_authentication`] y antes
+	/// de pedir o arrancar el relay.
+	///
+	/// `authorization` va **antes** que `authentication`: así, si confirma a la
+	/// primera, revoca los tokens por la baja, con el estado de la cuenta, y no
+	/// por el cierre de cada sesión, que no lo lleva (FR-140 de
+	/// `authorization`). Si falla, el cierre de sesiones no la espera.
+	///
+	/// Con `authorization` deshabilitado, `consent-and-grants` tampoco existe y
+	/// no recibe el aviso: sus concesiones guardadas se conservan.
+	pub fn connect_account_notices(
+		&mut self,
+		authentication: &Authentication,
+		authorization: Option<&Authorization>,
+	) {
+		let mut registry = self.subscribers.clone();
+		if let Some(authorization) = authorization {
+			registry = AccountNoticeSubscriber::register(
+				"identity-and-accounts.authorization-notices",
+				Arc::new(AuthorizationAccountNotices::new(
+					authorization.revocation_notices(),
+				)),
+				registry,
+			);
+		}
+		registry = AccountNoticeSubscriber::register(
+			"identity-and-accounts.authentication-notices",
+			Arc::new(AuthenticationAccountNotices::new(
+				authentication.adapters.login_flow(),
+			)),
+			registry,
+		);
+		if let Some(authorization) = authorization {
+			registry = AccountNoticeSubscriber::register(
+				"identity-and-accounts.consent-notices",
+				Arc::new(ConsentAccountNotices::new(
+					authorization.consent().lifecycle_notices(),
+				)),
+				registry,
+			);
+		}
+		self.relay = Self::relay_over(&self.adapters, &registry);
+		self.subscribers = registry;
 	}
 
 	/// El relay del *outbox* del contexto (pruebas y sondeo manual).
@@ -567,6 +626,7 @@ impl IdentityAccounts {
 	pub fn spawn_background(&self) -> IdentityBackground {
 		spawn_housekeeping(
 			Arc::new(self.adapters.purge_expired()),
+			Arc::new(self.adapters.erase_due_accounts()),
 			self.housekeeping_interval,
 		)
 	}
@@ -776,12 +836,49 @@ pub struct KeyManagement {
 	pub decryptor: Arc<DecryptRequestObject>,
 	pub catalog: GetAlgorithmCatalog,
 	jwks: Arc<PublishedJwks>,
-	admin_queries: Arc<AdminKeyQueries>,
-	rotate: Arc<RotateAlgorithm>,
-	revoke: Arc<RevokeKey>,
+	administration: KeyAdministration,
 	scheduler: Arc<RotationScheduler>,
 	outbox: Arc<dyn OutboxStore>,
 	relay: Arc<OutboxRelay>,
+}
+
+/// Los casos de uso de la API de administración de claves y lo que hace falta
+/// para rehacerlos cuando cambia quién autentica al administrador.
+struct KeyAdministration {
+	unit_of_work: Arc<dyn KeyUnitOfWork>,
+	queries: Arc<dyn KeyQueries>,
+	generator: Arc<dyn KeyGenerator>,
+	custody: Custody,
+	clock: Arc<dyn KeyClock>,
+	authenticator: Arc<dyn KeyAdminAuthenticator>,
+}
+
+impl KeyAdministration {
+	fn admin_queries(&self) -> AdminKeyQueries {
+		AdminKeyQueries::new(self.authenticator.clone(), self.queries.clone())
+	}
+
+	fn rotate(&self) -> RotateAlgorithm {
+		RotateAlgorithm::new(
+			self.authenticator.clone(),
+			self.unit_of_work.clone(),
+			self.queries.clone(),
+			self.generator.clone(),
+			self.custody.clone(),
+			self.clock.clone(),
+		)
+	}
+
+	fn revoke(&self) -> RevokeKey {
+		RevokeKey::new(
+			self.authenticator.clone(),
+			self.unit_of_work.clone(),
+			self.queries.clone(),
+			self.generator.clone(),
+			self.custody.clone(),
+			self.clock.clone(),
+		)
+	}
 }
 
 impl KeyManagement {
@@ -839,26 +936,14 @@ impl KeyManagement {
 			decryptor: Arc::new(DecryptRequestObject::new(material, custody.clone(), crypto)),
 			catalog: GetAlgorithmCatalog::new(),
 			jwks: Arc::new(PublishedJwks::new(queries.clone())),
-			admin_queries: Arc::new(AdminKeyQueries::new(
-				admin_authenticator.clone(),
-				queries.clone(),
-			)),
-			rotate: Arc::new(RotateAlgorithm::new(
-				admin_authenticator.clone(),
-				unit_of_work.clone(),
-				queries.clone(),
-				generator.clone(),
-				custody.clone(),
-				clock.clone(),
-			)),
-			revoke: Arc::new(RevokeKey::new(
-				admin_authenticator,
-				unit_of_work.clone(),
-				queries.clone(),
-				generator.clone(),
-				custody.clone(),
-				clock.clone(),
-			)),
+			administration: KeyAdministration {
+				unit_of_work: unit_of_work.clone(),
+				queries: queries.clone(),
+				generator: generator.clone(),
+				custody: custody.clone(),
+				clock: clock.clone(),
+				authenticator: admin_authenticator,
+			},
 			scheduler: Arc::new(RotationScheduler::new(
 				unit_of_work,
 				queries,
@@ -869,6 +954,12 @@ impl KeyManagement {
 			outbox,
 			relay,
 		})
+	}
+
+	/// Quién autentica al administrador de la API de claves. Hay que llamarlo
+	/// antes de construir el router.
+	pub fn connect_administration(&mut self, authenticator: Arc<dyn KeyAdminAuthenticator>) {
+		self.administration.authenticator = authenticator;
 	}
 
 	/// Arranca la tarea del programador de rotación de esta instancia:
@@ -932,9 +1023,9 @@ impl KeyManagement {
 				contributors,
 				required,
 			)),
-			admin_queries: self.admin_queries.clone(),
-			rotate: self.rotate.clone(),
-			revoke: self.revoke.clone(),
+			admin_queries: Arc::new(self.administration.admin_queries()),
+			rotate: Arc::new(self.administration.rotate()),
+			revoke: Arc::new(self.administration.revoke()),
 			max_body_bytes,
 		}
 	}
@@ -1217,8 +1308,10 @@ fn authentication_router(
 /// descubrimiento (FR-108). Con `None` (contexto deshabilitado) es
 /// exactamente [`build_app_with_authentication`].
 ///
-/// Antes hay que llamar a [`Authorization::connect_authentication`] y a
-/// [`Authorization::connect_audit`].
+/// Antes hay que llamar a [`Authorization::connect_authentication`], a
+/// [`Authorization::connect_audit`] y a
+/// [`Authorization::connect_administration`]: sin la última, la
+/// administración seguiría con el token estático.
 #[allow(clippy::too_many_arguments)]
 pub fn build_app_with_authorization(
 	config: &AppConfig,
@@ -1311,6 +1404,38 @@ pub enum ServeError {
 	Authorization(#[source] AuthorizationInitError),
 }
 
+/// Fallo al definir al primer administrador.
+#[derive(Debug, Error)]
+pub enum GrantFirstAdminError {
+	/// Sin base no hay cuentas: la memoria de este proceso está vacía.
+	#[error("hace falta IDP_DATABASE_URL: las cuentas están en la base")]
+	NoDatabase,
+	#[error("no se pudo preparar el almacenamiento de identity-and-accounts: {0}")]
+	Storage(#[source] IdentityStorageInitError),
+	#[error("{0}")]
+	Refused(#[source] FirstAdministratorError),
+}
+
+/// Define al primer administrador (FR-065): lo ejecuta el operador de
+/// despliegue, una vez, con la cuenta ya activa. Devuelve su `sub`. El evento
+/// queda en el outbox y lo entrega el servicio en marcha.
+pub async fn grant_first_admin(
+	database_url: Option<&str>,
+	email: &str,
+) -> Result<String, GrantFirstAdminError> {
+	let url = database_url.ok_or(GrantFirstAdminError::NoDatabase)?;
+	let adapters =
+		IdentityAdapters::connect_postgres(url, identity_postgres::PoolSettings::default())
+			.await
+			.map_err(GrantFirstAdminError::Storage)?;
+	adapters
+		.define_first_administrator()
+		.execute(email)
+		.await
+		.map(|sub| sub.as_str().to_owned())
+		.map_err(GrantFirstAdminError::Refused)
+}
+
 /// Sirve la aplicación **solo con TLS** (NFR-004, D-22): rustls con el
 /// proveedor criptográfico `ring`. Sin certificado válido no arranca y no
 /// hay un puerto en claro. Los mensajes no incluyen secretos.
@@ -1360,15 +1485,16 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	// La copia central se suscribe al outbox de `key-management` antes de
 	// que éste arranque (decisión 9).
 	key_adapters.subscribers = audit.register_subscribers(key_adapters.subscribers);
-	let key_management = KeyManagement::start(key_adapters)
+	let mut key_management = KeyManagement::start(key_adapters)
 		.await
 		.map_err(ServeError::KeyBootstrap)?;
 	audit.connect_key_management(&key_management);
 	// `identity-and-accounts`: con su propio outbox y relay hacia la copia
 	// central.
-	let identity = IdentityAccounts::from_config(&config, &audit, |name| std::env::var(name).ok())
-		.await
-		.map_err(ServeError::Identity)?;
+	let mut identity =
+		IdentityAccounts::from_config(&config, &audit, |name| std::env::var(name).ok())
+			.await
+			.map_err(ServeError::Identity)?;
 	// `authentication`: consume identidad por sus ACL y publica por su propio
 	// outbox.
 	let mut authentication =
@@ -1389,11 +1515,25 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 			 receptores se autentican por introspección"
 		);
 	}
+	if authorization.is_some() && config.admin_token.is_some() {
+		eprintln!(
+			"identity-provider: IDP_ADMIN_TOKEN se ignora: con authorization habilitado la \
+			 administración exige el access token de un administrador con mfa"
+		);
+	}
 	if let Some(authorization) = &authorization {
 		authorization.connect_authentication(&mut authentication);
 		authorization.connect_audit(&mut audit, &key_management, &identity, &issuer);
-		authorization.connect_client_registry(&mut adapters, &key_management, &identity, &issuer);
+		authorization.connect_administration(
+			&mut adapters,
+			&mut key_management,
+			&mut audit,
+			&mut identity,
+			&mut authentication,
+			&issuer,
+		);
 	}
+	identity.connect_account_notices(&authentication, authorization.as_ref());
 	let registry_relay = adapters.outbox_relay();
 	let app = build_app_with_authorization(
 		&config,
@@ -1453,10 +1593,10 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	println!(
 		"identity-provider: escuchando solo con TLS en {} (administración: {}; almacenamiento: {})",
 		config.bind_addr,
-		if config.admin_token.is_some() {
-			"habilitada"
-		} else {
-			"deshabilitada, sin IDP_ADMIN_TOKEN"
+		match (&authorization, &config.admin_token) {
+			(Some(_), _) => "con el access token de un administrador con mfa",
+			(None, Some(_)) => "con IDP_ADMIN_TOKEN, solo para la puesta en marcha",
+			(None, None) => "deshabilitada, sin authorization ni IDP_ADMIN_TOKEN",
 		},
 		if config.database_url.is_some() {
 			"PostgreSQL"

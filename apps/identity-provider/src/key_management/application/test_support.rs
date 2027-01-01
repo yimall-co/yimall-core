@@ -263,8 +263,9 @@ impl ScriptedAdmin {
 	}
 }
 
+#[async_trait::async_trait]
 impl super::ports::AdminAuthenticator for ScriptedAdmin {
-	fn authenticate(
+	async fn authenticate(
 		&self,
 		_: Option<&str>,
 	) -> Result<super::ports::AdminIdentity, super::ports::AdminAuthError> {

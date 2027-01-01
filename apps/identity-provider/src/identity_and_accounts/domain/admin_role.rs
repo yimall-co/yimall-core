@@ -2,7 +2,7 @@
 //!
 //! Es un valor del dominio, no un claim. Se conserva si la cuenta pasa a
 //! `desactivada` o `en borrado` (FR-104); quien lo otorga exige una cuenta
-//! `activa` (FR-103, US-018, fuera de este corte). Que el rol cuente como
+//! `activa` (FR-103, US-018). Que el rol cuente como
 //! administrador depende además del estado: ver `AdministratorStanding`.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -17,8 +17,8 @@ pub trait PendingSetRepository: Send {
 	async fn discard_for_client(&mut self, client_id: &ClientId) -> Result<u64, DomainError>;
 }
 
-/// `client_id` guardados para el `sub` de una cuenta al pasar a «en borrado»
-/// (FR-080); destinatarios de `account-purged` (FR-055). Sin consultar a
+/// `client_id` guardados para el `sub` de una cuenta al desactivarse o pasar a
+/// «en borrado» (FR-054, FR-080); destinatarios de `account-purged` (FR-055). Sin consultar a
 /// `consent-and-grants`.
 #[async_trait]
 pub trait AccountClientRepository: Send {

@@ -62,6 +62,9 @@ flow_tests!(
 	only_a_valid_session_the_browser_proves_can_be_closed,
 	an_unavailable_directory_stops_the_confirmation_but_not_the_closing,
 	a_logout_leaves_the_known_browser_and_the_other_sessions_alone,
+	an_account_removal_closes_its_sessions_in_every_browser,
+	a_repeated_account_removal_is_confirmed_without_another_notice,
+	an_account_removal_does_not_wait_for_authorization,
 );
 
 // --- helpers ---
@@ -107,6 +110,51 @@ async fn two_accounts(h: &FlowHarness) -> (BrowserId, SessionId, SessionId) {
 	h.advance(1);
 	let luis = h.sign_in(LUIS, LUIS_PASSWORD, &browser).await;
 	(browser, ana, luis)
+}
+
+// --- US-008: FR-058, FR-103, BR-014 ---
+
+async fn an_account_removal_closes_its_sessions_in_every_browser(h: FlowHarness) {
+	let (_, first, luis) = two_accounts(&h).await;
+	h.advance(1);
+	let second = h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
+	h.flow.close_sessions_of_account(&h.sub(ANA)).await.unwrap();
+	let mut told = h.authorization.closed_notices();
+	told.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+	let mut expected = [
+		(first.clone(), CloseCause::AccountRemoval),
+		(second.clone(), CloseCause::AccountRemoval),
+	];
+	expected.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+	assert_eq!(told, expected);
+	for sid in [&first, &second] {
+		assert!(stored(&h, sid).await.is_none());
+	}
+	let other = stored(&h, &luis).await.expect("the other account stays");
+	assert!(other.is_valid_at(h.now()));
+}
+
+async fn a_repeated_account_removal_is_confirmed_without_another_notice(h: FlowHarness) {
+	h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
+	for _ in 0..2 {
+		h.flow.close_sessions_of_account(&h.sub(ANA)).await.unwrap();
+	}
+	assert_eq!(h.authorization.closed_notices().len(), 1);
+}
+
+// The sessions are closed at once; the notice waits for the maintenance
+async fn an_account_removal_does_not_wait_for_authorization(h: FlowHarness) {
+	let sid = h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
+	h.authorization.set_down(true);
+	h.flow.close_sessions_of_account(&h.sub(ANA)).await.unwrap();
+	let kept = stored(&h, &sid).await.expect("kept for the notice");
+	assert!(!kept.is_valid_at(h.now()));
+	h.authorization.set_down(false);
+	h.flow.clean_up_sessions(10).await.unwrap();
+	assert_eq!(
+		h.authorization.closed_notices(),
+		[(sid, CloseCause::AccountRemoval)]
+	);
 }
 
 // --- FR-054 ---

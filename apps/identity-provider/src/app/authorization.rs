@@ -16,12 +16,14 @@ use super::consent::{ConsentAndGrants, Storage as ConsentStorage};
 use super::{Adapters, AuditSecurity, Authentication, IdentityAccounts, KeyManagement};
 use crate::audit_and_security::domain::OriginContext;
 use crate::audit_and_security::infrastructure::UnionClientMembership;
+use crate::audit_and_security::infrastructure::administrator_acl as audit_acl;
 use crate::audit_and_security::infrastructure::authorization_acl::{
 	AuthorizationClientMembership, IntrospectionClientAuthenticator,
 };
 use crate::audit_and_security::infrastructure::client_registry_acl::RegistryClientEligibility;
 use crate::audit_and_security::interface::http as audit_http;
 use crate::authentication::infrastructure::AuthorizationAcl;
+use crate::authentication::infrastructure::administrator_acl as authentication_acl;
 use crate::authorization::application::ports::{
 	AccountDirectory, AdministratorDirectory, ClientDirectory, Clock, CodeQueries, Entropy,
 	HousekeepingStore, InteractionEntry, IssuerKeys, PendingRequestQueries, TokenAttemptQueries,
@@ -62,8 +64,10 @@ use crate::authorization::interface::http::{
 };
 use crate::client_registry::application::ports::JwksFetcher;
 use crate::client_registry::application::{LookupClient, VerifyClientSecret};
-use crate::client_registry::infrastructure::authorization_acl::AccessTokenAdminAuthenticator;
+use crate::client_registry::infrastructure::authorization_acl as registry_acl;
 use crate::consent_and_grants::infrastructure::postgres::StorageInitError as ConsentStorageInitError;
+use crate::identity_and_accounts::infrastructure::administrator_acl as identity_acl;
+use crate::key_management::infrastructure::administrator_acl as key_acl;
 use crate::outbox::{OutboxRelay, OutboxStore, RelayHandle, SubscriberRegistry, spawn_relay};
 
 /// Seconds between two runs of the maintenance (suspension sweep and purge).
@@ -306,6 +310,14 @@ impl Authorization {
 		&self.consent
 	}
 
+	/// What other contexts notify and ends tokens (FR-107, FR-126, FR-136).
+	pub(super) fn revocation_notices(&self) -> Arc<RevocationNotices> {
+		Arc::new(RevocationNotices::new(
+			self.storage.uow.clone(),
+			self.clock.clone(),
+		))
+	}
+
 	/// Replaces the provisional contract of `authentication` by the real one:
 	/// the pending requests and the revocation of the closed sessions.
 	pub fn connect_authentication(&self, authentication: &mut Authentication) {
@@ -315,10 +327,7 @@ impl Authorization {
 				self.storage.uow.clone(),
 				self.clock.clone(),
 			)),
-			Arc::new(RevocationNotices::new(
-				self.storage.uow.clone(),
-				self.clock.clone(),
-			)),
+			self.revocation_notices(),
 		));
 		authentication.adapters = authentication
 			.adapters
@@ -341,21 +350,38 @@ impl Authorization {
 		));
 	}
 
-	/// The administration API of `client-registry` also accepts an access
-	/// token of an administrator with `mfa` (FR-070 and FR-096 of that
-	/// context). Call it before building the router.
-	pub fn connect_client_registry(
+	/// Every administration API is operated by the access token of an active
+	/// administrator with `mfa` (BR-021 of `identity-and-accounts`);
+	/// `IDP_ADMIN_TOKEN` stops counting. Call it before building the router.
+	pub fn connect_administration(
 		&self,
 		registry: &mut Adapters,
-		key_management: &KeyManagement,
-		identity: &IdentityAccounts,
+		key_management: &mut KeyManagement,
+		audit: &mut AuditSecurity,
+		identity: &mut IdentityAccounts,
+		authentication: &mut Authentication,
 		issuer: &str,
 	) {
 		let services = self.services(key_management, identity, issuer);
-		registry.admin_authenticator = Arc::new(AccessTokenAdminAuthenticator::new(
-			registry.admin_authenticator.clone(),
-			AdministratorAuthentication::new(services.introspection, administrators(identity)),
+		let administrators = Arc::new(AdministratorAuthentication::new(
+			services.introspection,
+			administrators(identity),
 		));
+		registry.admin_authenticator = Arc::new(registry_acl::AccessTokenAdminAuthenticator::new(
+			administrators.clone(),
+		));
+		key_management.connect_administration(Arc::new(
+			key_acl::AccessTokenAdminAuthenticator::new(administrators.clone()),
+		));
+		audit.adapters.admin_authenticator = Arc::new(
+			audit_acl::AccessTokenAdminAuthenticator::new(administrators.clone()),
+		);
+		identity.adapters.admin_authenticator = Arc::new(
+			identity_acl::AccessTokenAdminAuthenticator::new(administrators.clone()),
+		);
+		authentication.adapters.admin_authenticator = Arc::new(
+			authentication_acl::AccessTokenAdminAuthenticator::new(administrators),
+		);
 	}
 
 	fn crypto(&self, jose: &Arc<RustCryptoClientJose>) -> ClientCrypto {

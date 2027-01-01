@@ -25,8 +25,9 @@ use crate::identity_and_accounts::application::ports::{
 };
 use crate::identity_and_accounts::application::ports::{AuditEventFilter, AuditEventPage};
 use crate::identity_and_accounts::application::{
-	CheckAdministrator, ConfirmTotp, EnrollTotp, FindAccountByEmail, GenerateBackupCodes,
-	ListSecondFactors, PurgeExpired, QueryAccount, QueryAccountAuditEvents, RegisterAccount,
+	CheckAdministrator, ConfirmTotp, DefineFirstAdministrator, EnrollTotp, EraseDueAccounts,
+	FindAccountByEmail, GenerateBackupCodes, ListSecondFactors, ManageAccountLifecycle,
+	ManageAdminRole, PurgeExpired, QueryAccount, QueryAccountAuditEvents, RegisterAccount,
 	RegistrationPolicy, ResendVerificationCode, SetPassword, StoreEmailFactor, StoreTotpFactor,
 	UseBackupCode, ValidateAccountData, VerifyCredentials, VerifyEmail, VerifyTotp,
 };
@@ -294,6 +295,40 @@ impl IdentityAdapters {
 		CheckAdministrator::new(self.administrator_query.clone())
 	}
 
+	/// Otorga y retira el rol `admin` (US-018).
+	pub fn manage_admin_role(&self) -> ManageAdminRole {
+		ManageAdminRole::new(
+			self.admin_authenticator.clone(),
+			self.unit_of_work.clone(),
+			self.clock.clone(),
+		)
+	}
+
+	/// Desactivar, reactivar, borrar y cancelar el borrado (US-021).
+	pub fn manage_account_lifecycle(&self) -> ManageAccountLifecycle {
+		ManageAccountLifecycle::new(
+			self.admin_authenticator.clone(),
+			self.unit_of_work.clone(),
+			self.clock.clone(),
+			self.email_sender.clone(),
+		)
+	}
+
+	/// Eliminación de los datos al terminar la gracia (US-010); la ejecuta la
+	/// tarea periódica.
+	pub fn erase_due_accounts(&self) -> EraseDueAccounts {
+		EraseDueAccounts::new(
+			self.housekeeping.clone(),
+			self.unit_of_work.clone(),
+			self.clock.clone(),
+		)
+	}
+
+	/// El primer administrador, para el operador de despliegue (FR-065).
+	pub fn define_first_administrator(&self) -> DefineFirstAdministrator {
+		DefineFirstAdministrator::new(self.unit_of_work.clone(), self.clock.clone())
+	}
+
 	/// Inscribe un TOTP pendiente de confirmar (US-012).
 	pub fn enroll_totp(&self) -> EnrollTotp {
 		EnrollTotp::new(
@@ -379,6 +414,8 @@ impl IdentityAdapters {
 		IdentityHttpState {
 			admin_authenticator: self.admin_authenticator.clone(),
 			query_audit_events: Arc::new(self.query_account_audit_events()),
+			manage_admin_role: Arc::new(self.manage_admin_role()),
+			manage_account_lifecycle: Arc::new(self.manage_account_lifecycle()),
 			register_account: Arc::new(self.register_account()),
 			verify_email: Arc::new(self.verify_email()),
 			resend_code: Arc::new(self.resend_verification_code()),
@@ -429,6 +466,12 @@ impl HousekeepingStore for UnavailableQueries {
 		_: Timestamp,
 		_: Timestamp,
 	) -> Result<PurgeReport, DomainError> {
+		Err(DomainError::unavailable(
+			"el almacenamiento de limpieza no está configurado",
+		))
+	}
+
+	async fn due_deletions(&self, _: Timestamp, _: usize) -> Result<Vec<AccountId>, DomainError> {
 		Err(DomainError::unavailable(
 			"el almacenamiento de limpieza no está configurado",
 		))

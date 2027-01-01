@@ -10,10 +10,10 @@ use async_trait::async_trait;
 use super::store::{SendRecord, State, lock_state};
 use crate::identity_and_accounts::domain::{
 	ALIAS_CONFLICT, Account, AccountAuditEvent, AccountAuditRepository, AccountId,
-	AccountRepository, AccountState, Alias, BackupCodeRepository, BackupCodeSet, Email, FactorKind,
-	RegistrationAttemptRepository, RegistrationVerification, SecondFactor, SecondFactorRepository,
-	SendReservation, SourceIp, TokenHash, VerificationRepository, VerificationSendRepository,
-	WindowUsage,
+	AccountRepository, AccountState, Alias, BackupCodeRepository, BackupCodeSet, Email,
+	ErasedAccount, FactorKind, RegistrationAttemptRepository, RegistrationVerification,
+	SecondFactor, SecondFactorRepository, SendReservation, SourceIp, TokenHash,
+	VerificationRepository, VerificationSendRepository, WindowUsage,
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 
@@ -78,6 +78,27 @@ impl AccountRepository for MemAccounts {
 		Ok(())
 	}
 
+	async fn lock_administrators(&mut self) -> Result<(), DomainError> {
+		// Las transacciones en memoria ya están serializadas.
+		Ok(())
+	}
+
+	async fn has_administrator(&mut self) -> Result<bool, DomainError> {
+		Ok(lock_state(&self.0)?
+			.accounts
+			.iter()
+			.any(|account| account.admin_role().is_granted()))
+	}
+
+	async fn has_active_administrator_other_than(
+		&mut self,
+		id: &AccountId,
+	) -> Result<bool, DomainError> {
+		Ok(lock_state(&self.0)?.accounts.iter().any(|account| {
+			account.id() != id && account.administrator_standing().is_active_administrator()
+		}))
+	}
+
 	async fn find_by_email(&mut self, email: &Email) -> Result<Option<Account>, DomainError> {
 		Ok(lock_state(&self.0)?
 			.accounts
@@ -134,6 +155,32 @@ impl AccountRepository for MemAccounts {
 			None => state.accounts.push(account.clone()),
 		}
 		Ok(())
+	}
+
+	async fn erase(
+		&mut self,
+		account: &Account,
+		erased: &ErasedAccount,
+	) -> Result<(), DomainError> {
+		let mut state = lock_state(&self.0)?;
+		let id = account.id();
+		state.accounts.retain(|other| other.id() != id);
+		state.factors.retain(|factor| factor.account_id() != id);
+		state.backup_sets.retain(|set| set.account_id() != id);
+		state.verifications.retain(|v| v.account_id() != id);
+		state
+			.sends
+			.retain(|send| send.email != account.email().as_str());
+		state.erased.push(erased.clone());
+		Ok(())
+	}
+
+	async fn find_erased(&mut self, id: &AccountId) -> Result<Option<ErasedAccount>, DomainError> {
+		Ok(lock_state(&self.0)?
+			.erased
+			.iter()
+			.find(|erased| erased.id() == id)
+			.cloned())
 	}
 }
 

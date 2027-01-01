@@ -1,6 +1,7 @@
-//! **Provisional** authentication of the administrator of `authentication`:
-//! static token `IDP_ADMIN_TOKEN`, until the flow with `acr=mfa` exists. Same
-//! pattern as the other contexts.
+//! Authentication of the administrator of `authentication` with the static token
+//! `IDP_ADMIN_TOKEN`, only to set the service up: with `authorization` enabled
+//! the access token of an administrator with `mfa` replaces it
+//! (`administrator_acl`).
 
 use std::fmt;
 

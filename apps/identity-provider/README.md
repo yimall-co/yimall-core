@@ -3,7 +3,7 @@
 Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate implementa por ahora estos bounded contexts:
 
 - **`client-registry`**: registro dinámico de clientes OAuth 2.0 / OIDC (RFC 7591, RFC 7592 y OIDC Dynamic Client Registration 1.0).
-- **`key-management`**: generación, custodia cifrada, publicación (JWKS y descubrimiento), rotación y revocación de las claves del Identity Provider (MVP salvo US-014 y US-015; ver "Estado frente al SPEC").
+- **`key-management`**: generación, custodia cifrada, publicación (JWKS y descubrimiento), rotación y revocación de las claves del Identity Provider (MVP salvo US-014; ver "Estado frente al SPEC").
 - **`audit-and-security`**: copia central, detecciones, alertas, bloqueo de IP y SSF.
 - **`identity-and-accounts`**: autorregistro de cuentas, credenciales, segundos factores y su auditoría local (ver su sección).
 - **`authentication`**: inicio de sesión, segundo factor, sesiones, cierre de sesión y recuperación de contraseña (primer corte; ver su sección).
@@ -138,6 +138,24 @@ IDP_SMTP_ALLOW_PLAINTEXT=true
 
 Un cliente de terceros solo recibe refresh token si pide `offline_access` con `prompt=consent`.
 
+### Administración
+
+Con `authorization` habilitado, toda API `/admin/*` exige el access token de una cuenta con el rol `admin`, activa y con `acr=mfa`, dirigido a este Identity Provider (`openid`). El rol y el estado se comprueban en cada petición; `IDP_ADMIN_TOKEN` se ignora.
+
+Puesta en marcha:
+
+1. Sin `authorization` no puede haber access tokens: `IDP_ADMIN_TOKEN` sirve para registrar el resource server y las aplicaciones (`scripts/register_dev_clients.py`).
+2. Configura `IDP_AUTHZ_*`, reinicia y quita `IDP_ADMIN_TOKEN`.
+3. La persona crea su cuenta y verifica su correo.
+4. El operador la nombra primer administrador. Solo funciona si ninguna cuenta tiene el rol, y solo necesita `IDP_DATABASE_URL`:
+
+```bash
+cargo run -- grant-first-admin persona@ejemplo.co
+docker compose run --rm server /bin/server grant-first-admin persona@ejemplo.co
+```
+
+5. Al iniciar sesión con `acr_values=mfa` inscribe su segundo factor. A los demás administradores los nombra con `PUT /admin/accounts/{sub}/admin-role`.
+
 ### Variables de entorno
 
 | Variable | Obligatoria | Descripción |
@@ -145,7 +163,7 @@ Un cliente de terceros solo recibe refresh token si pide `offline_access` con `p
 | `IDP_TLS_CERT_PATH`, `IDP_TLS_KEY_PATH` | sí | Certificado y clave PEM. Sin ellas el binario no arranca: solo se sirve con TLS (NFR-004). |
 | `IDP_REGISTRATION_ENDPOINT` | sí | URL pública `https` de `/register` (base de `registration_client_uri`). |
 | `IDP_BIND_ADDR` | no | Por defecto `0.0.0.0:8443`. |
-| `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*`, salvo `/admin/tokens*`. Sin él, la administración deniega todo, excepto la de `client-registry` con `authorization` habilitado, que acepta además el access token de un administrador (ver «`client-registry`»). |
+| `IDP_ADMIN_TOKEN` | no | Token estático solo para la **puesta en marcha**, mientras `authorization` está deshabilitado. Con `authorization` habilitado se ignora (ver «Administración»). |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
 | `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |
 | `IDP_SMTP_URL` | no | Servidor de correo: `smtps://usuario:clave@host`, `smtp://usuario:clave@host:587?tls=required` (STARTTLS) o, solo en desarrollo, `smtp://host:1025`. Los caracteres especiales de la clave van codificados (`@` → `%40`). Si falta, los correos se quedan en memoria y no llegan a nadie, con aviso en stderr. |
@@ -164,10 +182,7 @@ TEST_DATABASE_URL=postgres://… cargo test   # incluye storage_contract contra 
 
 ### Administración (FR-070, FR-096, BR-022)
 
-`/admin/initial-access-tokens*`, `/admin/clients*` y `/admin/audit-events` aceptan dos credenciales `Bearer`:
-
-- el **access token** de una cuenta administradora activa con `acr=mfa`, dirigido a este Identity Provider (solo con `authorization` habilitado; el rol y el estado se comprueban en cada petición);
-- el token estático `IDP_ADMIN_TOKEN`, **provisional**: se conserva porque todavía no hay forma de crear la primera cuenta administradora.
+`/admin/initial-access-tokens*`, `/admin/clients*` y `/admin/audit-events`. Quién puede usarlas: ver «Administración».
 
 | Error | Estado | Cuándo |
 |---|---|---|
@@ -221,7 +236,7 @@ Cada contexto aporta sus campos mediante el puerto `DiscoveryContributor`; solo 
 
 ### API de administración
 
-Todas las rutas exigen `Authorization: Bearer <IDP_ADMIN_TOKEN>`, devuelven `Cache-Control: no-store` y las fechas van en segundos Unix. Los errores tienen el cuerpo `{"error", "error_description"}` común con `client-registry` (BR-014).
+Todas las rutas exigen un administrador (ver «Administración»), devuelven `Cache-Control: no-store` y las fechas van en segundos Unix. Los errores tienen el cuerpo `{"error", "error_description"}` común con `client-registry` (BR-014).
 
 | Ruta | Éxito | Rechazos |
 |---|---|---|
@@ -232,7 +247,7 @@ Todas las rutas exigen `Authorization: Bearer <IDP_ADMIN_TOKEN>`, devuelven `Cac
 
 Cualquier fallo interno responde 503 `temporarily_unavailable` con un mensaje genérico. El actor de toda la cadena de una revocación (descarte, generación y activación del reemplazo) es el administrador.
 
-**Autenticación provisional y desviación de FR-039.** Hasta que exista `identity-and-accounts`, el adaptador de autenticación admite solo el token estático `IDP_ADMIN_TOKEN` (actor `static-admin-token`). Por eso **no se cumple FR-039**: no hay `acr`/MFA real, nunca se responde 403 `forbidden` ni 401 `insufficient_user_authentication` (el puerto y la respuesta HTTP están modelados, listos para el adaptador definitivo). Desviación aceptada por el usuario (decisión 7) y registrada en la SPEC.
+**FR-039** se cumple con `authorization` habilitado. Durante la puesta en marcha, el actor de la auditoría es `static-admin-token`.
 
 ### Programador de rotación
 
@@ -260,7 +275,7 @@ Copia central inmutable de eventos (90 dias), detecciones y alertas, bloqueo de 
 
 | Ruta | Quien |
 | --- | --- |
-| `GET /admin/security-events`, `GET /admin/alerts`, `GET /admin/ip-blocks`, `POST /admin/ip-blocks/{ip}/unblock`, `/admin/streams/...` | administrador (`IDP_ADMIN_TOKEN`) |
+| `GET /admin/security-events`, `GET /admin/alerts`, `GET /admin/ip-blocks`, `POST /admin/ip-blocks/{ip}/unblock`, `/admin/streams/...` | administrador |
 | `GET /admin/security-audit-events` | administrador: auditoria propia (filtros `type`, `client_id`, `ip`, `from`, `to`; paginas de 100 con `?page=N` y `has_more`; cada consulta se audita) |
 | `/ssf/stream`, `/ssf/status`, `/ssf/verify`, `/ssf/poll` | cliente receptor (access token `ssf.manage`; `IDP_SSF_CLIENTS` solo sin `authorization`) |
 | `/.well-known/ssf-configuration` | publico (aporte al descubrimiento) |
@@ -281,7 +296,7 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 
 ### Desviaciones provisionales y pendientes
 
-- FR-008: autenticacion de administrador con token estatico, sin MFA. FR-037: clientes SSF por token estatico.
+- FR-037: clientes SSF por token estatico mientras `authorization` esta deshabilitado.
 - `reject_blocked_ip` se aplica a `POST /register` de `client-registry`, a `POST /accounts/register`, a los endpoints de inicio de sesion de `authentication` y a `POST /token` de `authorization` (ver sus secciones).
 - La copia central recibe los eventos de `client-registry`, `key-management`, `identity-and-accounts`, `authentication`, `authorization` y `consent-and-grants`.
 - «¿Qué clientes tienen relación con este usuario?» une los que tienen tokens activos (`authorization`) y los que tienen una concesión (`consent-and-grants`). Si uno de los dos no responde, la consulta falla y se reintenta.
@@ -289,20 +304,22 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 
 ## `identity-and-accounts`
 
-Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (7 migraciones: cuentas, verificaciones y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
+Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (10 migraciones: cuentas, verificaciones y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
 
 ### Rutas (todas con `no-store` y las cabeceras comunes)
 
 | Ruta | Quién |
 | --- | --- |
 | `POST /accounts/register` (pasa por `reject_blocked_ip`: IP bloqueada → 429), `POST /accounts/verify-email`, `POST /accounts/resend-code` | público; la IP sale del socket |
-| `GET /admin/accounts/audit-events` | administrador (`IDP_ADMIN_TOKEN`): filtros `type`, `sub`, `ip`, `from`, `to`; más reciente primero; páginas de 100 con `?page=N` y `has_more`; cada consulta se audita (`audit_queried`) y, si no puede auditarse, responde 503 sin datos |
+| `PUT` y `DELETE /admin/accounts/{sub}/admin-role` | administrador: otorga o retira el rol `admin` a otra cuenta activa, 204. Cuenta no activa → 409 `invalid_state_transition`; a sí mismo o al último administrador activo → 409 `conflict` |
+| `POST /admin/accounts/{sub}/deactivate`, `/reactivate` y `/cancel-deletion`; `DELETE /admin/accounts/{sub}` | administrador: 200 con `sub`, `state` y `deletion_due_at` (segundos Unix o `null`). Borrar da 30 días de gracia; una cuenta pendiente se elimina al instante. Estado que no lo permite → 409 `invalid_state_transition`; desactivarse o borrarse a sí mismo, o al último administrador activo → 409 `conflict`; inexistente o borrada → 404 |
+| `GET /admin/accounts/audit-events` | administrador: filtros `type`, `sub`, `ip`, `from`, `to`; más reciente primero; páginas de 100 con `?page=N` y `has_more`; cada consulta se audita (`audit_queried`) y, si no puede auditarse, responde 503 sin datos |
 
 Los casos de uso de credenciales, consulta de cuentas y factores no tienen ruta HTTP: son puertos de entrada en proceso para `authentication` y `authorization` (`IdentityAdapters::verify_credentials()`, `query_account()`, `verify_totp()`…).
 
 ### Eventos publicados (ADR-004, FR-107)
 
-En la misma transacción que el hecho se escriben la auditoría local y el mensaje del `outbox` con estos literales: `account_registered`, `email_verified`, `registration_code_sent`, `registration_code_failed`, `second_factor_enrolled`, `second_factor_confirmed`, `backup_codes_generated`, `backup_code_used`, `totp_verified`, `totp_rejected`, `credentials_verified`, `credentials_rejected`, `account_queried`. La carga útil de primer nivel lleva `event_type`, `sub`, `actor`, `occurred_at` y, si se conocen, `ip` y `user_agent` (saneado, ≤ 256 caracteres); nunca perfil, credenciales, códigos ni secretos. El identificador único del evento es el `event_id` que asigna el `outbox` (se guarda también como `source_event_id` en la auditoría). `audit_queried` (consulta del administrador) es solo local: no se publica. Un relay propio entrega al suscriptor de copia central de `audit-and-security` (origen `identity-and-accounts`).
+En la misma transacción que el hecho se escriben la auditoría local y el mensaje del `outbox` con estos literales: `admin_role_granted`, `admin_role_revoked`, `account_deactivated`, `account_reactivated`, `account_deletion_requested`, `account_deletion_canceled`, `account_deleted`, `account_registered`, `email_verified`, `registration_code_sent`, `registration_code_failed`, `second_factor_enrolled`, `second_factor_confirmed`, `backup_codes_generated`, `backup_code_used`, `totp_verified`, `totp_rejected`, `credentials_verified`, `credentials_rejected`, `account_queried`. La carga útil de primer nivel lleva `event_type`, `sub`, `actor`, `occurred_at` y, si se conocen, `ip` y `user_agent` (saneado, ≤ 256 caracteres); nunca perfil, credenciales, códigos ni secretos. El identificador único del evento es el `event_id` que asigna el `outbox` (se guarda también como `source_event_id` en la auditoría). `audit_queried` (consulta del administrador) es solo local: no se publica. Un relay propio entrega al suscriptor de copia central de `audit-and-security` (origen `identity-and-accounts`).
 
 Las lecturas y los rechazos (`credentials_*`, `totp_rejected`, `account_queried`) se auditan en una transacción mínima y, si eso falla, **no se niega el acceso** (se registra sin datos); las escrituras (alta, verificación, factores, código aceptado) fallan si no se puede dejar el evento.
 
@@ -312,11 +329,16 @@ Las lecturas y los rechazos (`credentials_*`, `totp_rejected`, `account_queried`
 
 ### Tareas periódicas
 
-Relay del `outbox` (una tarea por instancia) y limpieza periódica de intentos, envíos y verificaciones vencidos; ambas se apagan con el cierre ordenado del servidor.
+Relay del `outbox` (una tarea por instancia), limpieza de intentos, envíos y verificaciones vencidos, y eliminación de los datos de las cuentas cuya gracia terminó (FR-034). Se apagan con el cierre ordenado del servidor. `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` admite como máximo 43200 (12 horas), para eliminar los datos dentro de las 24 horas.
+
+Al eliminar los datos se borra la fila de `accounts` con sus factores y códigos; en `erased_accounts` quedan solo el `sub` y la aceptación de los términos.
+
+### Avisos de baja (FR-049, FR-050)
+
+Al desactivar, borrar o eliminar una cuenta, el relay avisa a `authorization` (revoca sus tokens), a `authentication` (cierra sus sesiones) y a `consent-and-grants` (elimina sus concesiones, solo con la cuenta eliminada). Reintenta solo a quien no confirmó, a 1 segundo y duplicando hasta 5 minutos; mientras tanto retiene los eventos posteriores de esa cuenta para todos.
 
 ### Desviaciones provisionales y pendientes
 
-- Administrador con `IDP_ADMIN_TOKEN` en lugar de rol de administrador + `acr` (FR-039/FR-090).
 - `second_factor_enrolled`/`second_factor_confirmed`/`backup_codes_generated` se señalan a SSF como cambio de credencial `totp` (`CredentialType` no distingue factor por correo ni códigos de respaldo); los `credentials_rejected` y `totp_rejected` alimentan la detección de «una IP, muchas cuentas»/«una cuenta, muchas IP», pero el selector de inicios fallidos admite un solo origen, así que los fallos de `authentication` no se cuentan junto con ellos.
 - Un código de respaldo rechazado no tiene literal en el catálogo y no se audita ni se cuenta.
 - Sin probar: NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
@@ -335,7 +357,7 @@ Con `authorization` habilitado (ver su sección) el contrato es el real: la soli
 | --- | --- |
 | `GET /authn/csrf`; `POST /authn/requests/{id}/resolve`, `/account`, `/cancel`, `/self-registration`, `/registration-return`; `POST /authn/logout/resolve`, `/confirm`, `/reject` | usuario final |
 | Inicio de sesión (pasan por `reject_blocked_ip`): `POST /authn/requests/{id}/login`; `…/second-factor` (GET, POST) y `…/second-factor/email-code`; `…/enrollment`, `…/enrollment/totp`, `…/enrollment/email-code`; `…/recovery`, `…/recovery/code`, `…/recovery/second-factor` (GET, POST), `…/recovery/second-factor/email-code`, `…/recovery/password` | usuario final |
-| `GET /admin/authn/audit-events` | administrador (`IDP_ADMIN_TOKEN`; sin él deniega todo) |
+| `GET /admin/authn/audit-events` | administrador |
 
 Toda petición que cambia estado exige `X-CSRF-Token` y un `Origin` igual al de `IDP_ISSUER`. Una IP bloqueada recibe 429 con `Retry-After` en los endpoints de inicio de sesión (JSON en la API, pantalla de bloqueo en las pantallas); si la consulta falla o tarda más de 2 s, la petición se atiende (FR-108).
 
@@ -377,7 +399,6 @@ Relay del `outbox` hacia la copia central y mantenimiento de sesiones (cierra la
 
 - La recuperación espera a que el servidor SMTP acepte el código (hasta 2 s) solo si la cuenta existe: el tiempo de respuesta puede revelarlo (NFR-006). Hay que resolverlo antes de producción.
 - Un envío que supere 2 s se da por fallido, aunque el correo pueda llegar.
-- Administrador con token estático, sin rol ni `acr`.
 - Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); las pantallas en un navegador real; NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
 
 ## `authorization`
@@ -412,11 +433,11 @@ Cada llamada de `authorization` a `client-registry`, `identity-and-accounts`, `k
 
 - **Sin medir ni verificar:** NFR-001 (rendimiento), NFR-002 (disponibilidad) y NFR-006 (conformidad OpenID; además, PKCE obligatorio probablemente haga fallar «Basic OP» y «Dynamic OP»).
 - **Solo por inspección:** NFR-005 (el binario solo sirve TLS) y NFR-007 (valores de 256 bits del generador del sistema).
-- **Parcial:** FR-039 (no se pide re-aceptar términos), FR-106 (por consulta y barrido), FR-107 y FR-136 (casos de uso sin emisor), FR-112 (no filtra por estado de la cuenta), FR-127 (el autorregistro no tiene pantalla), FR-137 (solo en proceso), FR-140 (si el aviso de sesión cerrada llega antes que el de baja, ningún evento lleva el estado), NFR-004 (los registros de operación no se examinan en pruebas).
+- **Parcial:** FR-039 (no se pide re-aceptar términos), FR-106 (por consulta y barrido), FR-112 (no filtra por estado de la cuenta), FR-127 (el autorregistro no tiene pantalla), FR-137 (solo en proceso), FR-140 (si el aviso de sesión cerrada llega antes que el de baja, ningún evento lleva el estado), NFR-004 (los registros de operación no se examinan en pruebas).
 
 ### Pendiente
 
-- `authorization` no se suscribe a los avisos de `client-registry`: la suspensión de un cliente se aplica por consulta y barrido. `identity-and-accounts` no publica todavía los cambios de estado: ninguna baja de cuenta llega con su estado (sin señales RISC `account-*` por esa vía).
+- `authorization` no se suscribe a los avisos de `client-registry`: la suspensión de un cliente se aplica por consulta y barrido.
 
 ## `consent-and-grants`
 
@@ -447,18 +468,17 @@ Las páginas son de 100 elementos e incluyen `has_more`.
 ### Pendiente
 
 - Flujo de dispositivo (FR-009, US-012): bloqueado por OQ-001.
-- `identity-and-accounts` no publica los cambios de estado de una cuenta: el caso de uso que elimina sus concesiones (FR-038, FR-039) está probado, pero nadie lo llama.
 - Sin verificar: disponibilidad (NFR-003) y una revisión manual de accesibilidad.
 
 ## Estado frente al SPEC
 
 - **Implementado y probado** (a nivel de caso de uso y HTTP): US-001…US-006, US-008…US-012, US-014…US-021 y US-023…US-025. Cada FR/BR/NFR con prueba se cita por ID en el nombre o comentario de la prueba; solo **FR-064, NFR-001, NFR-006 y NFR-008** no tienen referencia en el código (bloqueados u ocupan infraestructura de medición).
-- **`key-management`**: implementado el MVP salvo **US-014** y **US-015**; de esta última solo está FR-042 (outbox y relay), con la copia central de `audit-and-security` ya suscrita. El descubrimiento OpenID incluye los campos de `authorization` cuando está habilitado y el SSF los de `audit-and-security`.
+- **`key-management`**: implementado el MVP salvo **US-014**; la copia central de `audit-and-security` está suscrita a su outbox. El descubrimiento OpenID incluye los campos de `authorization` cuando está habilitado y el SSF los de `audit-and-security`.
 - **Parcial / bloqueado por preguntas abiertas:**
   - US-007: FR-045/FR-047 (OQ-003) y FR-049 (OQ-004) con política configurable (los conjuntos de cifrado salen del catálogo de `key-management`).
   - US-013 / FR-064 (OQ-007): no se expone la rotación del secreto por el cliente; el comportamiento de dominio existe y lo usa el administrador (US-019).
   - US-022 / NFR-001, NFR-006, NFR-008 (OQ-013, OQ-019): sin pruebas de carga ni suite de conformidad.
-- **Provisionales** (ver tabla D-xx del documento de feature): token estático de administración, formas JSON de administración (D-53), `Authorization` malformado en `POST /register` → 401 (D-51), `Retry-After` (D-9), expiración exacta de las 24 h (D-10), sin auditoría de operaciones rechazadas (D-13), etc. Cada una está aislada en un único lugar para cambiarla sin tocar el modelo.
+- **Provisionales** (ver tabla D-xx del documento de feature): formas JSON de administración (D-53), `Authorization` malformado en `POST /register` → 401 (D-51), `Retry-After` (D-9), expiración exacta de las 24 h (D-10), sin auditoría de operaciones rechazadas (D-13), etc. Cada una está aislada en un único lugar para cambiarla sin tocar el modelo.
 
 ## No verificado (importante)
 

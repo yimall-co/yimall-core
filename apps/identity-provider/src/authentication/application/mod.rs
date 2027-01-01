@@ -9,6 +9,7 @@
 //! T-02 adds the login flow: reading the pending request and deciding (SSO,
 //! `prompt`, account selection), password login and the lockout.
 
+mod account_removal;
 mod audit_trail;
 pub mod decision;
 mod email_codes;

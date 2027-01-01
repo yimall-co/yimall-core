@@ -53,8 +53,9 @@ impl KeyGenerator for SeededGenerator {
 
 struct Admin;
 
+#[async_trait::async_trait]
 impl AdminAuthenticator for Admin {
-	fn authenticate(&self, _: Option<&str>) -> Result<AdminIdentity, AdminAuthError> {
+	async fn authenticate(&self, _: Option<&str>) -> Result<AdminIdentity, AdminAuthError> {
 		Ok(AdminIdentity::new(
 			AdministratorId::parse("admin-pg").expect("id"),
 		))

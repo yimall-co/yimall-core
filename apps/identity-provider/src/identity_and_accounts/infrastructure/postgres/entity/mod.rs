@@ -5,6 +5,7 @@
 pub mod account;
 pub mod audit_event;
 pub mod backup_code;
+pub mod erased_account;
 pub mod outbox_confirmation;
 pub mod outbox_failed_event;
 pub mod outbox_message;

@@ -9,16 +9,17 @@ use sea_orm::ActiveValue::{NotSet, Set};
 use sea_orm::prelude::{Date, DateTimeUtc};
 
 use super::entity::{
-	account, audit_event, backup_code, outbox_failed_event, outbox_message,
+	account, audit_event, backup_code, erased_account, outbox_failed_event, outbox_message,
 	registration_verification, second_factor,
 };
 use super::error::corrupt;
 use crate::identity_and_accounts::domain::{
 	Account, AccountAuditEvent, AccountId, AccountOrigin, AccountState, AdminRole, Alias,
 	AuditActor, AuditKind, BackupCodeEntry, BackupCodeSet, BirthDate, Email, EncryptedSecret,
-	FactorKind, FactorStatus, PasswordHash, PersonName, Phone, Profile, RegistrationVerification,
-	RestoredAccount, RestoredAuditEvent, RestoredFactor, RestoredVerification, SecondFactor,
-	SourceIp, TermsAcceptance, TokenHash, UserAgent,
+	ErasedAccount, FactorKind, FactorStatus, PasswordHash, PersonName, Phone, Profile,
+	RegistrationVerification, RestoredAccount, RestoredAuditEvent, RestoredFactor,
+	RestoredVerification, ScheduledDeletion, SecondFactor, SourceIp, TermsAcceptance, TokenHash,
+	UserAgent,
 };
 use crate::outbox::{EventId, FailedEvent, OutboxMessage};
 use crate::shared_kernel::{DomainError, Timestamp};
@@ -69,6 +70,8 @@ pub(super) fn account_to_active(account: &Account) -> Result<account::ActiveMode
 		password_hash: Set(account.password_hash().as_phc().to_owned()),
 		terms_version: Set(account.terms().version().to_owned()),
 		terms_accepted_at: Set(to_datetime(account.terms().accepted_at())?),
+		deletion_due_at: Set(optional_datetime(account.deletion().map(|d| d.due_at))?),
+		state_before_deletion: Set(account.deletion().map(|d| d.previous.as_str().to_owned())),
 		created_at: Set(to_datetime(account.created_at())?),
 		updated_at: Set(to_datetime(account.updated_at())?),
 	})
@@ -89,6 +92,14 @@ pub(super) fn account_from_model(row: account::Model) -> Result<Account, DomainE
 			.transpose()
 			.map_err(|_| corrupt())?,
 	);
+	let deletion = match (row.deletion_due_at, row.state_before_deletion) {
+		(Some(due_at), Some(previous)) => Some(ScheduledDeletion {
+			due_at: to_timestamp(due_at),
+			previous: AccountState::parse(&previous).ok_or_else(corrupt)?,
+		}),
+		(None, None) => None,
+		_ => return Err(corrupt()),
+	};
 	Ok(Account::restore(RestoredAccount {
 		id: AccountId::restore(&row.sub).map_err(|_| corrupt())?,
 		state: AccountState::parse(&row.state).ok_or_else(corrupt)?,
@@ -98,9 +109,29 @@ pub(super) fn account_from_model(row: account::Model) -> Result<Account, DomainE
 		profile,
 		password_hash: PasswordHash::restore(&row.password_hash).map_err(|_| corrupt())?,
 		terms: TermsAcceptance::new(row.terms_version, to_timestamp(row.terms_accepted_at)),
+		deletion,
 		created_at: to_timestamp(row.created_at),
 		updated_at: to_timestamp(row.updated_at),
 	}))
+}
+
+pub(super) fn erased_to_active(
+	erased: &ErasedAccount,
+) -> Result<erased_account::ActiveModel, DomainError> {
+	Ok(erased_account::ActiveModel {
+		sub: Set(erased.id().as_str().to_owned()),
+		terms_version: Set(erased.terms().version().to_owned()),
+		terms_accepted_at: Set(to_datetime(erased.terms().accepted_at())?),
+		erased_at: Set(to_datetime(erased.erased_at())?),
+	})
+}
+
+pub(super) fn erased_from_model(row: erased_account::Model) -> Result<ErasedAccount, DomainError> {
+	Ok(ErasedAccount::new(
+		AccountId::restore(&row.sub).map_err(|_| corrupt())?,
+		TermsAcceptance::new(row.terms_version, to_timestamp(row.terms_accepted_at)),
+		to_timestamp(row.erased_at),
+	))
 }
 
 // ---- Verificaciones --------------------------------------------------------

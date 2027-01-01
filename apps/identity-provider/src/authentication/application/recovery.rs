@@ -843,6 +843,7 @@ impl RecoveryFlow {
 					session, cookie, ..
 				} => {
 					tx.commit().await.map_err(|_| ())?;
+					self.base.keep_if_active(&session).await.map_err(|_| ())?;
 					Ok((session, cookie))
 				}
 				Issued::LimitReached(_) => Err(()),

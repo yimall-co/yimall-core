@@ -4,6 +4,7 @@
 //! Es un puerto propio de `key-management`: no comparte tipos con el de
 //! `client-registry` (cada contexto define su ACL y traduce a tipos propios).
 
+use async_trait::async_trait;
 use thiserror::Error;
 
 use crate::key_management::domain::AdministratorId;
@@ -39,14 +40,22 @@ pub enum AdminAuthError {
 	/// 401 `insufficient_user_authentication` con `acr_values="mfa"`.
 	#[error("autenticación insuficiente: se requiere mfa")]
 	InsufficientUserAuthentication,
+	/// La dependencia no respondió: 503; la operación no se ejecuta (falla
+	/// cerrado).
+	#[error("la dependencia de autenticación no está disponible")]
+	Unavailable,
 }
 
 /// Autentica al administrador. Recibe el valor crudo de la cabecera
 /// `Authorization` (o `None` si falta) y deja que `identity-and-accounts`
 /// decida. La aplicación rechaza la operación sin ejecutarla si el resultado
 /// es un error.
+#[async_trait]
 pub trait AdminAuthenticator: Send + Sync {
-	fn authenticate(&self, authorization: Option<&str>) -> Result<AdminIdentity, AdminAuthError>;
+	async fn authenticate(
+		&self,
+		authorization: Option<&str>,
+	) -> Result<AdminIdentity, AdminAuthError>;
 }
 
 #[cfg(test)]
