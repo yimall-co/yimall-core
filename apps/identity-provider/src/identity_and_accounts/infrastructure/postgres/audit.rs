@@ -8,7 +8,8 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Se
 
 use super::codec::{audit_from_model, audit_to_active, to_datetime};
 use super::entity::{
-	account, audit_event, registration_attempt, registration_verification, verification_send,
+	account, audit_event, email_change, registration_attempt, registration_verification,
+	verification_send,
 };
 use super::error::{corrupt, storage_error};
 use super::queries::PostgresAccountQueries;
@@ -116,10 +117,16 @@ impl HousekeepingStore for PostgresAccountQueries {
 			.exec(db)
 			.await
 			.map_err(|error| storage_error(&error))?;
+		let email_changes = email_change::Entity::delete_many()
+			.filter(email_change::Column::IssuedAt.lt(to_datetime(verifications_before)?))
+			.exec(db)
+			.await
+			.map_err(|error| storage_error(&error))?;
 		Ok(PurgeReport {
 			registration_attempts: attempts.rows_affected,
 			verification_sends: sends.rows_affected,
 			verifications: verifications.rows_affected,
+			email_changes: email_changes.rows_affected,
 		})
 	}
 

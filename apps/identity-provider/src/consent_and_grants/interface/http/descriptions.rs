@@ -57,6 +57,28 @@ pub const DESCRIBED_CLAIMS: [(&str, &str); 23] = [
 	("amr", "acceso a los métodos con que iniciaste sesión"),
 ];
 
+/// One text per permission, for the account pages.
+pub fn describe(permissions: &Permissions) -> Vec<String> {
+	let text = |known: &[(&str, &str)], name: &str| {
+		known
+			.iter()
+			.find(|(described, _)| *described == name)
+			.map_or_else(
+				|| format!("permiso «{name}», sin descripción disponible"),
+				|(_, description)| (*description).to_owned(),
+			)
+	};
+	let scopes = permissions
+		.scopes()
+		.iter()
+		.map(|scope| text(&DESCRIBED_SCOPES, scope.as_str()));
+	let claims = permissions
+		.claims()
+		.iter()
+		.map(|claim| text(&DESCRIBED_CLAIMS, claim.as_str()));
+	scopes.chain(claims).collect()
+}
+
 /// One item per permission. One without an entry is shown by its name: the
 /// user must see everything that is granted (decision C-12).
 pub(super) fn items(permissions: &Permissions) -> Html {

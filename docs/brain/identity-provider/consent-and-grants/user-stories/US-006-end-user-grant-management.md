@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-026, FR-027, FR-028, FR-029, FR-030, FR-035, FR-036, FR-037, FR-047, BR-006, BR-011, BR-012 |
+| Requisitos cubiertos | FR-026, FR-027, FR-028, FR-029, FR-030, FR-035, FR-036, FR-037, FR-047, BR-006, BR-011, BR-012, FR-057 |
 | Depende de | US-005 |
 
 ## Historia
@@ -113,6 +113,18 @@ Característica: Gestión de concesiones por el usuario final
 			| identity-and-accounts | listar sus concesiones                     |
 			| authorization         | revocar su concesión para "app-fletes"     |
 			| identity-and-accounts | revocar su concesión para "app-fletes"     |
+
+	@FR-057 @BR-012
+	Esquema del escenario: Una aplicación de terceros no gestiona los accesos
+		Dado un access token activo del usuario emitido para el cliente tercero "app-fletes"
+		Cuando "app-fletes" pide <operación>
+		Entonces la respuesta tiene código 403 y el error "forbidden"
+		Y ninguna concesión cambia
+
+		Ejemplos:
+			| operación                              |
+			| listar las concesiones del usuario     |
+			| revocar la concesión de "app-mapas"    |
 ```
 
 ## Reglas de negocio aplicadas

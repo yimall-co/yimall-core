@@ -27,6 +27,10 @@ use crate::identity_and_accounts::domain::{
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 
+use super::codec::{email_change_from_model, email_change_to_active};
+use super::entity::email_change;
+use crate::identity_and_accounts::domain::{EmailChange, EmailChangeRepository};
+
 /// Índices únicos de la migración de cuentas.
 const ALIAS_INDEX: &str = "accounts_alias_key_occupied";
 const EMAIL_INDEX: &str = "accounts_email_key";
@@ -175,6 +179,7 @@ impl AccountRepository for PgAccounts {
 				Column::AdminRole,
 				Column::DeletionDueAt,
 				Column::StateBeforeDeletion,
+				Column::CancelLinkHash,
 				Column::GivenName,
 				Column::FamilyName,
 				Column::BirthDate,
@@ -233,6 +238,14 @@ impl AccountRepository for PgAccounts {
 		Ok(())
 	}
 
+	async fn find_by_cancel_link(
+		&mut self,
+		link: &TokenHash,
+	) -> Result<Option<Account>, DomainError> {
+		self.fetch(account::Column::CancelLinkHash, link.as_str())
+			.await
+	}
+
 	async fn find_erased(&mut self, id: &AccountId) -> Result<Option<ErasedAccount>, DomainError> {
 		let row = self.session.track(
 			erased_account::Entity::find_by_id(id.as_str().to_owned())
@@ -240,6 +253,59 @@ impl AccountRepository for PgAccounts {
 				.await,
 		)?;
 		row.map(erased_from_model).transpose()
+	}
+}
+
+// --- Cambios de correo ---
+
+pub(super) struct PgEmailChanges {
+	session: Arc<Session>,
+}
+
+impl PgEmailChanges {
+	pub(super) fn new(session: Arc<Session>) -> Self {
+		Self { session }
+	}
+}
+
+#[async_trait]
+impl EmailChangeRepository for PgEmailChanges {
+	async fn find(&mut self, account: &AccountId) -> Result<Option<EmailChange>, DomainError> {
+		let row = self.session.track(
+			email_change::Entity::find_by_id(account.as_str().to_owned())
+				.one(self.session.txn())
+				.await,
+		)?;
+		row.map(email_change_from_model).transpose()
+	}
+
+	async fn save(&mut self, change: &EmailChange) -> Result<(), DomainError> {
+		use email_change::Column;
+		let on_conflict = OnConflict::column(Column::AccountId)
+			.update_columns([
+				Column::NewEmail,
+				Column::CodeHash,
+				Column::IssuedAt,
+				Column::ExpiresAt,
+				Column::FailedAttempts,
+			])
+			.to_owned();
+		self.session.track(
+			email_change::Entity::insert(email_change_to_active(change)?)
+				.on_conflict(on_conflict)
+				.exec_without_returning(self.session.txn())
+				.await,
+		)?;
+		Ok(())
+	}
+
+	async fn delete(&mut self, account: &AccountId) -> Result<(), DomainError> {
+		self.session.track(
+			email_change::Entity::delete_by_id(account.as_str().to_owned())
+				.exec(self.session.txn())
+				.await,
+		)?;
+		Ok(())
 	}
 }
 

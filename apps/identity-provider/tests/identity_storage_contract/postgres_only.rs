@@ -122,8 +122,8 @@ pg_tests! {
 		assert_eq!(rows, i64::try_from(migration_count()).unwrap());
 		let tables = backend.count(&tables_in(&backend.schema)).await;
 		assert_eq!(
-			tables, 12,
-			"seaql_migrations, las cuatro tablas de T-02, las dos de T-04, las tres del outbox, audit_events de T-05 y erased_accounts"
+			tables, 13,
+			"seaql_migrations, las cuatro tablas de T-02, las dos de T-04, las tres del outbox, audit_events de T-05, erased_accounts y email_changes"
 		);
 		for table in [
 			"accounts",
@@ -137,6 +137,7 @@ pg_tests! {
 			"outbox_failed_events",
 			"audit_events",
 			"erased_accounts",
+			"email_changes",
 		] {
 			let found = backend
 				.count(&format!(
@@ -168,8 +169,8 @@ pg_tests! {
 			))
 			.await;
 		assert_eq!(
-			internal, 4,
-			"verificación, factores y códigos de respaldo -> cuenta, y confirmaciones -> outbox, dentro del esquema"
+			internal, 5,
+			"verificación, cambio de correo, factores y códigos de respaldo -> cuenta, y confirmaciones -> outbox, dentro del esquema"
 		);
 	},
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::ports::{AccountNotices, RemovedState};
+use super::ports::{AccountNotices, PasswordChangeNotices, RemovedState};
 use crate::identity_and_accounts::domain::{AccountId, AuditKind};
 use crate::outbox::{OutboxMessage, OutboxSubscriber, SubscriberError, SubscriberRegistry};
 
@@ -65,5 +65,38 @@ impl OutboxSubscriber for AccountNoticeSubscriber {
 			.account_removed(&message.event_id, &sub, state)
 			.await
 			.map_err(|_| SubscriberError::Transient(format!("{} no confirmó", self.name)))
+	}
+}
+
+/// Pide cerrar las sesiones de la cuenta tras un cambio de contraseña (FR-028).
+pub struct PasswordChangeSubscriber {
+	receiver: Arc<dyn PasswordChangeNotices>,
+}
+
+impl PasswordChangeSubscriber {
+	pub fn register(
+		receiver: Arc<dyn PasswordChangeNotices>,
+		registry: SubscriberRegistry,
+	) -> SubscriberRegistry {
+		registry.subscribe(
+			AuditKind::PasswordChanged.as_str(),
+			Arc::new(Self { receiver }),
+		)
+	}
+}
+
+#[async_trait]
+impl OutboxSubscriber for PasswordChangeSubscriber {
+	fn name(&self) -> &str {
+		"identity-and-accounts.password-change-notices"
+	}
+
+	async fn handle(&self, message: &OutboxMessage) -> Result<(), SubscriberError> {
+		let sub = AccountId::restore(&message.aggregate_id)
+			.map_err(|_| SubscriberError::Permanent("aviso sin sub válido".to_owned()))?;
+		self.receiver
+			.password_changed(&sub, message.occurred_at)
+			.await
+			.map_err(|_| SubscriberError::Transient("authentication no confirmó".to_owned()))
 	}
 }

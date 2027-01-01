@@ -23,6 +23,7 @@ pub struct Model {
 	pub terms_accepted_at: DateTimeUtc,
 	pub deletion_due_at: Option<DateTimeUtc>,
 	pub state_before_deletion: Option<String>,
+	pub cancel_link_hash: Option<String>,
 	pub created_at: DateTimeUtc,
 	pub updated_at: DateTimeUtc,
 }

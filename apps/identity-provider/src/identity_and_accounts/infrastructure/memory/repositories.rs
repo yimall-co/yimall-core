@@ -17,6 +17,8 @@ use crate::identity_and_accounts::domain::{
 };
 use crate::shared_kernel::{DomainError, Timestamp};
 
+use crate::identity_and_accounts::domain::{EmailChange, EmailChangeRepository};
+
 type Staged = Arc<Mutex<State>>;
 
 pub(super) struct MemAccounts(Staged);
@@ -169,10 +171,29 @@ impl AccountRepository for MemAccounts {
 		state.backup_sets.retain(|set| set.account_id() != id);
 		state.verifications.retain(|v| v.account_id() != id);
 		state
+			.email_changes
+			.retain(|change| change.account_id() != id);
+		state
 			.sends
 			.retain(|send| send.email != account.email().as_str());
 		state.erased.push(erased.clone());
 		Ok(())
+	}
+
+	async fn find_by_cancel_link(
+		&mut self,
+		link: &TokenHash,
+	) -> Result<Option<Account>, DomainError> {
+		Ok(lock_state(&self.0)?
+			.accounts
+			.iter()
+			.find(|account| {
+				account
+					.deletion()
+					.and_then(|deletion| deletion.cancel_link.as_ref())
+					.is_some_and(|known| known.matches(link))
+			})
+			.cloned())
 	}
 
 	async fn find_erased(&mut self, id: &AccountId) -> Result<Option<ErasedAccount>, DomainError> {
@@ -181,6 +202,41 @@ impl AccountRepository for MemAccounts {
 			.iter()
 			.find(|erased| erased.id() == id)
 			.cloned())
+	}
+}
+
+pub(super) struct MemEmailChanges(Staged);
+
+impl MemEmailChanges {
+	pub(super) fn new(staged: Staged) -> Self {
+		Self(staged)
+	}
+}
+
+#[async_trait]
+impl EmailChangeRepository for MemEmailChanges {
+	async fn find(&mut self, account: &AccountId) -> Result<Option<EmailChange>, DomainError> {
+		Ok(lock_state(&self.0)?
+			.email_changes
+			.iter()
+			.find(|change| change.account_id() == account)
+			.cloned())
+	}
+
+	async fn save(&mut self, change: &EmailChange) -> Result<(), DomainError> {
+		let mut state = lock_state(&self.0)?;
+		state
+			.email_changes
+			.retain(|other| other.account_id() != change.account_id());
+		state.email_changes.push(change.clone());
+		Ok(())
+	}
+
+	async fn delete(&mut self, account: &AccountId) -> Result<(), DomainError> {
+		lock_state(&self.0)?
+			.email_changes
+			.retain(|change| change.account_id() != account);
+		Ok(())
 	}
 }
 

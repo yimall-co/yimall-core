@@ -4,11 +4,10 @@
 
 use async_trait::async_trait;
 
-use crate::identity_and_accounts::application::instant::format_rfc3339;
+use crate::identity_and_accounts::application::instant::format_long_date;
 use crate::identity_and_accounts::application::ports::{
 	EmailContent, EmailMessage, EmailSendError, EmailSender,
 };
-use crate::shared_kernel::Timestamp;
 use crate::smtp::SmtpMailer;
 
 pub struct SmtpEmailSender {
@@ -70,37 +69,43 @@ fn render(content: &EmailContent) -> (&'static str, String) {
 				 iniciar sesión.\n\n\
 				 Eliminaremos tus datos el {}.\n\n\
 				 Si crees que es un error, escribe a soporte antes de esa fecha.\n",
-				date(*due_at)
+				format_long_date(*due_at)
 			),
 		),
-	}
-}
-
-/// «31 de enero de 2027 (UTC)».
-fn date(at: Timestamp) -> String {
-	const MONTHS: [&str; 12] = [
-		"enero",
-		"febrero",
-		"marzo",
-		"abril",
-		"mayo",
-		"junio",
-		"julio",
-		"agosto",
-		"septiembre",
-		"octubre",
-		"noviembre",
-		"diciembre",
-	];
-	let iso = format_rfc3339(at);
-	let mut parts = iso
-		.split(['-', 'T'])
-		.map_while(|part| part.parse::<usize>().ok());
-	match (parts.next(), parts.next(), parts.next()) {
-		(Some(year), Some(month @ 1..=12), Some(day)) => {
-			format!("{day} de {} de {year} (UTC)", MONTHS[month - 1])
-		}
-		_ => iso,
+		EmailContent::EmailChangeCode { code } => (
+			"Confirma tu nuevo correo en Yimall",
+			format!(
+				"Tu código para usar este correo en tu cuenta de Yimall es: {}\n\n\
+				 Caduca en 10 minutos y solo se puede usar una vez, en «Mi cuenta».\n\n\
+				 Si no pediste este cambio, ignora este mensaje.\n",
+				code.expose()
+			),
+		),
+		EmailContent::EmailTakenNotice => (
+			"Alguien quiso usar tu correo en otra cuenta",
+			"Alguien intentó cambiar el correo de su cuenta de Yimall por este, que ya es el \
+			 de tu cuenta. Tu cuenta no ha cambiado.\n\n\
+			 Si no fuiste tú, ignora este mensaje.\n"
+				.to_owned(),
+		),
+		EmailContent::EmailChangedNotice => (
+			"Cambió el correo de tu cuenta de Yimall",
+			"Tu cuenta de Yimall ya no usa este correo: desde ahora inicias sesión y recibes \
+			 los avisos en el nuevo.\n\n\
+			 Si no fuiste tú, escribe a soporte cuanto antes.\n"
+				.to_owned(),
+		),
+		EmailContent::OwnDeletionNotice { due_at, link } => (
+			"Borraste tu cuenta de Yimall",
+			format!(
+				"Tu cuenta de Yimall ya no funciona y cerramos tus sesiones. Eliminaremos tus \
+				 datos el {}.\n\n\
+				 Si cambias de opinión antes de esa fecha, cancela el borrado aquí:\n{}\n\n\
+				 El enlace solo se puede usar una vez.\n",
+				format_long_date(*due_at),
+				link.expose()
+			),
+		),
 	}
 }
 
@@ -108,6 +113,7 @@ fn date(at: Timestamp) -> String {
 mod tests {
 	use super::*;
 	use crate::identity_and_accounts::domain::SecretText;
+	use crate::shared_kernel::Timestamp;
 
 	// FR-003, BR-004
 	#[test]

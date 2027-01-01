@@ -11,11 +11,15 @@ pub struct PurgeReport {
 	pub registration_attempts: u64,
 	pub verification_sends: u64,
 	pub verifications: u64,
+	pub email_changes: u64,
 }
 
 impl PurgeReport {
 	pub fn total(&self) -> u64 {
-		self.registration_attempts + self.verification_sends + self.verifications
+		self.registration_attempts
+			+ self.verification_sends
+			+ self.verifications
+			+ self.email_changes
 	}
 }
 
@@ -25,8 +29,8 @@ impl PurgeReport {
 pub trait HousekeepingStore: Send + Sync {
 	/// Borra los intentos de autorregistro anteriores a `attempts_before`,
 	/// los envíos de código anteriores a `sends_before` y las verificaciones
-	/// (código y token del navegador) emitidas antes de
-	/// `verifications_before`.
+	/// (código y token del navegador) y los cambios de correo sin confirmar
+	/// emitidos antes de `verifications_before`.
 	async fn purge(
 		&self,
 		attempts_before: Timestamp,
@@ -60,7 +64,8 @@ mod tests {
 			registration_attempts: 1,
 			verification_sends: 2,
 			verifications: 3,
+			email_changes: 4,
 		};
-		assert_eq!(report.total(), 6);
+		assert_eq!(report.total(), 10);
 	}
 }

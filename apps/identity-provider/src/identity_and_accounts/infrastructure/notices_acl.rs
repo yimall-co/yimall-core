@@ -15,10 +15,12 @@ use crate::authorization::application::RevocationNotices;
 use crate::authorization::domain as authz;
 use crate::consent_and_grants::application::{self as consent, LifecycleNotices};
 use crate::consent_and_grants::domain::{self as consent_domain, NoticeId, NoticeSource};
-use crate::identity_and_accounts::application::ports::{AccountNotices, RemovedState};
+use crate::identity_and_accounts::application::ports::{
+	AccountNotices, PasswordChangeNotices, RemovedState,
+};
 use crate::identity_and_accounts::domain::AccountId;
 use crate::outbox::EventId;
-use crate::shared_kernel::DomainError;
+use crate::shared_kernel::{DomainError, Timestamp};
 
 /// Mayor que los 2 segundos de una consulta: una cuenta puede tener muchas
 /// sesiones, tokens o concesiones que cambiar.
@@ -80,7 +82,25 @@ impl AccountNotices for AuthenticationAccountNotices {
 		_: RemovedState,
 	) -> Result<(), DomainError> {
 		let sub = authn::Subject::restore(sub.as_str()).map_err(unreadable)?;
-		bounded(self.0.close_sessions_of_account(&sub)).await
+		bounded(
+			self.0
+				.close_sessions_of_account(&sub, authn::CloseCause::AccountRemoval, None),
+		)
+		.await
+	}
+}
+
+/// Cierra las sesiones y avisa a la persona (FR-101 y FR-075 de
+/// `authentication`).
+#[async_trait]
+impl PasswordChangeNotices for AuthenticationAccountNotices {
+	async fn password_changed(&self, sub: &AccountId, at: Timestamp) -> Result<(), DomainError> {
+		let sub = authn::Subject::restore(sub.as_str()).map_err(unreadable)?;
+		bounded(
+			self.0
+				.close_sessions_of_account(&sub, authn::CloseCause::PasswordChange, Some(at)),
+		)
+		.await
 	}
 }
 

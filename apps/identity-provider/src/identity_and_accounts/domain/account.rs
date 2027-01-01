@@ -16,18 +16,23 @@ use super::email::Email;
 use super::erased_account::ErasedAccount;
 use super::password::PasswordHash;
 use super::profile::Profile;
+use super::token::TokenHash;
 use crate::shared_kernel::Timestamp;
 
 /// Días entre el borrado y la eliminación de los datos (BR-014).
 pub const DELETION_GRACE_SECS: i64 = 30 * 86_400;
 
 /// El borrado en curso de una cuenta `en borrado` (BR-014).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScheduledDeletion {
 	/// Cuándo termina la gracia y se eliminan los datos.
 	pub due_at: Timestamp,
 	/// A qué estado vuelve si se cancela (FR-078).
 	pub previous: AccountState,
+	/// El enlace con el que la propia persona lo cancela (FR-031). Sin él, el
+	/// borrado es de un administrador y solo un administrador lo cancela
+	/// (BR-014).
+	pub cancel_link: Option<TokenHash>,
 }
 
 /// Cambio de estado que registra un [`AccountEvent::StateChanged`].
@@ -185,6 +190,21 @@ pub enum AccountEvent {
 	},
 	/// A la cuenta se le retiró el rol `admin` (FR-066).
 	AdminRoleRevoked {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// La persona cambió datos de su perfil (FR-022).
+	ProfileUpdated {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// El correo verificado de la cuenta es otro (FR-025).
+	EmailChanged {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// La persona cambió su contraseña (FR-027).
+	PasswordChanged {
 		account_id: AccountId,
 		at: Timestamp,
 	},
@@ -421,14 +441,74 @@ impl Account {
 		Ok(())
 	}
 
-	/// `activa` o `desactivada` → `en borrado`, con la gracia (FR-077).
-	pub fn request_deletion(&mut self, now: Timestamp) -> Result<(), AccountError> {
+	/// Cambia el perfil de una cuenta `activa` (FR-022). El correo no se
+	/// cambia aquí: necesita verificarse (BR-012). Sin cambios no hay evento.
+	pub fn update_profile(&mut self, profile: Profile, now: Timestamp) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::NotActive);
+		}
+		if profile.email() != self.profile.email() {
+			return Err(AccountError::EmailMismatch);
+		}
+		if profile == self.profile {
+			return Ok(());
+		}
+		self.profile = profile;
+		self.updated_at = now;
+		self.events.push(AccountEvent::ProfileUpdated {
+			account_id: self.id.clone(),
+			at: now,
+		});
+		Ok(())
+	}
+
+	/// Aplica un correo nuevo **ya verificado** (FR-025, BR-012).
+	pub fn change_email(&mut self, email: Email, now: Timestamp) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::NotActive);
+		}
+		self.profile = self.profile.with_email(email);
+		self.email_verified = true;
+		self.updated_at = now;
+		self.events.push(AccountEvent::EmailChanged {
+			account_id: self.id.clone(),
+			at: now,
+		});
+		Ok(())
+	}
+
+	/// La persona cambia su contraseña por otra ya validada y hasheada
+	/// (FR-027). Cierra sus sesiones quien reacciona al evento (FR-028).
+	pub fn change_password(
+		&mut self,
+		hash: PasswordHash,
+		now: Timestamp,
+	) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::NotActive);
+		}
+		self.password_hash = hash;
+		self.events.push(AccountEvent::PasswordChanged {
+			account_id: self.id.clone(),
+			at: now,
+		});
+		Ok(())
+	}
+
+	/// `activa` o `desactivada` → `en borrado`, con la gracia (FR-077). Con
+	/// `cancel_link` lo pidió la propia persona (FR-030, FR-031).
+	pub fn request_deletion(
+		&mut self,
+		cancel_link: Option<TokenHash>,
+		now: Timestamp,
+	) -> Result<(), AccountError> {
 		if !matches!(self.state, AccountState::Active | AccountState::Deactivated) {
 			return Err(AccountError::InvalidTransition);
 		}
 		self.deletion = Some(ScheduledDeletion {
 			due_at: now.plus_secs(DELETION_GRACE_SECS),
 			previous: self.state,
+			cancel_link,
 		});
 		self.move_to(
 			AccountState::PendingDeletion,
@@ -441,12 +521,13 @@ impl Account {
 	/// Cancela un borrado en gracia: vuelve al estado anterior (FR-078). Con
 	/// la gracia terminada ya no se puede, aunque los datos sigan ahí.
 	pub fn cancel_deletion(&mut self, now: Timestamp) -> Result<(), AccountError> {
-		let scheduled = self.deletion.ok_or(AccountError::InvalidTransition)?;
-		if !now.is_before(scheduled.due_at) {
-			return Err(AccountError::InvalidTransition);
-		}
+		let back_to = self
+			.deletion
+			.as_ref()
+			.filter(|scheduled| now.is_before(scheduled.due_at))
+			.map(|scheduled| scheduled.previous)
+			.ok_or(AccountError::InvalidTransition)?;
 		self.deletion = None;
-		let back_to = scheduled.previous;
 		self.move_to(back_to, StateChange::DeletionCanceled { back_to }, now);
 		Ok(())
 	}
@@ -456,6 +537,7 @@ impl Account {
 	pub fn erase(&self, now: Timestamp) -> Result<(ErasedAccount, AccountEvent), AccountError> {
 		let grace_over = self
 			.deletion
+			.as_ref()
 			.is_some_and(|scheduled| !now.is_before(scheduled.due_at));
 		if self.state != AccountState::Pending && !grace_over {
 			return Err(AccountError::InvalidTransition);
@@ -481,8 +563,8 @@ impl Account {
 	}
 
 	/// El borrado en curso, si lo hay.
-	pub fn deletion(&self) -> Option<ScheduledDeletion> {
-		self.deletion
+	pub fn deletion(&self) -> Option<&ScheduledDeletion> {
+		self.deletion.as_ref()
 	}
 
 	/// Rol `admin` y estado, tal como los necesita la comprobación de

@@ -110,7 +110,7 @@ impl ManageAccountLifecycle {
 		match action {
 			LifecycleAction::Deactivate => account.deactivate(now),
 			LifecycleAction::Reactivate => account.reactivate(now),
-			LifecycleAction::Delete => account.request_deletion(now),
+			LifecycleAction::Delete => account.request_deletion(None, now),
 			LifecycleAction::CancelDeletion => account.cancel_deletion(now),
 		}
 		.map_err(|_| AccountAdministrationError::InvalidTransition)?;

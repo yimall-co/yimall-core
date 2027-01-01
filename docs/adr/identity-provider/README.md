@@ -6,7 +6,7 @@ El ***identity-provider*** hereda todas las [ADR globales](../README.md) vigente
 
 | ID | Título | Estado | Fecha | Prevalece sobre | Sustituido por |
 | --- | --- | --- | --- | --- | --- |
-| — | Sin ADR propias todavía. | — | — | — | — |
+| [IDP-ADR-001](IDP-ADR-001-store-profile-pictures-in-an-object-store.md) | Guardar las fotos de perfil en un almacenamiento de objetos | Propuesto | 2027-01-01 | — | — |
 
 ## Estados
 

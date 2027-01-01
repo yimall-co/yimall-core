@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.12.1 |
+| Versión | 0.13.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017), [RFC 10027](https://www.rfc-editor.org/rfc/rfc10027), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
@@ -300,7 +300,7 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA y sin
 | FR-062 | Si la nueva contraseña no cumple la política, entonces el servicio de autenticación deberá rechazarla indicando qué reglas no cumple. | BR-010. | prueba |
 | FR-063 | Si la nueva contraseña es una contraseña filtrada, entonces el servicio de autenticación deberá rechazarla. | BR-010. | prueba |
 | FR-064 | Cuando el servicio de autenticación consulta si una contraseña está filtrada, deberá enviar a la API de contraseñas filtradas solo los 5 primeros caracteres hexadecimales de su SHA-1. | BR-010; privacidad. | prueba |
-| FR-065 | Si la API de contraseñas filtradas no responde, entonces el servicio de autenticación deberá comprobar la contraseña contra la lista local. Se considera que no responde tras 2 segundos sin respuesta. **(bloqueado por OQ-002 para el contenido de la lista)** | BR-010, BR-028. | prueba |
+| FR-065 | Si la API de contraseñas filtradas no responde, entonces el servicio de autenticación deberá comprobar la contraseña contra la lista local. Se considera que no responde tras 2 segundos sin respuesta. | BR-010, BR-028. | prueba |
 | FR-066 | Cuando la nueva contraseña es válida, el servicio de autenticación deberá pedir a `identity-and-accounts` que la guarde. | BR-001. | prueba |
 | FR-067 | Cuando `identity-and-accounts` confirma la nueva contraseña, el servicio de autenticación deberá cerrar todas las sesiones de esa cuenta con la causa `recuperación de contraseña`. | BR-013. | prueba |
 | FR-068 | Cuando se cerraron las sesiones tras la recuperación, el servicio de autenticación deberá crear una sesión nueva con `acr` `pwd` y `amr` `["pwd"]` si el usuario no tiene factor, o con `acr` `mfa` y `amr` `["pwd","otp","mfa"]` si verificó el segundo factor y, si la solicitud pendiente sigue vigente, devolver el resultado a `authorization`. | BR-013, BR-029. | prueba |
@@ -626,7 +626,7 @@ stateDiagram-v2
 | ID | Pregunta | Responsable | Bloquea | Estado |
 | --- | --- | --- | --- | --- |
 | OQ-001 | ¿Cuál es la forma exacta del contrato con `identity-and-accounts` (puertos, eventos, errores, formato del `sub`) para las capacidades de la sección 15? | Usuario / `identity-and-accounts` | Ninguno de comportamiento; la implementación de la sección 15 | respondida (2026-12-02): capacidades, errores y `sub` (UUID versión 4) en el SPEC de `identity-and-accounts`, secciones 10.1, 10.5, 10.6, 10.8 y 10.9. Los nombres de puertos y eventos se definen en el diseño. |
-| OQ-002 | ¿Qué contiene la lista local de contraseñas filtradas, de dónde sale y cómo se actualiza? | Usuario | FR-065 | abierta |
+| OQ-002 | ¿Qué contiene la lista local de contraseñas filtradas, de dónde sale y cómo se actualiza? | Usuario | FR-065 | respondida (2027-01-01): las contraseñas más comunes de una lista pública, solo las que cumplen la política de BR-010 (las demás ya se rechazan). Va dentro del binario y se actualiza con cada versión. |
 | OQ-003 | ¿Cuánto se espera a la API de contraseñas filtradas antes de usar la lista local? | Usuario | FR-065 | respondida (2026-11-26): 2 segundos. Aplicado en FR-065 y BR-028. |
 | OQ-004 | ¿Qué formato tiene un teléfono válido como identificador (por ejemplo E.164)? | Usuario / `identity-and-accounts` | FR-015 | respondida (2026-12-02): el teléfono no es un identificador. Aplicado en FR-015 y BR-003. |
 | OQ-005 | ¿Cómo especifica `authorization` el flujo de dispositivo RFC 8628 (`device_authorization_endpoint`, formato y vida del `user_code`, intervalo de sondeo, grant `device_code`, si pasa por `consent-and-grants`)? ¿Se exige también la re-aceptación de términos (FR-096 a FR-100) en la verificación del dispositivo? Decidido (2026-12-06): el consentimiento del flujo de dispositivo usa el mismo contrato de `consent-and-grants` (FR-009 de ese contexto, bloqueado por su OQ-001). | Usuario / `authorization` | FR-077 a FR-084 | abierta |
@@ -657,7 +657,7 @@ stateDiagram-v2
 | FR-052, FR-054 a FR-057 | [US-007](user-stories/US-007-logout.md) | cubierto |
 | FR-058 | [US-008](user-stories/US-008-account-deactivation-closes-sessions.md) | cubierto |
 | FR-103 | [US-008](user-stories/US-008-account-deactivation-closes-sessions.md), [US-018](user-stories/US-018-password-change-closes-sessions.md) | cubierto |
-| FR-032 (recuperación), FR-059 a FR-069, FR-091 | [US-009](user-stories/US-009-password-recovery.md) | cubierto (FR-065 parcial por OQ-002) |
+| FR-032 (recuperación), FR-059 a FR-069, FR-091 | [US-009](user-stories/US-009-password-recovery.md) | cubierto |
 | FR-070 a FR-072 | [US-010](user-stories/US-010-failed-attempts-lockout.md) | cubierto |
 | FR-073 a FR-076 | [US-011](user-stories/US-011-security-notifications.md) | cubierto |
 | FR-077 a FR-084 | [US-012](user-stories/US-012-device-verification-page.md) | cubierto (bloqueado por OQ-005) |
@@ -708,3 +708,4 @@ Propuestas sin planificar en `identity-and-accounts` (BR-022): [PROP-001](../ide
 | 0.11.0 | 2026-12-16 | El secreto TOTP lo genera y guarda (pendiente) `identity-and-accounts`, no este contexto (Usuario, 2026-12-16; alinea el SPEC con la implementación). Modificados FR-041, FR-042, BR-009 y la interfaz con `identity-and-accounts`. US-005 re-aprobada el 2026-12-16 | Usuario y Claude |
 | 0.12.0 | 2026-12-16 | Usuario, 2026-12-16: una sesión cerrada se borra tras confirmarse el aviso a `authorization` (FR-051, BR-020) y las sesiones presentadas se reasocian al nuevo identificador de navegador (añadido FR-110). US-006 y US-007 re-aprobadas el 2026-12-16 | Usuario y Claude |
 | 0.12.1 | 2027-01-01 | El usuario aprueba US-019, ya implementada (pasa a `ready`; Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |
+| 0.13.0 | 2027-01-01 | Respondida OQ-002 (Usuario, 2027-01-01): contenido, origen y actualización de la lista local de contraseñas filtradas. FR-065 desbloqueado; US-009 pasa a `ready`. | Usuario y Claude |

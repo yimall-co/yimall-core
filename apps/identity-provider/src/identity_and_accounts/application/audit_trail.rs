@@ -32,7 +32,8 @@ pub const IDENTITY_EVENT_SCHEMA_VERSION: u16 = 1;
 pub const ACCOUNT_AGGREGATE_TYPE: &str = "account";
 
 /// El evento del *outbox* de un evento de auditoría, o `None` si no se
-/// publica (`audit_queried` y `account_notice_failed` quedan en local) o no tiene `sub`.
+/// publica (`audit_queried`, `account_notice_failed` y `profile_updated`
+/// quedan en local) o no tiene `sub`.
 pub fn outbox_message(event: &AccountAuditEvent) -> Option<NewOutboxMessage> {
 	if !event.kind().is_published() {
 		return None;
@@ -198,7 +199,9 @@ mod tests {
 				outbox_message(&e).is_some(),
 				!matches!(
 					kind,
-					AuditKind::AuditQueried | AuditKind::AccountNoticeFailed
+					AuditKind::AuditQueried
+						| AuditKind::AccountNoticeFailed
+						| AuditKind::ProfileUpdated
 				),
 				"{kind:?}"
 			);

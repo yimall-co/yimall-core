@@ -26,6 +26,7 @@
 
 use std::sync::Arc;
 
+use super::account_administration::locked_account;
 use super::audit_trail::record;
 use super::ports::{Clock, PasswordHasher, UnitOfWork};
 use super::validate_account_data::{PasswordValidationError, ValidateAccountData};
@@ -118,16 +119,7 @@ impl SetPassword {
 
 		// Escritura: candado del correo primero, como todo escritor de cuentas.
 		let mut tx = self.unit_of_work.begin().await?;
-		let Some(email) = tx
-			.accounts()
-			.find_by_id(sub)
-			.await?
-			.map(|account| account.email().clone())
-		else {
-			return Ok(SetPasswordOutcome::NotEligible);
-		};
-		tx.accounts().lock_email(&email).await?;
-		let Some(mut account) = tx.accounts().find_by_id(sub).await? else {
+		let Some(mut account) = locked_account(tx.as_mut(), sub).await? else {
 			return Ok(SetPasswordOutcome::NotEligible);
 		};
 		if account.reset_password(new_hash, self.clock.now()).is_err() {

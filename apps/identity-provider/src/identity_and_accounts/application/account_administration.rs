@@ -86,7 +86,8 @@ pub(super) async fn still_administrator(
 }
 
 /// La cuenta con el candado de su correo ya tomado, leída después de él.
-/// `None` si no existe o está borrada.
+/// `None` si no existe o está borrada. Si el correo cambió durante la espera, el
+/// candado tomado ya no la protege: falla y se reintenta.
 pub(super) async fn locked_account(
 	tx: &mut dyn Transaction,
 	sub: &AccountId,
@@ -100,11 +101,15 @@ pub(super) async fn locked_account(
 		return Ok(None);
 	};
 	tx.accounts().lock_email(&email).await?;
-	Ok(tx
-		.accounts()
-		.find_by_id(sub)
-		.await?
-		.filter(|account| account.state() != AccountState::Deleted))
+	let Some(account) = tx.accounts().find_by_id(sub).await? else {
+		return Ok(None);
+	};
+	if account.email() != &email {
+		return Err(DomainError::unavailable(
+			"el correo de la cuenta cambió mientras se esperaba",
+		));
+	}
+	Ok(Some(account).filter(|account| account.state() != AccountState::Deleted))
 }
 
 /// Guarda la cuenta con la auditoría y los eventos de sus cambios (FR-073,
@@ -170,7 +175,14 @@ async fn record_change(
 			change,
 			at,
 		} => (kind_of(change), account_id, at),
-		// Ninguna operación de administración produce los demás.
+		AccountEvent::ProfileUpdated { account_id, at } => {
+			(AuditKind::ProfileUpdated, account_id, at)
+		}
+		AccountEvent::EmailChanged { account_id, at } => (AuditKind::EmailChanged, account_id, at),
+		AccountEvent::PasswordChanged { account_id, at } => {
+			(AuditKind::PasswordChanged, account_id, at)
+		}
+		// Los demás los registran sus propios casos de uso.
 		_ => return Ok(()),
 	};
 	record_with_state(

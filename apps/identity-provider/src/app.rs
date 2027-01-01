@@ -77,7 +77,10 @@ use crate::client_registry::interface::http::{
 	AppState, build_router,
 	build_router_guarding_register as build_registry_router_guarding_register,
 };
-use crate::identity_and_accounts::application::{AccountNoticeSubscriber, FirstAdministratorError};
+use crate::identity_and_accounts::application::{
+	AccountNoticeSubscriber, FirstAdministratorError, PasswordChangeSubscriber,
+};
+use crate::identity_and_accounts::infrastructure::leaked_probe_acl::ProbedLeakedPasswords;
 use crate::identity_and_accounts::infrastructure::notices_acl::{
 	AuthenticationAccountNotices, AuthorizationAccountNotices, ConsentAccountNotices,
 };
@@ -564,6 +567,15 @@ impl IdentityAccounts {
 		))
 	}
 
+	/// Las contraseñas que elige la persona se consultan en la misma API que usa
+	/// `authentication` (FR-082). Hay que llamarlo antes de construir el router.
+	pub fn connect_leaked_passwords(&mut self, authentication: &Authentication) {
+		self.adapters.chosen_passwords = Arc::new(ProbedLeakedPasswords::new(
+			authentication.adapters.leaked_password_probe.clone(),
+			self.adapters.leaked_passwords.clone(),
+		));
+	}
+
 	/// Avisa cada baja de cuenta a los demás contextos (FR-049). Hay que
 	/// llamarlo después de [`Authorization::connect_authentication`] y antes
 	/// de pedir o arrancar el relay.
@@ -606,6 +618,12 @@ impl IdentityAccounts {
 				registry,
 			);
 		}
+		registry = PasswordChangeSubscriber::register(
+			Arc::new(AuthenticationAccountNotices::new(
+				authentication.adapters.login_flow(),
+			)),
+			registry,
+		);
 		self.relay = Self::relay_over(&self.adapters, &registry);
 		self.subscribers = registry;
 	}
@@ -1534,6 +1552,7 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		);
 	}
 	identity.connect_account_notices(&authentication, authorization.as_ref());
+	identity.connect_leaked_passwords(&authentication);
 	let registry_relay = adapters.outbox_relay();
 	let app = build_app_with_authorization(
 		&config,
@@ -1584,6 +1603,17 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 			"habilitados"
 		} else {
 			"deshabilitados, sin IDP_AUTHZ_RESOURCE_SERVERS"
+		}
+	);
+	println!(
+		"identity-provider: «Mi cuenta»: {}",
+		if authorization
+			.as_ref()
+			.is_some_and(Authorization::has_account_pages)
+		{
+			"habilitada"
+		} else {
+			"deshabilitada, sin authorization o sin IDP_ACCOUNT_PAGES_CLIENT_ID"
 		}
 	);
 	println!(

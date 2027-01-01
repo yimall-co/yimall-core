@@ -10,6 +10,7 @@ use super::alias::Alias;
 use super::audit_event::AccountAuditEvent;
 use super::backup_code::BackupCodeSet;
 use super::email::Email;
+use super::email_change::EmailChange;
 use super::erased_account::ErasedAccount;
 use super::rate_limit::WindowUsage;
 use super::registration_verification::RegistrationVerification;
@@ -71,8 +72,25 @@ pub trait AccountRepository: Send {
 	async fn erase(&mut self, account: &Account, erased: &ErasedAccount)
 	-> Result<(), DomainError>;
 
+	/// La cuenta `en borrado` cuyo enlace de cancelación es `link` (FR-032).
+	async fn find_by_cancel_link(
+		&mut self,
+		link: &TokenHash,
+	) -> Result<Option<Account>, DomainError>;
+
 	/// Lo que queda de una cuenta `borrada`.
 	async fn find_erased(&mut self, id: &AccountId) -> Result<Option<ErasedAccount>, DomainError>;
+}
+
+/// Cambios de correo pendientes de verificar: uno por cuenta (FR-024).
+#[async_trait]
+pub trait EmailChangeRepository: Send {
+	async fn find(&mut self, account: &AccountId) -> Result<Option<EmailChange>, DomainError>;
+
+	/// Inserta o sustituye el de la cuenta: el código anterior deja de valer.
+	async fn save(&mut self, change: &EmailChange) -> Result<(), DomainError>;
+
+	async fn delete(&mut self, account: &AccountId) -> Result<(), DomainError>;
 }
 
 #[async_trait]

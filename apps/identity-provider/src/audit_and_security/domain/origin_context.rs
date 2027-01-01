@@ -87,6 +87,8 @@ impl OriginContext {
 				"account_deletion_requested",
 				"account_deletion_canceled",
 				"account_deleted",
+				"email_changed",
+				"password_changed",
 			],
 			// Literales que `authentication` publica por su outbox (FR-106,
 			// BR-034; T-07a). Solo documentados: ninguno es cambio de
@@ -186,6 +188,8 @@ mod tests {
 				"account_deletion_requested",
 				"account_deletion_canceled",
 				"account_deleted",
+				"email_changed",
+				"password_changed",
 			]
 		);
 		assert_eq!(

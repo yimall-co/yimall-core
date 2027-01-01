@@ -7,12 +7,12 @@ use identity_provider::audit_and_security::domain::Subject as AuditSubject;
 use super::*;
 
 /// What the third party client asks for by default.
-const ASKED: [(&str, &str); 2] = [
+pub(super) const ASKED: [(&str, &str); 2] = [
 	("scope", "openid profile email offline_access"),
 	("prompt", "consent"),
 ];
 
-async fn third_party(app: &App) -> Registered {
+pub(super) async fn third_party(app: &App) -> Registered {
 	register(
 		&app.router,
 		app.administrator().await,
@@ -41,7 +41,7 @@ fn consent_form(screen: &Reply, decision: &str) -> String {
 
 impl Browser<'_> {
 	/// Signs in on the screen of a request, unless there is a session already.
-	async fn log_in(&mut self, id: &str) -> Reply {
+	pub(super) async fn log_in(&mut self, id: &str) -> Reply {
 		let back = format!("/authorize/resume/{id}");
 		let screen = self.get(&format!("/signin/requests/{id}")).await;
 		if screen.status == StatusCode::SEE_OTHER {
@@ -53,7 +53,7 @@ impl Browser<'_> {
 	}
 
 	/// Posts the sign-in screen of a request, wherever the request is now.
-	async fn sign_in_as(&mut self, email: &str, id: &str, screen: &Reply) {
+	pub(super) async fn sign_in_as(&mut self, email: &str, id: &str, screen: &Reply) {
 		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
 		let form = encode(&[
 			("csrf_token", screen.hidden("csrf_token")),
@@ -74,7 +74,7 @@ impl Browser<'_> {
 	}
 
 	/// The answer of the consent screen, back in `authorization`.
-	async fn answer(&mut self, id: &str, decision: &str) -> Reply {
+	pub(super) async fn answer(&mut self, id: &str, decision: &str) -> Reply {
 		let uri = format!("/consent/requests/{id}");
 		let screen = self.get(&uri).await;
 		let done = self.post_consent(id, &screen, decision).await;
@@ -85,7 +85,7 @@ impl Browser<'_> {
 }
 
 impl App {
-	async fn exchange_for(&self, client: &Registered, code: &str) -> Value {
+	pub(super) async fn exchange_for(&self, client: &Registered, code: &str) -> Value {
 		let reply = self
 			.token(
 				client,
@@ -101,18 +101,29 @@ impl App {
 		reply.json()
 	}
 
-	async fn as_user(&self, method: Method, uri: &str, token: &str) -> Reply {
+	/// A token of Ana for a first party client, the only ones that operate the
+	/// API of the user (FR-057).
+	async fn own_token(&self) -> String {
+		let mut browser = Browser::new(&self.router);
+		let code = browser.sign_in(&self.web.id).await;
+		let tokens = self.exchange(&code).await.json();
+		text(&tokens, "access_token").to_owned()
+	}
+
+	pub(super) async fn as_user(&self, method: Method, uri: &str, token: &str) -> Reply {
 		let bearer = format!("Bearer {token}");
 		let headers = [("authorization", bearer.as_str())];
 		send(&self.router, method, uri, &headers, String::new()).await
 	}
 
-	async fn relay_consent(&self) {
+	pub(super) async fn relay_consent(&self) {
 		let authorization = self.authorization.as_ref().expect("enabled");
 		let relay = authorization.consent().outbox_relay();
 		while relay.poll_once().await.expect("relay").progress() {}
 	}
 
+	/// The third party clients with a grant or active tokens of the user. The
+	/// first party client of `own_token` is one too (BR-015): left out.
 	async fn members(&self, sub: &str) -> Vec<String> {
 		let sub = AuditSubject::parse(sub).unwrap();
 		let mut found: Vec<String> = self
@@ -124,12 +135,13 @@ impl App {
 			.unwrap()
 			.iter()
 			.map(|client| client.as_str().to_owned())
+			.filter(|client| *client != self.web.id)
 			.collect();
 		found.sort();
 		found
 	}
 
-	async fn is_active(&self, token: &str) -> bool {
+	pub(super) async fn is_active(&self, token: &str) -> bool {
 		self.introspect(token).await["active"] == true
 	}
 }
@@ -205,7 +217,8 @@ async fn whole_flow(app: &App) {
 	assert!(sent.param("code").is_some(), "{}", sent.location());
 
 	// The user sees it, and `audit-and-security` counts it.
-	let listed = app.as_user(Method::GET, "/consent/grants", &access).await;
+	let own = app.own_token().await;
+	let listed = app.as_user(Method::GET, "/consent/grants", &own).await;
 	assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
 	let grant = &listed.json()["grants"][0];
 	assert_eq!(grant["client_id"], shop.id.as_str());
@@ -222,8 +235,8 @@ async fn whole_flow(app: &App) {
 	assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
 
 	// FR-035: revoking ends the tokens and the refresh families of the pair.
-	let own = format!("/consent/grants/{}", shop.id);
-	let gone = app.as_user(Method::DELETE, &own, &access).await;
+	let grant = format!("/consent/grants/{}", shop.id);
+	let gone = app.as_user(Method::DELETE, &grant, &own).await;
 	assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.text);
 	app.relay_consent().await;
 	assert!(!app.is_active(&access).await);
@@ -350,7 +363,8 @@ async fn client_notices(app: &App) {
 
 	app.admin_client(&shop.id, "demote").await;
 	app.relay_registry().await;
-	let own = app.as_user(Method::GET, "/consent/grants", &access).await;
+	let own = app.own_token().await;
+	let own = app.as_user(Method::GET, "/consent/grants", &own).await;
 	assert_eq!(own.json()["grants"].as_array().unwrap().len(), 1);
 
 	app.admin_client(&shop.id, "revoke").await;

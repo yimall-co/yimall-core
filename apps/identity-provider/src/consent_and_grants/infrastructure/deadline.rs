@@ -109,7 +109,7 @@ impl<T: TokenRevocation + ?Sized> TokenRevocation for Deadline<T> {
 
 #[async_trait]
 impl<T: AccessControl + ?Sized> AccessControl for Deadline<T> {
-	async fn user(&self, authorization: Option<&str>) -> Result<Subject, AccessError> {
+	async fn user(&self, authorization: Option<&str>) -> Result<(Subject, ClientId), AccessError> {
 		self.wait(self.inner.user(authorization))
 			.await
 			.unwrap_or(Err(AccessError::Unavailable))
@@ -170,7 +170,7 @@ mod tests {
 
 	#[async_trait]
 	impl AccessControl for Hung {
-		async fn user(&self, _: Option<&str>) -> Result<Subject, AccessError> {
+		async fn user(&self, _: Option<&str>) -> Result<(Subject, ClientId), AccessError> {
 			std::future::pending().await
 		}
 		async fn administrator(&self, _: Option<&str>) -> Result<Subject, AccessError> {

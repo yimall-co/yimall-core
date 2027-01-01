@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-020, FR-021, FR-022, BR-002, BR-016, BR-018 |
+| Requisitos cubiertos | FR-020, FR-021, FR-022, FR-131, FR-132, FR-133, FR-134, FR-135, BR-002, BR-016, BR-018, BR-035 |
 | Depende de | [US-004](US-004-profile-and-password-validation.md) |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Las páginas de cuenta son un cliente OpenID Connect propio: usan el flujo normal y el SSO, sin leer la sesión de `authentication` (BR-018).
+Las páginas de cuenta son un cliente OpenID Connect propio: usan el flujo normal y el SSO, sin leer la sesión de `authentication` (BR-018). Su sesión vale lo que su access token y se renueva con ese mismo flujo (BR-035; Usuario, 2027-01-01).
 
 ## Criterios de aceptación
 
@@ -28,6 +28,39 @@ Característica: Mi cuenta
 		Dado el usuario no tiene sesión en las páginas de cuenta
 		Cuando abre «Mi cuenta»
 		Entonces se inicia el flujo de código de autorización con PKCE ante "authorization"
+
+	@FR-131 @FR-132 @BR-035
+	Esquema del escenario: La sesión sigue a la de Yimall
+		Dado el usuario entró en las páginas de cuenta
+		Cuando <suceso>
+		Y abre «Mi cuenta»
+		Entonces <resultado>
+
+		Ejemplos:
+			| suceso                                    | resultado                                   |
+			| pasan 15 minutos con la sesión abierta    | vuelve a «Mi cuenta» sin dar credenciales   |
+			| se cierra su sesión de "authentication"   | se le pide iniciar sesión                   |
+			| un administrador desactiva su cuenta      | no ve los datos de la cuenta                |
+
+	@FR-131
+	Escenario: Un access token de otra aplicación no abre «Mi cuenta»
+		Dado un access token activo de "u-42" emitido para "app-web"
+		Cuando se presenta como sesión de las páginas de cuenta
+		Entonces se inicia el flujo de código de autorización
+
+	@FR-133 @FR-134
+	Escenario: Aplicaciones con acceso
+		Dado el usuario dio acceso a "app-fletes"
+		Cuando abre «Mi cuenta»
+		Entonces ve "app-fletes" con sus permisos
+		Cuando retira su acceso
+		Entonces "consent-and-grants" revoca la concesión y «Mi cuenta» ya no la muestra
+
+	@FR-135
+	Escenario: Las aplicaciones no se pueden consultar
+		Dado "consent-and-grants" no responde
+		Cuando el usuario abre «Mi cuenta»
+		Entonces ve sus datos y un aviso de que las aplicaciones no se pueden consultar ahora
 
 	@FR-021
 	Escenario: Solo veo mi cuenta

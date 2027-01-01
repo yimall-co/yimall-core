@@ -11,7 +11,7 @@
 
 mod api;
 mod csrf;
-mod descriptions;
+pub mod descriptions;
 mod markup;
 mod pages;
 mod request;

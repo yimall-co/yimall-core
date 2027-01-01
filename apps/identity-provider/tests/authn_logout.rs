@@ -12,7 +12,9 @@ mod harness;
 
 use backends::{MemoryBackend, PgBackend};
 use harness::{ANA, ANA_PASSWORD, FlowHarness, LUIS, LUIS_PASSWORD};
-use identity_provider::authentication::application::ports::AuthenticationOutcome;
+use identity_provider::authentication::application::ports::{
+	AuthenticationOutcome, SecurityNotice,
+};
 use identity_provider::authentication::application::{
 	LogoutError, LogoutHints, LogoutStep, NextStep,
 };
@@ -63,6 +65,8 @@ flow_tests!(
 	an_unavailable_directory_stops_the_confirmation_but_not_the_closing,
 	a_logout_leaves_the_known_browser_and_the_other_sessions_alone,
 	an_account_removal_closes_its_sessions_in_every_browser,
+	a_password_change_closes_the_sessions_and_tells_the_person_once,
+	a_late_password_change_notice_keeps_the_newer_sessions,
 	a_repeated_account_removal_is_confirmed_without_another_notice,
 	an_account_removal_does_not_wait_for_authorization,
 );
@@ -118,7 +122,10 @@ async fn an_account_removal_closes_its_sessions_in_every_browser(h: FlowHarness)
 	let (_, first, luis) = two_accounts(&h).await;
 	h.advance(1);
 	let second = h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
-	h.flow.close_sessions_of_account(&h.sub(ANA)).await.unwrap();
+	h.flow
+		.close_sessions_of_account(&h.sub(ANA), CloseCause::AccountRemoval, None)
+		.await
+		.unwrap();
 	let mut told = h.authorization.closed_notices();
 	told.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
 	let mut expected = [
@@ -134,10 +141,50 @@ async fn an_account_removal_closes_its_sessions_in_every_browser(h: FlowHarness)
 	assert!(other.is_valid_at(h.now()));
 }
 
+// US-018: FR-101, FR-103, FR-075
+async fn a_password_change_closes_the_sessions_and_tells_the_person_once(h: FlowHarness) {
+	let (_, first, luis) = two_accounts(&h).await;
+	for _ in 0..2 {
+		h.noticing_flow
+			.close_sessions_of_account(&h.sub(ANA), CloseCause::PasswordChange, Some(h.now()))
+			.await
+			.unwrap();
+	}
+	assert_eq!(
+		h.authorization.closed_notices(),
+		[(first.clone(), CloseCause::PasswordChange)]
+	);
+	assert!(stored(&h, &first).await.is_none());
+	assert!(stored(&h, &luis).await.is_some());
+	assert_eq!(h.notices_of(ANA), [SecurityNotice::PasswordChanged]);
+	assert!(h.notices_of(LUIS).is_empty());
+}
+
+// FR-103: late or repeated, it leaves what was opened with the new password
+async fn a_late_password_change_notice_keeps_the_newer_sessions(h: FlowHarness) {
+	let old = h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
+	let changed_at = h.now();
+	h.advance(60);
+	let new = h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
+	for _ in 0..2 {
+		h.noticing_flow
+			.close_sessions_of_account(&h.sub(ANA), CloseCause::PasswordChange, Some(changed_at))
+			.await
+			.unwrap();
+	}
+	assert!(stored(&h, &old).await.is_none());
+	let kept = stored(&h, &new).await.expect("opened after the change");
+	assert!(kept.is_valid_at(h.now()));
+	assert_eq!(h.notices_of(ANA), [SecurityNotice::PasswordChanged]);
+}
+
 async fn a_repeated_account_removal_is_confirmed_without_another_notice(h: FlowHarness) {
 	h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
 	for _ in 0..2 {
-		h.flow.close_sessions_of_account(&h.sub(ANA)).await.unwrap();
+		h.flow
+			.close_sessions_of_account(&h.sub(ANA), CloseCause::AccountRemoval, None)
+			.await
+			.unwrap();
 	}
 	assert_eq!(h.authorization.closed_notices().len(), 1);
 }
@@ -146,7 +193,10 @@ async fn a_repeated_account_removal_is_confirmed_without_another_notice(h: FlowH
 async fn an_account_removal_does_not_wait_for_authorization(h: FlowHarness) {
 	let sid = h.sign_in(ANA, ANA_PASSWORD, &browser()).await;
 	h.authorization.set_down(true);
-	h.flow.close_sessions_of_account(&h.sub(ANA)).await.unwrap();
+	h.flow
+		.close_sessions_of_account(&h.sub(ANA), CloseCause::AccountRemoval, None)
+		.await
+		.unwrap();
 	let kept = stored(&h, &sid).await.expect("kept for the notice");
 	assert!(!kept.is_valid_at(h.now()));
 	h.authorization.set_down(false);

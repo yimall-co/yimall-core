@@ -113,6 +113,13 @@ impl SignalRules {
 					CredentialType::Password,
 					ChangeType::Update,
 				),
+				// La persona la cambió desde «Mi cuenta» (FR-027 de
+				// `identity-and-accounts`; FR-053).
+				(
+					"password_changed",
+					CredentialType::Password,
+					ChangeType::Update,
+				),
 			])
 			.unwrap_or_default()
 	}
@@ -363,6 +370,7 @@ mod tests {
 				"account_deletion_canceled",
 				"account_reactivated",
 				"backup_codes_generated",
+				"password_changed",
 				"password_reset",
 				"second_factor_confirmed",
 				"second_factor_enrolled"

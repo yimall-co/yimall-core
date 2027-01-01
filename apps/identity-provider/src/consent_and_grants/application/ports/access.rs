@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 
-use crate::consent_and_grants::domain::Subject;
+use crate::consent_and_grants::domain::{ClientId, Subject};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessError {
@@ -18,8 +18,9 @@ pub enum AccessError {
 
 #[async_trait]
 pub trait AccessControl: Send + Sync {
-	/// The active account behind the token (FR-026, FR-027).
-	async fn user(&self, authorization: Option<&str>) -> Result<Subject, AccessError>;
+	/// The active account behind the token (FR-026, FR-027) and the client
+	/// the token was issued to (FR-057).
+	async fn user(&self, authorization: Option<&str>) -> Result<(Subject, ClientId), AccessError>;
 
 	/// The active administrator, with `mfa`, behind the token (FR-034).
 	async fn administrator(&self, authorization: Option<&str>) -> Result<Subject, AccessError>;

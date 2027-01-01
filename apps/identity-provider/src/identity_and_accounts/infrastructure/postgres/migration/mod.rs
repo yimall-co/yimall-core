@@ -20,6 +20,7 @@ mod m20261210_000007_audit_events;
 mod m20261215_000008_password_reset_audit_kind;
 mod m20270101_000009_admin_role_audit_kinds;
 mod m20270101_000010_account_lifecycle;
+mod m20270101_000011_my_account;
 
 /// Migrador del contexto. `seaql_migrations` queda en el primer esquema del
 /// `search_path`, es decir, en `idp_identity_and_accounts`.
@@ -39,6 +40,7 @@ impl MigratorTrait for Migrator {
 			Box::new(m20261215_000008_password_reset_audit_kind::Migration),
 			Box::new(m20270101_000009_admin_role_audit_kinds::Migration),
 			Box::new(m20270101_000010_account_lifecycle::Migration),
+			Box::new(m20270101_000011_my_account::Migration),
 		]
 	}
 }

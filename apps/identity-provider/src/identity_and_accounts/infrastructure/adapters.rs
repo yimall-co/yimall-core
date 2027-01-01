@@ -27,9 +27,10 @@ use crate::identity_and_accounts::application::ports::{AuditEventFilter, AuditEv
 use crate::identity_and_accounts::application::{
 	CheckAdministrator, ConfirmTotp, DefineFirstAdministrator, EnrollTotp, EraseDueAccounts,
 	FindAccountByEmail, GenerateBackupCodes, ListSecondFactors, ManageAccountLifecycle,
-	ManageAdminRole, PurgeExpired, QueryAccount, QueryAccountAuditEvents, RegisterAccount,
-	RegistrationPolicy, ResendVerificationCode, SetPassword, StoreEmailFactor, StoreTotpFactor,
-	UseBackupCode, ValidateAccountData, VerifyCredentials, VerifyEmail, VerifyTotp,
+	ManageAdminRole, MyAccount, MyAccountPorts, PurgeExpired, QueryAccount,
+	QueryAccountAuditEvents, RegisterAccount, RegistrationPolicy, ResendVerificationCode,
+	SetPassword, StoreEmailFactor, StoreTotpFactor, UseBackupCode, ValidateAccountData,
+	VerifyCredentials, VerifyEmail, VerifyTotp,
 };
 use crate::identity_and_accounts::domain::{AccountId, AdministratorStanding};
 use crate::identity_and_accounts::interface::http::IdentityHttpState;
@@ -61,6 +62,10 @@ pub struct IdentityAdapters {
 	pub password_hasher: Arc<dyn PasswordHasher>,
 	/// Lista local estática embebida (decisión 3 del ODD).
 	pub leaked_passwords: Arc<dyn LeakedPasswordCheck>,
+	/// La API con su respaldo local, para las contraseñas que elige la persona
+	/// en este contexto (FR-082). Por defecto, solo la lista local. La
+	/// recuperación no la usa: `authentication` ya consultó la API.
+	pub chosen_passwords: Arc<dyn LeakedPasswordCheck>,
 	/// Adaptador de **desarrollo**: guarda los correos en un buffer y no los
 	/// envía. El cableado lo sustituye por `SmtpEmailSender` cuando
 	/// `IDP_SMTP_URL` está definida.
@@ -126,6 +131,7 @@ impl IdentityAdapters {
 			admin_authenticator: Arc::new(StaticTokenAdminAuthenticator::new(None)),
 			password_hasher: Arc::new(Argon2idPasswordHasher::default()),
 			leaked_passwords: Arc::new(LocalLeakedPasswords::embedded()),
+			chosen_passwords: Arc::new(LocalLeakedPasswords::embedded()),
 			email_sender: Arc::new(DevEmailSender::new()),
 			totp_cipher: Arc::new(UnconfiguredSecretCipher),
 			outbox: Arc::new(UnavailableQueries),
@@ -183,6 +189,7 @@ impl IdentityAdapters {
 	}
 
 	pub fn with_leaked_password_check(mut self, check: Arc<dyn LeakedPasswordCheck>) -> Self {
+		self.chosen_passwords = check.clone();
 		self.leaked_passwords = check;
 		self
 	}
@@ -220,12 +227,17 @@ impl IdentityAdapters {
 		ValidateAccountData::new(self.clock.clone(), self.leaked_passwords.clone())
 	}
 
+	/// Igual, con la API de contraseñas filtradas (FR-082).
+	fn validate_chosen_data(&self) -> ValidateAccountData {
+		ValidateAccountData::new(self.clock.clone(), self.chosen_passwords.clone())
+	}
+
 	/// Autorregistro (US-001, US-003).
 	pub fn register_account(&self) -> RegisterAccount {
 		RegisterAccount::new(
 			self.clock.clone(),
 			self.password_hasher.clone(),
-			self.validate_account_data(),
+			self.validate_chosen_data(),
 			self.unit_of_work.clone(),
 			self.email_sender.clone(),
 			RegistrationPolicy::default(),
@@ -312,6 +324,19 @@ impl IdentityAdapters {
 			self.clock.clone(),
 			self.email_sender.clone(),
 		)
+	}
+
+	/// Lo que la persona hace con su cuenta (US-006 a US-009).
+	/// `cancel_deletion_url` es la página a la que lleva el enlace del correo.
+	pub fn my_account(&self, cancel_deletion_url: String) -> MyAccount {
+		MyAccount::new(MyAccountPorts {
+			clock: self.clock.clone(),
+			hasher: self.password_hasher.clone(),
+			validation: self.validate_chosen_data(),
+			unit_of_work: self.unit_of_work.clone(),
+			mailer: self.email_sender.clone(),
+			cancel_deletion_url,
+		})
 	}
 
 	/// Eliminación de los datos al terminar la gracia (US-010); la ejecuta la

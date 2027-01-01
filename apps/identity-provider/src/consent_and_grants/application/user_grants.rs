@@ -9,7 +9,7 @@ use super::ports::{
 };
 use super::revocation::revoke_grant;
 use crate::consent_and_grants::domain::{
-	Actor, ClientId, Grant, GrantKey, RequestContext, RevocationCause,
+	Actor, ClientId, Grant, GrantKey, RequestContext, RevocationCause, Subject,
 };
 use crate::shared_kernel::DomainError;
 
@@ -79,13 +79,24 @@ impl UserGrants {
 		Self { ports }
 	}
 
+	/// FR-057, BR-012: only an application of Yimall sees or takes away what the
+	/// user gave to the others.
+	async fn user(&self, authorization: Option<&str>) -> Result<Subject, ApiError> {
+		let (sub, client_id) = self.ports.access.user(authorization).await?;
+		let client = self.ports.clients.find(&client_id).await?;
+		if !client.is_some_and(|client| client.first_party) {
+			return Err(ApiError::NotFirstParty);
+		}
+		Ok(sub)
+	}
+
 	/// FR-026.
 	pub async fn list(
 		&self,
 		authorization: Option<&str>,
 		page: Option<&str>,
 	) -> Result<GrantsPage, ApiError> {
-		let sub = self.ports.access.user(authorization).await?;
+		let sub = self.user(authorization).await?;
 		let page = page_number(page)?;
 		let filter = GrantFilter {
 			sub: Some(sub),
@@ -102,7 +113,7 @@ impl UserGrants {
 		client_id: &str,
 		context: &RequestContext,
 	) -> Result<(), ApiError> {
-		let sub = self.ports.access.user(authorization).await?;
+		let sub = self.user(authorization).await?;
 		// A text that is no `client_id` has no grant.
 		let client_id = ClientId::parse(client_id).map_err(|_| ApiError::NotFound)?;
 		let revoked = revoke_grant(

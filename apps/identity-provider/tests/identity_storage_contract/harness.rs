@@ -315,6 +315,7 @@ pub fn scheduled_deletion(state: AccountState) -> Option<ScheduledDeletion> {
 	(state == AccountState::PendingDeletion).then(|| ScheduledDeletion {
 		due_at: Timestamp::from_epoch_secs(T0 + DELETION_GRACE_SECS),
 		previous: AccountState::Active,
+		cancel_link: None,
 	})
 }
 

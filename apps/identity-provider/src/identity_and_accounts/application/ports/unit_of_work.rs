@@ -3,8 +3,9 @@
 use async_trait::async_trait;
 
 use crate::identity_and_accounts::domain::{
-	AccountAuditRepository, AccountRepository, BackupCodeRepository, RegistrationAttemptRepository,
-	SecondFactorRepository, VerificationRepository, VerificationSendRepository,
+	AccountAuditRepository, AccountRepository, BackupCodeRepository, EmailChangeRepository,
+	RegistrationAttemptRepository, SecondFactorRepository, VerificationRepository,
+	VerificationSendRepository,
 };
 use crate::outbox::OutboxWriter;
 use crate::shared_kernel::DomainError;
@@ -23,6 +24,8 @@ pub trait UnitOfWork: Send + Sync {
 pub trait Transaction: Send {
 	/// Cuentas (US-001, US-003).
 	fn accounts(&mut self) -> &mut dyn AccountRepository;
+	/// Cambios de correo pendientes de verificar (US-007).
+	fn email_changes(&mut self) -> &mut dyn EmailChangeRepository;
 	/// Verificaciones del correo del autorregistro (US-002).
 	fn verifications(&mut self) -> &mut dyn VerificationRepository;
 	/// Contador de envíos de código por correo (BR-004).

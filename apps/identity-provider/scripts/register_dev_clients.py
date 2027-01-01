@@ -54,6 +54,16 @@ def main() -> None:
         initial = post("/admin/initial-access-tokens", admin)["initial_access_token"]
         return post("/register", initial, metadata)
 
+    # «Mi cuenta»: un cliente público y propio del mismo Identity Provider.
+    account = register(
+        {
+            "client_name": "Mi cuenta",
+            "redirect_uris": [args.issuer + "/account/callback"],
+            "token_endpoint_auth_method": "none",
+            "scope": "openid",
+        }
+    )
+    post(f"/admin/clients/{account['client_id']}/promote", admin)
     api = register(
         {
             "client_name": "API de desarrollo",
@@ -76,6 +86,7 @@ def main() -> None:
     print("# Copiar en .env.local y reiniciar el Identity Provider:")
     print(f"IDP_AUTHZ_RESOURCE_SERVERS={api['client_id']}={args.resource}")
     print(f"IDP_AUTHZ_DEFAULT_RESOURCE_SERVER={args.resource}")
+    print(f"IDP_ACCOUNT_PAGES_CLIENT_ID={account['client_id']}")
     print("\n# Guardar para las pruebas (el secreto no se vuelve a mostrar):")
     for name, client in (("Resource server", api), ("Aplicación web", web)):
         print(f"{name}: client_id={client['client_id']} client_secret={client['client_secret']}")

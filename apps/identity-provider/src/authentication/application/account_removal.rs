@@ -1,13 +1,18 @@
 //! Closing of every session of an account that was deactivated, is being
-//! deleted or was deleted (US-008: FR-058, FR-103, BR-014).
+//! deleted or was deleted (US-008: FR-058, FR-103, BR-014), or whose owner
+//! changed the password (US-018: FR-101, FR-103, BR-030).
 
 use super::audit_trail::{closing_event, record};
-use super::flow::{LoginFlow, RequestError};
-use super::ports::AccountStanding;
+use super::flow::{LoginFlow, RequestError, Who};
+use super::ports::{AccountStanding, SecurityNotice};
 use crate::authentication::domain::{
 	BrowserIdHash, CloseCause, RequestContext, Session, SessionId, Subject,
 };
-use crate::shared_kernel::DomainError;
+use crate::shared_kernel::{DomainError, Timestamp};
+
+/// A login that checked the old password may store its session a moment after
+/// the change: it is closed too.
+const LOGIN_IN_FLIGHT_SECS: i64 = 5;
 
 /// Why a session that was just opened does not stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,23 +65,45 @@ impl LoginFlow {
 		tx.commit().await
 	}
 
-	/// Closes the open sessions of `sub`, in every browser, with the cause
-	/// `account_removal`, and tells `authorization` each one (FR-052). Once
+	/// Closes the open sessions of `sub`, in every browser, with `cause`, and
+	/// tells `authorization` each one (FR-052). Once
 	/// this answers, no session is valid; a notice that `authorization` did
 	/// not answer is retried by the maintenance, like any other closing.
 	///
 	/// Repeated, it finds nothing open and confirms again (FR-103). It is the
 	/// account that left, not a request: no IP or user agent is recorded.
-	pub async fn close_sessions_of_account(&self, sub: &Subject) -> Result<(), RequestError> {
+	///
+	/// With `opened_until`, only what was authenticated until then: a late or
+	/// repeated password change leaves the sessions opened with the new one.
+	///
+	/// A password change is also told to the person (FR-075), only when it
+	/// closed something: a repeated request does not send the notice again. It
+	/// goes before the notices to `authorization`, which are retried.
+	pub async fn close_sessions_of_account(
+		&self,
+		sub: &Subject,
+		cause: CloseCause,
+		opened_until: Option<Timestamp>,
+	) -> Result<(), RequestError> {
 		let closed = self
-			.try_close_sessions_of_account(sub)
+			.try_close_sessions_of_account(sub, cause, opened_until)
 			.await
 			.map_err(|_| RequestError::Unavailable)?;
+		if cause == CloseCause::PasswordChange
+			&& !closed.is_empty()
+			&& let Ok(Some(email)) = self.email_of(sub).await
+		{
+			let context = RequestContext::none();
+			let who = Who {
+				sub: Some(sub),
+				client_id: None,
+				context: &context,
+			};
+			self.notify(&email, SecurityNotice::PasswordChanged, who)
+				.await;
+		}
 		for sid in &closed {
-			if !self
-				.announce_and_remove(sid, CloseCause::AccountRemoval)
-				.await
-			{
+			if !self.announce_and_remove(sid, cause).await {
 				break;
 			}
 		}
@@ -86,6 +113,8 @@ impl LoginFlow {
 	async fn try_close_sessions_of_account(
 		&self,
 		sub: &Subject,
+		cause: CloseCause,
+		opened_until: Option<Timestamp>,
 	) -> Result<Vec<SessionId>, DomainError> {
 		let now = self.clock.now();
 		let mut tx = self.unit_of_work.begin().await?;
@@ -102,19 +131,18 @@ impl LoginFlow {
 		}
 		let mut closed = Vec::new();
 		// Read again under the locks: a login may have slipped in.
+		let limit = opened_until.map(|at| at.plus_secs(LOGIN_IN_FLIGHT_SECS));
 		for mut session in tx.sessions().open_of_subject(sub).await? {
+			if limit.is_some_and(|limit| limit.is_before(session.auth_time())) {
+				continue;
+			}
 			session
-				.close(CloseCause::AccountRemoval, now)
+				.close(cause, now)
 				.map_err(|_| DomainError::unavailable("the stored session is inconsistent"))?;
 			tx.sessions().save(&session).await?;
 			record(
 				tx.as_mut(),
-				closing_event(
-					&session,
-					CloseCause::AccountRemoval,
-					&RequestContext::none(),
-					now,
-				),
+				closing_event(&session, cause, &RequestContext::none(), now),
 			)
 			.await?;
 			closed.push(session.sid().clone());

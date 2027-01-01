@@ -9,6 +9,8 @@
 //! `.env.local`), against PostgreSQL in a database of its own, so every context
 //! applies its real migrations in its real schema.
 
+#[path = "authz_app/account_pages.rs"]
+mod account_pages;
 #[path = "authz_app/consent.rs"]
 mod consent;
 #[path = "identity_storage_contract/harness.rs"]
@@ -42,6 +44,7 @@ use identity_provider::client_registry::infrastructure::config::AppConfig;
 use identity_provider::identity_and_accounts::domain::{
 	Account, AccountId, AccountState, AdminRole, RestoredAccount,
 };
+use identity_provider::identity_and_accounts::infrastructure::DevEmailSender as AccountMailbox;
 use identity_provider::identity_and_accounts::infrastructure::memory::ManualClock;
 use identity_provider::key_management::infrastructure::config::{
 	KeyManagementConfig, MASTER_KEY_VAR,
@@ -105,6 +108,10 @@ struct App {
 	api: Registered,
 	/// The first party client of the administrators.
 	console: Registered,
+	/// The client of «Mi cuenta».
+	pages: Registered,
+	/// What `identity-and-accounts` sends.
+	account_mail: AccountMailbox,
 	/// What `authentication` sends.
 	mail: DevEmailSender,
 	/// The access token of an administrator with `mfa`.
@@ -237,7 +244,10 @@ async fn register(
 	let body = registered.json();
 	let client = Registered {
 		id: body["client_id"].as_str().unwrap().to_owned(),
-		secret: body["client_secret"].as_str().unwrap().to_owned(),
+		secret: body["client_secret"]
+			.as_str()
+			.unwrap_or_default()
+			.to_owned(),
 	};
 	if first_party {
 		let promoted = send(
@@ -321,10 +331,24 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 		true,
 	)
 	.await;
+	let pages = register(
+		&registry,
+		ADMIN,
+		json!({
+			"application_type": "web",
+			"client_name": "Mi cuenta",
+			"redirect_uris": [format!("{ISSUER}/account/callback")],
+			"token_endpoint_auth_method": "none",
+			"scope": "openid",
+		}),
+		true,
+	)
+	.await;
 	let variables: HashMap<&str, String> = if enabled {
 		HashMap::from([
 			("IDP_AUTHZ_RESOURCE_SERVERS", format!("{}={API}", api.id)),
 			("IDP_AUTHZ_DEFAULT_RESOURCE_SERVER", API.to_owned()),
+			("IDP_ACCOUNT_PAGES_CLIENT_ID", pages.id.clone()),
 		])
 	} else {
 		HashMap::new()
@@ -429,6 +453,8 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 		web,
 		api,
 		console,
+		pages,
+		account_mail: seeds.mail.clone(),
 		mail,
 		administrator: OnceCell::new(),
 		identity_clock: seeds.clock.clone(),
@@ -1674,6 +1700,10 @@ async fn every_route_carries_the_common_headers() {
 		"/admin/tokens/revoke",
 		"/consent/requests/x",
 		"/consent/style.css",
+		"/account",
+		"/account/style.css",
+		"/account/callback",
+		"/account/deletion/cancel",
 		"/consent/grants",
 		"/consent/grants/x",
 		"/admin/consent/grants",

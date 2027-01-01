@@ -65,6 +65,34 @@ pub fn format_rfc3339(at: Timestamp) -> String {
 	)
 }
 
+/// «31 de enero de 2027 (UTC)».
+pub fn format_long_date(at: Timestamp) -> String {
+	const MONTHS: [&str; 12] = [
+		"enero",
+		"febrero",
+		"marzo",
+		"abril",
+		"mayo",
+		"junio",
+		"julio",
+		"agosto",
+		"septiembre",
+		"octubre",
+		"noviembre",
+		"diciembre",
+	];
+	let iso = format_rfc3339(at);
+	let mut parts = iso
+		.split(['-', 'T'])
+		.map_while(|part| part.parse::<usize>().ok());
+	match (parts.next(), parts.next(), parts.next()) {
+		(Some(year), Some(month @ 1..=12), Some(day)) => {
+			format!("{day} de {} de {year} (UTC)", MONTHS[month - 1])
+		}
+		_ => iso,
+	}
+}
+
 /// Inverso de [`days_from_civil`].
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
 	let z = days + 719_468;

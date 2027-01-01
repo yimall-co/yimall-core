@@ -1,12 +1,14 @@
 //! Adaptadores de `identity-and-accounts`: implementan los puertos de la capa
 //! de aplicación y del dominio. Sin reglas de negocio.
 
+pub mod account_pages_acl;
 mod adapters;
 pub mod admin_auth;
 pub mod administrator_acl;
 mod argon2_hasher;
 mod background;
 mod dev_email_sender;
+pub mod leaked_probe_acl;
 mod local_leaked_passwords;
 pub mod memory;
 pub mod notices_acl;

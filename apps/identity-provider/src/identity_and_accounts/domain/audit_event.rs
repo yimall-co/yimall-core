@@ -51,12 +51,19 @@ pub enum AuditKind {
 	AccountDeleted,
 	/// Falló el correo que avisa un cambio al usuario (FR-081). No se publica.
 	AccountNoticeFailed,
+	/// La persona cambió datos de su perfil (FR-022). No se publica: FR-107
+	/// no lo nombra.
+	ProfileUpdated,
+	/// El correo de la cuenta es otro (FR-025).
+	EmailChanged,
+	/// La persona cambió su contraseña (FR-027).
+	PasswordChanged,
 	/// El administrador consultó esta auditoría (FR-073). No se publica.
 	AuditQueried,
 }
 
 impl AuditKind {
-	pub const ALL: [AuditKind; 23] = [
+	pub const ALL: [AuditKind; 26] = [
 		Self::AccountRegistered,
 		Self::EmailVerified,
 		Self::RegistrationCodeSent,
@@ -79,6 +86,9 @@ impl AuditKind {
 		Self::AccountDeletionCanceled,
 		Self::AccountDeleted,
 		Self::AccountNoticeFailed,
+		Self::ProfileUpdated,
+		Self::EmailChanged,
+		Self::PasswordChanged,
 		Self::AuditQueried,
 	];
 
@@ -107,6 +117,9 @@ impl AuditKind {
 			Self::AccountDeletionCanceled => "account_deletion_canceled",
 			Self::AccountDeleted => "account_deleted",
 			Self::AccountNoticeFailed => "account_notice_failed",
+			Self::ProfileUpdated => "profile_updated",
+			Self::EmailChanged => "email_changed",
+			Self::PasswordChanged => "password_changed",
 			Self::AuditQueried => "audit_queried",
 		}
 	}
@@ -119,7 +132,10 @@ impl AuditKind {
 	/// decisión 13 y los cambios de rol y de estado; la consulta de la propia
 	/// auditoría y el fallo de un aviso solo quedan en local.
 	pub fn is_published(&self) -> bool {
-		!matches!(self, Self::AuditQueried | Self::AccountNoticeFailed)
+		!matches!(
+			self,
+			Self::AuditQueried | Self::AccountNoticeFailed | Self::ProfileUpdated
+		)
 	}
 }
 
@@ -341,6 +357,8 @@ mod tests {
 				"account_deletion_requested",
 				"account_deletion_canceled",
 				"account_deleted",
+				"email_changed",
+				"password_changed",
 			]
 		);
 		assert_eq!(AuditKind::AuditQueried.as_str(), "audit_queried");

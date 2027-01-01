@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-26; pendiente de OQ-002 para el contenido de la lista local de FR-065) |
+| Estado | `ready` (aprobada el 2026-11-26; OQ-002 respondida el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-032 (recuperación), FR-059, FR-060, FR-061, FR-062, FR-063, FR-064, FR-065, FR-066, FR-067, FR-068, FR-069, FR-091, BR-001, BR-008, BR-010, BR-012, BR-013, BR-027, BR-028, BR-029 |
 | Depende de | [US-003](US-003-password-login.md), [US-004](US-004-second-factor.md), [US-006](US-006-session-lifecycle.md), [US-007](US-007-logout.md) |
@@ -160,7 +160,7 @@ Pantalla «Recuperación de contraseña» (sección 9 del SPEC): identificador �
 | Código de recuperación | BR-008 (propósito recuperación) | Sección 12 del SPEC |
 | Nueva contraseña | 8–64 caracteres; mayúscula, minúscula, número, símbolo; no filtrada | BR-010 |
 | API de contraseñas filtradas | prefijo de 5 caracteres hexadecimales del SHA-1; espera ≤ 2 s | Have I Been Pwned |
-| Lista local | contenido, origen y actualización: OQ-002 | Respaldo de la API |
+| Lista local | lista pública de contraseñas comunes, filtrada por BR-010, dentro del binario | Respaldo de la API |
 | Aviso a `authorization` | `sid` y causa `recuperación de contraseña` | FR-052 |
 
 ## Fuera del alcance de esta historia
@@ -171,7 +171,7 @@ Pantalla «Recuperación de contraseña» (sección 9 del SPEC): identificador �
 
 ## Preguntas abiertas
 
-- OQ-002: contenido, origen y actualización de la lista local de contraseñas filtradas. Bloquea solo el contenido que usa FR-065; el paso a la lista local tras 2 segundos sí se puede verificar.
+- ninguna (OQ-002 respondida el 2027-01-01)
 
 ## Verificación INVEST
 
@@ -180,13 +180,13 @@ Pantalla «Recuperación de contraseña» (sección 9 del SPEC): identificador �
 - [x] **Valiosa** — el usuario recupera el acceso sin ayuda.
 - [x] **Estimable** — pasos y reglas definidos.
 - [ ] **Pequeña** — es la historia más grande del contexto; si no cabe en una iteración, dividir por pasos del flujo (verificación / nueva contraseña y cierre de sesiones).
-- [ ] **Comprobable** — FR-065 solo es comprobable en su parte de respaldo hasta resolver OQ-002.
+- [x] **Comprobable** — OQ-002 respondida.
 
 ## Definición de listo
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [ ] Ninguna pregunta abierta bloquea esta historia (OQ-002 bloquea solo el contenido de la lista local de FR-065).
+- [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
 - [x] Aprobada por el usuario o responsable de producto (división MVP aprobada el 2026-11-26).
 

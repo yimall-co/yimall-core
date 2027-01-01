@@ -8,6 +8,7 @@ mod audit_trail;
 mod find_account_by_email;
 mod housekeeping;
 pub mod instant;
+mod my_account;
 pub mod ports;
 mod query_account;
 mod query_audit_events;
@@ -24,13 +25,17 @@ pub use account_administration::AccountAdministrationError;
 pub use account_lifecycle::{
 	AccountLifecycle, EraseDueAccounts, LifecycleAction, ManageAccountLifecycle,
 };
-pub use account_notice_subscriber::AccountNoticeSubscriber;
+pub use account_notice_subscriber::{AccountNoticeSubscriber, PasswordChangeSubscriber};
 pub use admin_role::{
 	AdminRoleChange, DefineFirstAdministrator, FirstAdministratorError, ManageAdminRole,
 };
 pub use audit_trail::{ACCOUNT_AGGREGATE_TYPE, IDENTITY_EVENT_SCHEMA_VERSION, outbox_message};
 pub use find_account_by_email::{FindAccountByEmail, RecoveryAccount};
 pub use housekeeping::{PurgeExpired, VERIFICATION_RETENTION_SECS};
+pub use my_account::{
+	EmailChangeError, EmailConfirmationError, MyAccount, MyAccountError, MyAccountPorts,
+	OwnAccount, OwnDeletionError, PasswordChangeError, ProfileEdit, ProfileEditError,
+};
 pub use query_account::{CheckAdministrator, QueryAccount};
 pub use query_audit_events::{
 	AuditQueryError, InvalidFilter, QueriedAuditEvents, QueryAccountAuditEvents, RawAuditFilters,

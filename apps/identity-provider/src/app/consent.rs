@@ -20,6 +20,7 @@ use crate::authorization::infrastructure::Deadline as AuthorizationDeadline;
 use crate::authorization::infrastructure::acl::ConsentAndGrants as ConsentAcl;
 use crate::client_registry::application::{ConsentNoticeSubscriber, LookupClient};
 use crate::client_registry::infrastructure::consent_acl::ConsentLifecycleNotices;
+use crate::consent_and_grants::application::ports::AccessControl;
 use crate::consent_and_grants::application::ports::{
 	AuditQueries, ClientDirectory, Clock, ConsentRecordQueries, GrantQueries, HousekeepingStore,
 	PendingRequests, UnitOfWork,
@@ -172,6 +173,18 @@ impl ConsentAndGrants {
 		))))
 	}
 
+	/// The API of the user, also for the account pages (FR-133 of
+	/// `identity-and-accounts`).
+	pub(super) fn user_grants(&self, access: Arc<dyn AccessControl>) -> UserGrants {
+		UserGrants::new(UserGrantsPorts {
+			access,
+			clients: self.clients.clone(),
+			grants: self.storage.grants.clone(),
+			uow: self.storage.uow.clone(),
+			clock: self.clock.clone(),
+		})
+	}
+
 	/// The screen and the APIs.
 	pub(super) fn router(
 		&self,
@@ -204,13 +217,7 @@ impl ConsentAndGrants {
 				uow: uow.clone(),
 				clock: clock.clone(),
 			}),
-			UserGrants::new(UserGrantsPorts {
-				access: access.clone(),
-				clients: clients.clone(),
-				grants: grants.clone(),
-				uow: uow.clone(),
-				clock: clock.clone(),
-			}),
+			self.user_grants(access.clone()),
 			AdminGrants::new(AdminGrantsPorts {
 				access,
 				clients: clients.clone(),

@@ -25,6 +25,15 @@ pub enum EmailContent {
 	/// Un administrador borró la cuenta: cuándo se eliminan los datos, sin
 	/// enlace para cancelarlo (FR-077, FR-079).
 	AccountDeletionNotice { due_at: Timestamp },
+	/// Código para verificar el correo nuevo de una cuenta (FR-024).
+	EmailChangeCode { code: SecretText },
+	/// Alguien quiso usar el correo de esta cuenta en la suya (FR-026).
+	EmailTakenNotice,
+	/// Al correo anterior: la cuenta ya usa otro (FR-086).
+	EmailChangedNotice,
+	/// La persona borró su cuenta: cuándo se eliminan los datos y el enlace
+	/// para cancelarlo (FR-031).
+	OwnDeletionNotice { due_at: Timestamp, link: SecretText },
 }
 
 #[derive(Debug, Clone)]

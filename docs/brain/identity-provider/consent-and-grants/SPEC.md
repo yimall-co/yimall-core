@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.3.2 |
+| Versión | 0.4.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md) v0.6.1, [SPEC de authentication](../authentication/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 9396](https://www.rfc-editor.org/rfc/rfc9396), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
@@ -220,6 +220,7 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA, sin 
 | FR-028 | Cuando un usuario con access token válido según FR-026 pida revocar su concesión para un `client_id`, el servicio de consentimiento deberá revocar esa concesión (FR-035) y responder con código 204. | BR-006. | prueba |
 | FR-029 | Si el usuario pide revocar una concesión que no existe para su `sub` y ese `client_id`, entonces la API del usuario final deberá responder con código 404 y el error `not_found`. | Errores de API. | prueba |
 | FR-030 | La API del usuario final deberá operar solo sobre las concesiones del `sub` del access token presentado. | BR-012. | prueba |
+| FR-057 | Si el access token presentado a la API del usuario final se emitió para un cliente que no es `propio`, entonces el servicio de consentimiento deberá responder con código 403 y el error `forbidden` sin ejecutar la operación. | BR-012; Usuario, 2027-01-01. | prueba |
 
 ### 10.5 API de administración
 
@@ -293,7 +294,7 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA, sin 
 | BR-009 | El parámetro `resource` (RFC 8707) no forma parte del consentimiento ni de la concesión; lo valida `authorization`. | FR-001 | Usuario, 2026-12-06 |
 | BR-010 | Los claims pedidos con el parámetro `claims` se muestran, se aceptan y se guardan igual que los scopes; un claim que no está en la concesión cuenta como nuevo. | FR-001, FR-003, FR-004, FR-015 | Usuario, 2026-12-06 |
 | BR-011 | El servicio de consentimiento falla cerrado: espera 2 segundos a cada dependencia y, si no responde, no concede, no guarda y no revoca. Los avisos que envía se reintentan hasta confirmarse. | FR-036, FR-045 a FR-047 | Usuario, 2026-12-06 |
-| BR-012 | El usuario final solo ve y revoca sus propias concesiones, con un access token activo según la introspección de `authorization` (RFC 7662) y una cuenta activa. No se exige un scope concreto. | FR-026 a FR-030 | Usuario, 2026-12-06 |
+| BR-012 | El usuario final solo ve y revoca sus propias concesiones, con un access token activo según la introspección de `authorization` (RFC 7662) y una cuenta activa. El token debe haberse emitido para un cliente `propio`: una aplicación de terceros no ve ni retira los accesos del usuario. No se exige un scope concreto. | FR-026 a FR-030, FR-057 | Usuario, 2026-12-06; Usuario, 2027-01-01 |
 | BR-013 | La API de administración exige una cuenta administradora activa con `acr` `mfa` (BR-021 de `identity-and-accounts`; RFC 9470) y usa los errores de BR-019 de `authorization`. | FR-031 a FR-034 | Usuario, 2026-12-06 |
 | BR-014 | Contrato con `authorization`: (1) consulta síncrona de la decisión; (2) si es `requerido` y no hay `prompt=none`, `authorization` redirige el navegador a la pantalla con el id opaco de la solicitud pendiente (mismo patrón que BR-019 de `authentication`); (3) la pantalla redirige de vuelta a `authorization` con el id; (4) `authorization` lee el resultado por el id. | FR-001, FR-010, FR-019 a FR-021 | Usuario, 2026-12-06 (responde la OQ-014 de `authorization`) |
 | BR-015 | El resultado de consentimiento está ligado al id de la solicitud pendiente, se puede leer varias veces hasta que la solicitud expire (10 minutos, BR-026 de `authorization`) y la primera decisión del usuario es definitiva. Una solicitud expirada o inexistente no tiene resultado (`no_encontrado`). | FR-019 a FR-021, FR-023, FR-053 | Usuario, 2026-12-06 |
@@ -524,7 +525,7 @@ Normas de referencia para este contexto:
 | FR-005, FR-006, FR-016, BR-005 | [US-003](user-stories/US-003-prompt-consent-and-offline-access.md) | cubierto |
 | FR-010 a FR-015, FR-022, FR-045, BR-004 | [US-004](user-stories/US-004-consent-screen.md) | cubierto |
 | FR-017 a FR-021, FR-023, FR-025, FR-053, BR-001, BR-003, BR-015 | [US-005](user-stories/US-005-accept-or-reject-consent.md) | cubierto |
-| FR-026 a FR-030, FR-035 a FR-037, FR-047, BR-006, BR-012 | [US-006](user-stories/US-006-end-user-grant-management.md) | cubierto |
+| FR-026 a FR-030, FR-035 a FR-037, FR-047, FR-057, BR-006, BR-012 | [US-006](user-stories/US-006-end-user-grant-management.md) | cubierto |
 | FR-031 a FR-034, BR-013 | [US-007](user-stories/US-007-admin-grant-query-and-revocation.md) | cubierto |
 | FR-038, FR-039, FR-043, BR-007 | [US-008](user-stories/US-008-account-lifecycle-notices.md) | cubierto |
 | FR-040 a FR-042, FR-051, FR-052 | [US-009](user-stories/US-009-client-lifecycle-notices.md) | cubierto |
@@ -554,3 +555,4 @@ Normas de referencia para este contexto:
 | 0.3.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-054 (publicación de los eventos de revocación, recorte por cambio de confianza y eliminación por cuenta borrada por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-055 (consulta de pertenencia), FR-056 (cabeceras de seguridad comunes, compatibles con NFR-008) y BR-017 a BR-019. `audit-and-security` añadido como actor y dependencia. Actualizados glosario, casos límite, interfaces, entrega y trazabilidad; añadida US-013 | Usuario y Claude |
 | 0.3.1 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
 | 0.3.2 | 2027-01-01 | El usuario aprueba US-013, ya implementada (pasa a `ready`; Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |
+| 0.4.0 | 2027-01-01 | Añadido FR-057 y modificada BR-012: la API del usuario final solo acepta access tokens de clientes `propio`. Hasta ahora, cualquier cliente de terceros con `openid` podía listar y revocar todas las concesiones del usuario (Usuario, 2027-01-01). | Usuario y Claude |

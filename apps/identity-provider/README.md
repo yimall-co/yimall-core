@@ -132,7 +132,7 @@ IDP_SMTP_ALLOW_PLAINTEXT=true
 
 ### Probar OpenID Connect y OAuth 2.0 completos
 
-1. Con el IdP en marcha, `python scripts/register_dev_clients.py` registra un resource server y una aplicación web. Copia en `.env.local` las dos variables `IDP_AUTHZ_*` que imprime y recrea o reinicia el IdP (`docker compose up -d server`).
+1. Con el IdP en marcha, `python scripts/register_dev_clients.py` registra un resource server, una aplicación web y el cliente de «Mi cuenta». Copia en `.env.local` las variables `IDP_AUTHZ_*` e `IDP_ACCOUNT_PAGES_CLIENT_ID` que imprime y recrea o reinicia el IdP (`docker compose up -d server`).
 2. `python scripts/oidc_flow.py --client-id <aplicación web>` recorre alta, código por correo, `authorize` con PKCE, inicio de sesión, segundo factor por correo, consentimiento, `token`, `userinfo`, refresh y revocación. Pide el secreto del cliente.
 3. Para hacerlo a mano en el navegador, `python scripts/oidc_flow.py` sin argumentos solo crea y verifica una cuenta (el autorregistro aún no tiene pantalla) e imprime sus credenciales; los códigos se leen en Mailpit.
 
@@ -156,6 +156,10 @@ docker compose run --rm server /bin/server grant-first-admin persona@ejemplo.co
 
 5. Al iniciar sesión con `acr_values=mfa` inscribe su segundo factor. A los demás administradores los nombra con `PUT /admin/accounts/{sub}/admin-role`.
 
+### Mi cuenta
+
+Las páginas `/account` son un cliente OpenID Connect del propio IdP: público, `propio`, con PKCE, `scope` `openid` y `redirect_uri` `<IDP_ISSUER>/account/callback`. `scripts/register_dev_clients.py` lo registra; su `client_id` va en `IDP_ACCOUNT_PAGES_CLIENT_ID`. Sin esa variable, o sin `authorization`, las páginas no existen.
+
 ### Variables de entorno
 
 | Variable | Obligatoria | Descripción |
@@ -170,6 +174,7 @@ docker compose run --rm server /bin/server grant-first-admin persona@ejemplo.co
 | `IDP_SMTP_FROM` | con `IDP_SMTP_URL` | Remitente: `Yimall <no-responder@yimall.co>`. |
 | `IDP_SMTP_ALLOW_PLAINTEXT` | no | `true` admite un servidor sin TLS obligatorio. Solo para desarrollo: los códigos viajan en claro. |
 | `IDP_ISSUER` | sí | URL pública `https` del Identity Provider, sin consulta ni fragmento (p. ej. `https://idp.yimall.co`). Es el `issuer` del descubrimiento y de ella sale el `jwks_uri` (`<IDP_ISSUER>/jwks.json`). Ausente o inválida: el binario no arranca. |
+| `IDP_ACCOUNT_PAGES_CLIENT_ID` | no | `client_id` de «Mi cuenta» (ver «Mi cuenta»). Sin ella no se sirven las páginas `/account`. |
 | `IDP_KEY_MASTER_KEY` | no (ver modo degradado) | Clave maestra de 32 bytes en base64 (`openssl rand -base64 32`) con la que se cifra el material privado (AES-256-GCM). Ausente o inválida: **modo degradado** (ver abajo), no error de arranque. Nunca se imprime. |
 
 ```bash
@@ -304,7 +309,7 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 
 ## `identity-and-accounts`
 
-Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (10 migraciones: cuentas, verificaciones y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
+Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (11 migraciones: cuentas, verificaciones, cambios de correo y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
 
 ### Rutas (todas con `no-store` y las cabeceras comunes)
 
@@ -314,22 +319,31 @@ Cuentas de personas: autorregistro con verificación de correo, verificación de
 | `PUT` y `DELETE /admin/accounts/{sub}/admin-role` | administrador: otorga o retira el rol `admin` a otra cuenta activa, 204. Cuenta no activa → 409 `invalid_state_transition`; a sí mismo o al último administrador activo → 409 `conflict` |
 | `POST /admin/accounts/{sub}/deactivate`, `/reactivate` y `/cancel-deletion`; `DELETE /admin/accounts/{sub}` | administrador: 200 con `sub`, `state` y `deletion_due_at` (segundos Unix o `null`). Borrar da 30 días de gracia; una cuenta pendiente se elimina al instante. Estado que no lo permite → 409 `invalid_state_transition`; desactivarse o borrarse a sí mismo, o al último administrador activo → 409 `conflict`; inexistente o borrada → 404 |
 | `GET /admin/accounts/audit-events` | administrador: filtros `type`, `sub`, `ip`, `from`, `to`; más reciente primero; páginas de 100 con `?page=N` y `has_more`; cada consulta se audita (`audit_queried`) y, si no puede auditarse, responde 503 sin datos |
+| `GET /account`, `POST /account/profile` | la persona, con su sesión: sus datos y las aplicaciones con acceso |
+| `GET` y `POST /account/email` y `/account/email/code`, `POST /account/email/resend` | la persona: cambio de correo con código |
+| `GET` y `POST /account/password` | la persona: cambia la contraseña y cierra todas sus sesiones |
+| `GET` y `POST /account/deletion` | la persona: borra su cuenta. Un administrador ve por qué no puede (409) |
+| `GET` y `POST /account/deletion/cancel` | quien tenga el enlace del correo; abrirlo no cancela, hay que confirmarlo |
+| `POST /account/applications/revoke` | la persona: retira el acceso de una aplicación |
+| `GET /account/callback`, `GET /account/style.css` | vuelta de `authorization`; hoja de estilos |
+
+La sesión de `/account` es el access token, en la cookie `__Host-idp_account`: se comprueba en cada petición y dura 15 minutos; se renueva sin pedir credenciales mientras siga abierta la sesión de `authentication`. Pedir el cambio de correo, cambiar la contraseña y borrar la cuenta exigen una autenticación de 300 segundos o menos, con el segundo factor si la cuenta tiene uno.
 
 Los casos de uso de credenciales, consulta de cuentas y factores no tienen ruta HTTP: son puertos de entrada en proceso para `authentication` y `authorization` (`IdentityAdapters::verify_credentials()`, `query_account()`, `verify_totp()`…).
 
 ### Eventos publicados (ADR-004, FR-107)
 
-En la misma transacción que el hecho se escriben la auditoría local y el mensaje del `outbox` con estos literales: `admin_role_granted`, `admin_role_revoked`, `account_deactivated`, `account_reactivated`, `account_deletion_requested`, `account_deletion_canceled`, `account_deleted`, `account_registered`, `email_verified`, `registration_code_sent`, `registration_code_failed`, `second_factor_enrolled`, `second_factor_confirmed`, `backup_codes_generated`, `backup_code_used`, `totp_verified`, `totp_rejected`, `credentials_verified`, `credentials_rejected`, `account_queried`. La carga útil de primer nivel lleva `event_type`, `sub`, `actor`, `occurred_at` y, si se conocen, `ip` y `user_agent` (saneado, ≤ 256 caracteres); nunca perfil, credenciales, códigos ni secretos. El identificador único del evento es el `event_id` que asigna el `outbox` (se guarda también como `source_event_id` en la auditoría). `audit_queried` (consulta del administrador) es solo local: no se publica. Un relay propio entrega al suscriptor de copia central de `audit-and-security` (origen `identity-and-accounts`).
+En la misma transacción que el hecho se escriben la auditoría local y el mensaje del `outbox` con estos literales: `admin_role_granted`, `admin_role_revoked`, `account_deactivated`, `account_reactivated`, `account_deletion_requested`, `account_deletion_canceled`, `account_deleted`, `account_registered`, `email_verified`, `registration_code_sent`, `registration_code_failed`, `second_factor_enrolled`, `second_factor_confirmed`, `backup_codes_generated`, `backup_code_used`, `email_changed`, `password_changed`, `totp_verified`, `totp_rejected`, `credentials_verified`, `credentials_rejected`, `account_queried`. La carga útil de primer nivel lleva `event_type`, `sub`, `actor`, `occurred_at` y, si se conocen, `ip` y `user_agent` (saneado, ≤ 256 caracteres); nunca perfil, credenciales, códigos ni secretos. El identificador único del evento es el `event_id` que asigna el `outbox` (se guarda también como `source_event_id` en la auditoría). `audit_queried` (consulta del administrador) y `profile_updated` son solo locales: no se publican. Un relay propio entrega al suscriptor de copia central de `audit-and-security` (origen `identity-and-accounts`).
 
 Las lecturas y los rechazos (`credentials_*`, `totp_rejected`, `account_queried`) se auditan en una transacción mínima y, si eso falla, **no se niega el acceso** (se registra sin datos); las escrituras (alta, verificación, factores, código aceptado) fallan si no se puede dejar el evento.
 
 ### Variables
 
-`IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ACCOUNTS_TOTP_KEY` (opcional; sin ella el TOTP falla cerrado), `IDP_PASSWORD_ARGON2_MEMORY_KIB` / `_ITERATIONS` / `_PARALLELISM`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS`, `IDP_SMTP_*` (ver «Ejecutar»). Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
+`IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ACCOUNTS_TOTP_KEY` (opcional; sin ella el TOTP falla cerrado), `IDP_PASSWORD_ARGON2_MEMORY_KIB` / `_ITERATIONS` / `_PARALLELISM`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS`, `IDP_ACCOUNT_PAGES_CLIENT_ID`, `IDP_SMTP_*` (ver «Ejecutar»). Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
 
 ### Tareas periódicas
 
-Relay del `outbox` (una tarea por instancia), limpieza de intentos, envíos y verificaciones vencidos, y eliminación de los datos de las cuentas cuya gracia terminó (FR-034). Se apagan con el cierre ordenado del servidor. `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` admite como máximo 43200 (12 horas), para eliminar los datos dentro de las 24 horas.
+Relay del `outbox` (una tarea por instancia), limpieza de intentos, envíos, verificaciones y cambios de correo vencidos, y eliminación de los datos de las cuentas cuya gracia terminó (FR-034). Se apagan con el cierre ordenado del servidor. `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` admite como máximo 43200 (12 horas), para eliminar los datos dentro de las 24 horas.
 
 Al eliminar los datos se borra la fila de `accounts` con sus factores y códigos; en `erased_accounts` quedan solo el `sub` y la aceptación de los términos.
 
@@ -337,11 +351,24 @@ Al eliminar los datos se borra la fila de `accounts` con sus factores y códigos
 
 Al desactivar, borrar o eliminar una cuenta, el relay avisa a `authorization` (revoca sus tokens), a `authentication` (cierra sus sesiones) y a `consent-and-grants` (elimina sus concesiones, solo con la cuenta eliminada). Reintenta solo a quien no confirmó, a 1 segundo y duplicando hasta 5 minutos; mientras tanto retiene los eventos posteriores de esa cuenta para todos.
 
+Al cambiar la contraseña, el mismo relay pide a `authentication` cerrar todas las sesiones de la cuenta, y `authentication` avisa a la persona por correo.
+
+### Contraseñas filtradas (FR-082)
+
+Una contraseña nueva se rechaza si está en la lista local o en la API de `IDP_AUTHN_HIBP_URL`, cuando está configurada; si la API no responde en 2 segundos, decide la lista local. Esa lista va dentro del binario y se genera en cada versión desde una lista pública ya descargada:
+
+```bash
+python scripts/build_leaked_passwords.py lista-publica.txt --source <URL>
+```
+
+La actual es provisional, escrita a mano.
+
 ### Desviaciones provisionales y pendientes
 
 - `second_factor_enrolled`/`second_factor_confirmed`/`backup_codes_generated` se señalan a SSF como cambio de credencial `totp` (`CredentialType` no distingue factor por correo ni códigos de respaldo); los `credentials_rejected` y `totp_rejected` alimentan la detección de «una IP, muchas cuentas»/«una cuenta, muchas IP», pero el selector de inicios fallidos admite un solo origen, así que los fallos de `authentication` no se cuentan junto con ellos.
 - Un código de respaldo rechazado no tiene literal en el catálogo y no se audita ni se cuenta.
-- Sin probar: NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
+- La foto de perfil (US-005) no se guarda: espera un almacén de objetos ([IDP-ADR-001](../../docs/adr/identity-provider/IDP-ADR-001-store-profile-pictures-in-an-object-store.md), propuesto). El autorregistro sigue sin pantalla.
+- Sin probar: «Mi cuenta» en un navegador real y su accesibilidad con herramientas; NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
 
 ## `authentication`
 
@@ -451,7 +478,7 @@ Pide el consentimiento del usuario para los clientes de terceros, guarda una con
 | --- | --- |
 | `GET`/`POST /consent/requests/{id}` | navegador del usuario, con su sesión (`decision=accept` o `reject`, con token CSRF) |
 | `GET /consent/style.css` | pública |
-| `GET /consent/grants` (`?page=N`), `DELETE /consent/grants/{client_id}` | usuario final (access token dirigido a este Identity Provider) |
+| `GET /consent/grants` (`?page=N`), `DELETE /consent/grants/{client_id}` | usuario final (access token dirigido a este Identity Provider y emitido para un cliente `propio`; otro → 403) |
 | `GET /admin/consent/grants` (`sub`, `client_id` o ambos; `?page=N`) | administrador (access token con `acr=mfa`; **no** `IDP_ADMIN_TOKEN`) |
 | `DELETE /admin/consent/grants/{sub}/{client_id}` | administrador, igual que arriba |
 | `GET /admin/consent/audit-events` | administrador, igual que arriba |
