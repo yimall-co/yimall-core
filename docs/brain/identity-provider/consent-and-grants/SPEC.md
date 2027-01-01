@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.3.1 |
+| Versión | 0.3.2 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-09 |
+| Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md) v0.6.1, [SPEC de authentication](../authentication/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 9396](https://www.rfc-editor.org/rfc/rfc9396), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
@@ -553,3 +553,4 @@ Normas de referencia para este contexto:
 | 0.2.1 | 2026-12-06 | Sección 16: registrados los cambios aplicados en `authorization` v0.7.0, `authentication` v0.9.0, `client-registry` v0.9.0 e `identity-and-accounts` v0.8.0. Sin cambios de comportamiento. | Usuario y Claude |
 | 0.3.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-054 (publicación de los eventos de revocación, recorte por cambio de confianza y eliminación por cuenta borrada por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-055 (consulta de pertenencia), FR-056 (cabeceras de seguridad comunes, compatibles con NFR-008) y BR-017 a BR-019. `audit-and-security` añadido como actor y dependencia. Actualizados glosario, casos límite, interfaces, entrega y trazabilidad; añadida US-013 | Usuario y Claude |
 | 0.3.1 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
+| 0.3.2 | 2027-01-01 | El usuario aprueba US-013, ya implementada (pasa a `ready`; Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |

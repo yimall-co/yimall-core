@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (creada el 2026-12-06; pendiente de aprobación) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-105 |
 | Depende de | [US-006](US-006-session-lifecycle.md) |
@@ -92,7 +92,7 @@ N/A — interfaz interna sin pantalla. La página de error la muestra `consent-a
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

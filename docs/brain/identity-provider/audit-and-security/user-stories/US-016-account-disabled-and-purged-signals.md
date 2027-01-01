@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-054, FR-055, FR-080, FR-081, BR-016, BR-023 |
+| Requisitos cubiertos | FR-054, FR-055, FR-080, FR-081, FR-087, BR-016, BR-023 |
 | Depende de | US-014 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Se disparan con el evento de revocación de `authorization` con causa «baja de la cuenta», que indica el estado alcanzado: `desactivada`, `en borrado` o `borrada` (FR-140 de `authorization`). Una revocación con esa causa sin estado, originada por un cierre de sesión de `authentication`, no genera ninguna señal `account-*` (responde OQ-018 de `authorization`, Usuario, 2026-12-08). `desactivada` → `account-disabled` a los `client_id` del evento (FR-054); `en borrado` → `account-disabled` a los `client_id` del evento, que se guardan (FR-080); `borrada` → `account-purged` a los `client_id` guardados y a los del evento (FR-055). La cancelación del borrado genera `account-enabled` para los destinatarios por consulta de pertenencia (FR-081). Nunca se consulta a `consent-and-grants` para `account-purged`. Reglas de BR-023 (responde OQ-008).
+Se disparan con el evento de revocación de `authorization` con causa «baja de la cuenta», que indica el estado alcanzado: `desactivada`, `en borrado` o `borrada` (FR-140 de `authorization`). Una revocación con esa causa sin estado, originada por un cierre de sesión de `authentication`, no genera ninguna señal `account-*` (responde OQ-018 de `authorization`, Usuario, 2026-12-08). `desactivada` → `account-disabled` a los `client_id` del evento, que se guardan (FR-054); `en borrado` → `account-disabled` a los `client_id` del evento, que se guardan (FR-080); `borrada` → `account-purged` a los `client_id` guardados y a los del evento (FR-055). Como al pasar a `en borrado` ya se revocaron los tokens, la eliminación de los datos la avisa `identity-and-accounts` con su propio evento: `account-purged` a los `client_id` guardados (FR-087; Usuario, 2027-01-01). La cancelación del borrado genera `account-enabled` para los destinatarios por consulta de pertenencia, salvo que la cuenta vuelva a `desactivada` (FR-081). Nunca se consulta a `consent-and-grants` para `account-purged`. Reglas de BR-023 (responde OQ-008).
 
 ## Criterios de aceptación
 
@@ -30,6 +30,13 @@ Característica: account-disabled y account-purged
 	Escenario: Cuenta desactivada
 		Cuando el servicio de seguridad guarda una revocación de "authorization" con causa "baja de la cuenta", indicación "desactivada", "sub" "7f3c…" y "client_id" "app-fletes"
 		Entonces se genera un SET "account-disabled" para "app-fletes" con sujeto "7f3c…"
+
+	@FR-054 @FR-087 @BR-023
+	Escenario: La cuenta se desactiva y después se borra
+		Dado que al pasar "7f3c…" a "desactivada" se guardó "app-fletes"
+		Y al pasar a "en borrado" ya no tenía tokens que revocar
+		Cuando el servicio de seguridad guarda el evento de "identity-and-accounts" de eliminación de los datos de "7f3c…"
+		Entonces se genera un SET "account-purged" para "app-fletes" con sujeto "7f3c…"
 
 	@FR-055 @BR-016
 	Escenario: Cuenta borrada
@@ -49,18 +56,26 @@ Característica: account-disabled y account-purged
 		Entonces se genera un SET "account-disabled" para "app-fletes" con sujeto "7f3c…"
 		Y "app-fletes" queda guardado como destinatario de "7f3c…"
 
-	@FR-055 @FR-080 @BR-023
+	@FR-087 @FR-080 @BR-023
 	Escenario: El borrado definitivo llega a los clientes guardados
 		Dado que al pasar "7f3c…" a "en borrado" se guardó "app-fletes"
-		Cuando el servicio de seguridad guarda la revocación por "baja de la cuenta" con indicación "borrada" para "7f3c…" sin ningún "client_id"
+		Cuando el servicio de seguridad guarda el evento de "identity-and-accounts" de eliminación de los datos de "7f3c…"
 		Entonces se genera un SET "account-purged" para "app-fletes" con sujeto "7f3c…"
+		Y "app-fletes" deja de estar guardado para "7f3c…"
 
 	@FR-081 @BR-023
 	Escenario: Se cancela el borrado
 		Dado que "app-fletes" tiene un stream que pide "account-enabled"
 		Y "7f3c…" tiene una concesión en "app-fletes"
-		Cuando el servicio de seguridad guarda el evento de "identity-and-accounts" de cancelación del borrado de "7f3c…"
+		Cuando el servicio de seguridad guarda el evento de "identity-and-accounts" de cancelación del borrado de "7f3c…", que volvió a "activa"
 		Entonces se genera un SET "account-enabled" para "app-fletes" con sujeto "7f3c…"
+
+	@FR-081 @BR-023
+	Escenario: Se cancela el borrado de una cuenta desactivada
+		Dado que "app-fletes" tiene un stream que pide "account-enabled"
+		Y "7f3c…" tiene una concesión en "app-fletes"
+		Cuando el servicio de seguridad guarda el evento de "identity-and-accounts" de cancelación del borrado de "7f3c…", que volvió a "desactivada"
+		Entonces no se genera ningún SET
 
 	Escenario: Revocación por cierre de sesión sin estado de la cuenta
 		Dado que "app-fletes" tiene un stream que pide "account-disabled" y "account-purged"
@@ -82,7 +97,8 @@ N/A — interfaz entre sistemas, sin pantalla.
 | Campo / endpoint / mensaje | Validación / formato | Notas |
 |---|---|---|
 | Evento de revocación «baja de la cuenta» | estado alcanzado `desactivada` \| `en borrado` \| `borrada`; pares (`sub`, `client_id`) | FR-140 de `authorization` |
-| `client_id` guardados por cuenta en borrado | `sub` → conjunto de `client_id` | FR-080 |
+| Evento de cancelación del borrado | estado al que volvió: `activa` \| `desactivada` | FR-107 de `identity-and-accounts` |
+| `client_id` guardados por cuenta desactivada o en borrado | `sub` → conjunto de `client_id` | FR-054, FR-080 |
 
 ## Fuera del alcance de esta historia
 
@@ -107,7 +123,7 @@ N/A — interfaz entre sistemas, sin pantalla.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

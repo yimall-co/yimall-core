@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | `draft` (creada el 2026-12-07; pendiente de aprobación) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-054, FR-055, FR-056, BR-017, BR-018, BR-019 |
 | Depende de | [US-006](US-006-end-user-grant-management.md), [US-009](US-009-client-lifecycle-notices.md) |
@@ -111,7 +111,7 @@ Las cabeceras no cambian lo que el usuario ve en la pantalla de consentimiento.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

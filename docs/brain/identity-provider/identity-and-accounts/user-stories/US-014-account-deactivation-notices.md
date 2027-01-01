@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-12-06; FR-049 y BR-019 modificados el 2026-12-06 para incluir a `consent-and-grants`, pendiente de re-aprobación) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-049, FR-050, BR-019 |
 | Depende de | [US-013](US-013-account-data-for-authorization.md) |
@@ -91,7 +91,7 @@ N/A — interfaz interna sin pantalla.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto (2026-12-06). Pendiente de re-aprobación por el cambio de FR-049 y BR-019 (2026-12-06).
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

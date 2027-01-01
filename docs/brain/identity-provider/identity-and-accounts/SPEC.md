@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.10.0 |
+| Versión | 0.11.0 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2026-12-16 |
+| Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
@@ -330,7 +330,7 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-107 | Cuando el servicio de cuentas registre un evento de auditoría de cambio de correo, contraseña, factor, estado o rol, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. | BR-033; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); los cambios de contraseña, factor y estado (incluidas la reactivación y la cancelación del borrado) originan señales en FR-053, FR-056 y FR-081 de ese contexto; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado). | prueba |
+| FR-107 | Cuando el servicio de cuentas registre un evento de auditoría de cambio de correo, contraseña, factor, estado o rol, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. El evento de cancelación del borrado deberá indicar el estado al que volvió la cuenta: `activa` o `desactivada`. | BR-033; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); los cambios de contraseña, factor y estado (incluidas la reactivación, la cancelación del borrado y la eliminación de los datos) originan señales en FR-053, FR-056, FR-081 y FR-087 de ese contexto (Usuario, 2027-01-01); [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado). | prueba |
 | FR-108 | El servicio de cuentas deberá incluir en todas sus respuestas HTTP las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-034; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
 
 ## 11. Reglas de negocio y flujos
@@ -773,3 +773,4 @@ sequenceDiagram
 | 0.9.0 | 2026-12-07 | Cambios exigidos por el SPEC de `audit-and-security` v0.2.0 (sección 16 de ese contexto; Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)): añadidos FR-107 (publicación de los eventos de cambio de correo, contraseña, factor, estado y rol por el `EventBus` con Transactional Outbox, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Propuesto), FR-108 (cabeceras de seguridad comunes), BR-033 y BR-034. `audit-and-security` añadido al actor «Contextos con API de administración» (FR-062 y FR-095; FR-008 de ese contexto) y como actor interno. Actualizados glosario, dependencias, casos límite, interfaces, entrega y trazabilidad; añadida US-025; US-017 cita a `audit-and-security` sin cambio de requisitos | Usuario y Claude |
 | 0.9.1 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
 | 0.10.0 | 2026-12-16 | La inscripción TOTP pasa a este contexto: genera y guarda el secreto pendiente y confirma el primer código (Usuario, 2026-12-16; alinea con `authentication` v0.11.0). Añadidos FR-127 a FR-130; modificados FR-041 y BR-029. US-012 re-aprobada el 2026-12-16 | Usuario y Claude |
+| 0.11.0 | 2027-01-01 | Modificado FR-107: el evento de cancelación del borrado indica el estado al que volvió la cuenta, para FR-081 de `audit-and-security` v0.3.0. El usuario aprueba US-014, ya implementada (pasa a `ready`; Usuario, 2027-01-01). | Usuario y Claude |

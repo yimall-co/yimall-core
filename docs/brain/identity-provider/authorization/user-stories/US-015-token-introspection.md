@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (era `ready`; BR-017, FR-095 y FR-097 modificados y FR-137 añadido el 2026-12-06; BR-017 y FR-137 modificados el 2026-12-07 para cubrir a `audit-and-security`; pendiente de re-aprobación) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-094, FR-095, FR-096, FR-097, FR-137, BR-012, BR-013, BR-014, BR-017 |
 | Depende de | US-008, US-012 |
@@ -120,7 +120,7 @@ N/A — es una API.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto (2026-11-24). Pendiente de re-aprobación por los cambios de BR-017 (2026-12-06 y 2026-12-07).
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (OQ-035 respondida el 2026-12-08; pendiente de aprobación del usuario) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-100, FR-101, FR-107, FR-021, FR-037, BR-002, BR-003, BR-021 |
 | Depende de | [US-001](US-001-open-registration.md), [US-002](US-002-grant-and-response-types.md), [US-005](US-005-scope-trimming.md), [US-012](US-012-update-client-registration.md) |
@@ -112,7 +112,7 @@ N/A — API de registro, sin interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

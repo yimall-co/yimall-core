@@ -46,6 +46,17 @@ Característica: Integración con audit-and-security
 			| cambio de rol                           |
 
 	@FR-107 @BR-033
+	Esquema del escenario: La cancelación del borrado indica a qué estado volvió la cuenta
+		Dado que la cuenta estaba "<antes>" cuando se borró
+		Cuando se cancela el borrado
+		Entonces el evento publicado indica el estado "<antes>"
+
+		Ejemplos:
+			| antes       |
+			| activa      |
+			| desactivada |
+
+	@FR-107 @BR-033
 	Escenario: Un evento confirmado no se pierde si el proceso termina antes de entregarlo
 		Dado que el usuario cambió su contraseña y la transacción se confirmó
 		Y el proceso terminó antes de entregar el evento
