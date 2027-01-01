@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildContactEmail } from "@/features/contact/email";
+import { buildContactEmail } from "features/contact/actions/email";
 
 describe("contact email (US-007, WEB-ADR-012)", () => {
 	const contact = {
-		service: "content",
+		service: "content" as const,
 		name: "Ana",
 		message: "Un video de producto.",
 		email: "ana@ejemplo.com",

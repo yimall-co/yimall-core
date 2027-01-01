@@ -27,8 +27,8 @@ Característica: Navegación y pie
 	Escenario: Navegación con las secciones publicadas
 		Dado que no hay casos ni productos publicados
 		Cuando la persona abre cualquier página
-		Entonces la navegación muestra el elemento distintivo, "Servicios", el cambio de idioma y "Cuéntanos tu proyecto"
-		Y no muestra "Trabajo" ni "Productos"
+		Entonces la navegación muestra el elemento distintivo, el cambio de idioma y "Cuéntanos tu proyecto"
+		Y no muestra "Servicios", "Trabajo" ni "Productos"
 
 	@FR-008
 	Escenario: Menú en la presentación móvil

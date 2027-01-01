@@ -2,13 +2,13 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Aceptado |
+| Estado | Sustituido por [WEB-ADR-017](WEB-ADR-017-play-the-brand-intro-on-tablet-and-desktop-only.md) |
 | Fecha | 2026-12-31 |
 | Propietario | `briancastro-bc` |
 | Interesados | — |
 | Prevalece sobre | — |
 | Sustituye a | — |
-| Sustituido por | — |
+| Sustituido por | [WEB-ADR-017](WEB-ADR-017-play-the-brand-intro-on-tablet-and-desktop-only.md) |
 | Relacionado | [WEB-ADR-003](WEB-ADR-003-design-urls-and-content-for-search.md), [WEB-ADR-004](WEB-ADR-004-prerender-pages-and-defer-heavy-resources.md), [WEB-ADR-006](WEB-ADR-006-define-visual-and-interaction-language.md), [WEB-ADR-007](WEB-ADR-007-limit-threejs-to-a-progressive-hero.md), [DESIGN.md](../../brand/DESIGN.md), [SPEC de landing](../../brain/web/landing/SPEC.md) (US-016) |
 
 ## Contexto

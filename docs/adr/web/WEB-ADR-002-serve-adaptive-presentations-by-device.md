@@ -2,13 +2,13 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Aceptado |
+| Estado | Sustituido por [WEB-ADR-014](WEB-ADR-014-adapt-composition-to-viewport-width.md) |
 | Fecha | 2026-12-31 |
 | Propietario | `briancastro-bc` |
 | Interesados | — |
 | Prevalece sobre | — |
 | Sustituye a | — |
-| Sustituido por | — |
+| Sustituido por | [WEB-ADR-014](WEB-ADR-014-adapt-composition-to-viewport-width.md) |
 | Relacionado | [WEB-ADR-001](WEB-ADR-001-use-nextjs-app-router.md), [WEB-ADR-003](WEB-ADR-003-design-urls-and-content-for-search.md), [WEB-ADR-004](WEB-ADR-004-prerender-pages-and-defer-heavy-resources.md), [SPEC de landing](../../brain/web/landing/SPEC.md) |
 
 ## Contexto

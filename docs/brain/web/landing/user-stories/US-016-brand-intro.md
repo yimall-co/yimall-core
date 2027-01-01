@@ -15,7 +15,7 @@
 
 ## Contexto
 
-La intro muestra el logo completo una vez; después, su elemento distintivo representa a la marca en la navegación. Ver [WEB-ADR-010](../../../../adr/web/WEB-ADR-010-open-with-a-skippable-brand-intro.md).
+La intro muestra el logo completo una vez; después, su elemento distintivo representa a la marca en la navegación. Ver [WEB-ADR-017](../../../../adr/web/WEB-ADR-017-play-the-brand-intro-on-tablet-and-desktop-only.md).
 
 ## Criterios de aceptación
 
@@ -26,11 +26,19 @@ Característica: Intro de marca
 	@FR-049
 	Escenario: Primera visita
 		Dado que la persona nunca ha abierto el portal en ese navegador
+		Y una ventana de 640 px de ancho o más
 		Cuando abre "/"
 		Entonces las piezas llegan en línea recta y forman el logo completo
 		Y el elemento distintivo sale del logo y se coloca en la parte superior
 		Y el resto del logo se desvanece mientras aparece el hero
 		Y todo termina en 2,5 segundos o menos
+
+	@FR-049 @NFR-001
+	Escenario: Sin intro en el teléfono
+		Dado una ventana de menos de 640 px de ancho
+		Cuando la persona abre "/" por primera vez
+		Entonces ve directamente el hero
+		Y el pie no ofrece repetir la intro
 
 	@FR-049
 	Esquema del escenario: La intro no puede mostrarse

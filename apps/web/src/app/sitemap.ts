@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
-import { LOCALES } from "@/content/locales";
-import { pathFor, publishedRoutes } from "@/content/routes";
-import { SITE_URL } from "@/content/site";
+import { LOCALES } from "lib/i18n/constants";
+import { pathFor, publishedRoutes } from "lib/i18n/routes";
+import { SITE_URL } from "lib/content/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
 	// Legal pages stay out until their text exists (OQ-005).

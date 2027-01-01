@@ -20,23 +20,41 @@ Créalas en `.env.local` (ignorado por Git) o en Vercel. Ninguna es obligatoria 
 | `RESEND_API_KEY` | Clave del servicio de correo (WEB-ADR-012). Secreto | El formulario informa que no se envió |
 | `RESEND_FROM` | Remitente en un dominio verificado, p. ej. `Yimall <web@yimall.co>` | Igual que la anterior |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER` | Número oficial, solo dígitos con indicativo (OQ-002) | No se muestra ningún enlace de WhatsApp |
+| `BETTER_I18N_PROJECT` | `organización/proyecto` de better-i18n | Se usan `messages/es.json` y `messages/en.json` |
 | `CONTACT_DELIVERY_FAKE` | Solo en local: `accept` o `fail` reemplaza al proveedor. Se ignora en producción | Se usa el proveedor |
 
 ## Estructura
 
-| Ruta (`src/`) | Contenido |
+Sigue la de [`ym-landing`](https://github.com/yimall-co/ym-landing/tree/dev/apps/web). Los alias (`features/*`, `layouts/*`, `lib/*`, …) están en `tsconfig.json`.
+
+| Ruta | Contenido |
 | --- | --- |
-| `proxy.ts` | Elige idioma y presentación y reescribe a la variante prerenderizada |
-| `app/[locale]/[device]/` | Rutas finas: metadatos y carga de la presentación |
-| `presentations/` | Composición de cada dispositivo: navegación y ubicación |
-| `components/pages/`, `components/sections/` | Contenido de cada página, compartido entre presentaciones |
-| `content/` | Única fuente de textos, rutas, casos y productos |
-| `features/` | Contacto, intro, escena del hero, preferencias y analítica |
+| `messages/` | Textos en español e inglés |
+| `src/proxy.ts` | Elige idioma y presentación y reescribe a la variante prerenderizada |
+| `src/app/[locale]/[device]/(marketing)/` | Rutas finas: metadatos y página |
+| `src/components/pages/` | Una carpeta por página; `mobile`, `tablet` y `desktop` donde la composición cambia |
+| `src/components/layouts/` | Base (proveedores), cabecera, pie y marco público |
+| `src/components/features/` | Contacto (`actions`, `hooks`, `schema`), hero, servicios, intro, idioma y preferencias |
+| `src/components/ui/` | Primitivas compartidas |
+| `src/shared/` | Contexto de dispositivo y *hooks* |
+| `src/lib/`, `src/env/` | i18n, rutas, contenido y variables de entorno |
+
+## Agregar un idioma
+
+1. Súmalo a `LOCALES` y `LANGUAGE_NAMES` en `src/lib/i18n/constants.ts`.
+2. Crea `messages/<código>.json` (la sugerencia se escribe en ese idioma) y regístralo en `src/lib/i18n/messages.ts`.
+3. Completa sus rutas en `src/lib/i18n/routes.ts`: TypeScript señala las que falten.
+
+El menú, el pie, la sugerencia, el mapa del sitio y `hreflang` salen de esa lista.
+
+## Temas
+
+Las superficies y el texto usan `canvas`, `ink`, `ink-muted` y `card` (`globals.css`). Los colores de marca (`primary`, `neutral`, …) no cambian con el tema.
 
 ## Publicar contenido
 
-- **Caso:** agrégalo en `src/content/cases.ts` con `published: true`, en ambos idiomas y con autorización (BR-007). La sección, los enlaces, la ruta y el mapa del sitio aparecen solos.
-- **Producto:** agrégalo en `src/content/products.ts` cuando tenga nombre aprobado.
+- **Caso:** agrégalo en `src/lib/content/cases.ts` con `published: true`, en ambos idiomas y con autorización (BR-007).
+- **Producto:** agrégalo en `src/lib/content/products.ts` cuando tenga nombre aprobado.
 
 ## Antes del lanzamiento
 

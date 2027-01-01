@@ -2,12 +2,15 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { LOCALES } from "@/content/locales";
-import { SITE_URL } from "@/content/site";
-import { INIT_SCRIPT } from "@/features/preferences/init-script";
-import { DEVICES } from "@/lib/device";
-import { type PageParams, readParams } from "@/lib/params";
-import "@/app/globals.css";
+import { NextIntlClientProvider } from "next-intl";
+import { INIT_SCRIPT } from "features/preferences/init-script";
+import BaseLayout from "layouts/base";
+import { InlineScript } from "ui/inline-script";
+import { SITE_URL } from "lib/content/site";
+import { DEVICES } from "lib/device";
+import { LOCALES } from "lib/i18n/constants";
+import { type PageParams, readParams } from "lib/params";
+import "app/globals.css";
 
 const montserrat = localFont({
 	src: "../../../../public/fonts/montserrat-latin-wght.woff2",
@@ -30,17 +33,25 @@ export const metadata: Metadata = {
 	},
 	manifest: "/site.webmanifest",
 };
-export const viewport: Viewport = { themeColor: "#1C0832", viewportFit: "cover" };
+export const viewport: Viewport = {
+	viewportFit: "cover",
+	themeColor: [
+		{ media: "(prefers-color-scheme: light)", color: "#F5F1EB" },
+		{ media: "(prefers-color-scheme: dark)", color: "#1C0832" },
+	],
+};
 
 export default async function RootLayout({ children, params }: PageParams & { children: React.ReactNode }) {
 	const { locale, device } = await readParams({ params });
 	return (
 		<html lang={locale} className={montserrat.variable} data-scroll-behavior="smooth" suppressHydrationWarning>
 			<head>
-				<script dangerouslySetInnerHTML={{ __html: INIT_SCRIPT }} />
+				<InlineScript html={INIT_SCRIPT} />
 			</head>
 			<body data-device={device}>
-				{children}
+				<NextIntlClientProvider>
+					<BaseLayout device={device}>{children}</BaseLayout>
+				</NextIntlClientProvider>
 				<Analytics />
 				<SpeedInsights />
 			</body>

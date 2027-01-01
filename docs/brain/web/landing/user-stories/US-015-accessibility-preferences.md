@@ -4,7 +4,7 @@
 | --- | --- |
 | Estado | `ready` |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-043, FR-044, FR-063, NFR-007, NFR-008, NFR-009 |
+| Requisitos cubiertos | FR-043, FR-044, FR-063, NFR-007, NFR-008, NFR-009, FR-066 |
 | Depende de | US-003 |
 
 ## Historia
@@ -22,6 +22,19 @@ El portal usa vidrio, degradados y movimiento. Esta historia garantiza que ningu
 ```gherkin
 # language: es
 Característica: Accesibilidad y preferencias
+
+	@FR-066
+	Escenario: Tema según el sistema
+		Dado que la persona nunca eligió un tema
+		Y un sistema en modo oscuro
+		Cuando abre "/"
+		Entonces todo el sitio se ve en tema oscuro
+
+	@FR-066
+	Escenario: Tema elegido
+		Dado que la persona eligió "Claro"
+		Cuando vuelve a abrir el portal
+		Entonces todo el sitio se ve en tema claro
 
 	@FR-043
 	Escenario: Movimiento reducido

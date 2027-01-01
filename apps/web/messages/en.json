@@ -1,0 +1,228 @@
+{
+	"meta": {
+		"home": {
+			"title": "Yimall | Software, content and marketing in one team",
+			"description": "We build your product, tell its story and help you sell it: custom applications, video and launch marketing."
+		},
+		"software": {
+			"title": "Custom software development | Yimall",
+			"description": "Web and mobile apps, internal systems, integrations, websites and online stores built for you."
+		},
+		"content": {
+			"title": "Content and video production | Yimall",
+			"description": "Short videos, product videos, animation, scripts and copy that tell your product's story."
+		},
+		"marketing": {
+			"title": "Launch marketing and search visibility | Yimall",
+			"description": "Launch strategy, social media management and search engine optimization so people find you and choose you."
+		},
+		"privacy": {
+			"title": "Privacy policy | Yimall",
+			"description": "How Yimall handles the data you send from this site."
+		},
+		"terms": {
+			"title": "Terms of use | Yimall",
+			"description": "Terms of use of yimall.co."
+		},
+		"notFound": {
+			"title": "Page not found | Yimall",
+			"description": "The address you are looking for does not exist."
+		},
+		"socialImageAlt": "Yimall. We build your product. We tell its story. We help you sell it."
+	},
+	"cta": "Tell us about your project",
+	"nav": {
+		"label": "Main",
+		"home": "Yimall",
+		"services": "Services",
+		"work": "Work",
+		"products": "Products",
+		"menu": "Menu",
+		"close": "Close",
+		"skip": "Skip to content"
+	},
+	"preferences": {
+		"sound": "Sound",
+		"motion": "Animations",
+		"on": "on",
+		"off": "off",
+		"language": "Language"
+	},
+	"suggestion": {
+		"text": "This page is also available in English.",
+		"link": "View in English",
+		"dismiss": "Dismiss"
+	},
+	"hero": {
+		"title": [
+			"We build your product.",
+			"We tell its story.",
+			"We help you sell it."
+		],
+		"lead": "Yimall brings software, content and marketing together in one team.",
+		"seeWork": "See the work",
+		"seeServices": "See services",
+		"art": "Sample software, video and campaign inside the Yimall symbol"
+	},
+	"services": {
+		"title": "We launch your digital product",
+		"lead": "One team builds the software, produces the content and prepares the release. You can also hire each service on its own.",
+		"delivered": "What we deliver",
+		"cases": "Case studies for this service",
+		"see": "See {name}",
+		"items": {
+			"software": {
+				"name": "Software",
+				"verb": "Build",
+				"text": "We build applications and systems made for you.",
+				"deliverables": [
+					"Web and mobile applications",
+					"Internal systems",
+					"Integrations and automation",
+					"Websites and online stores"
+				]
+			},
+			"content": {
+				"name": "Content and video",
+				"verb": "Tell",
+				"text": "We tell your story with scripting, filming and editing.",
+				"deliverables": [
+					"Short videos for social media",
+					"Product videos",
+					"Animation and motion graphics",
+					"Copy and scripts"
+				]
+			},
+			"marketing": {
+				"name": "Marketing",
+				"verb": "Sell",
+				"text": "We make sure people find you and choose you.",
+				"deliverables": [
+					"Launch strategy",
+					"Social media management",
+					"Search engine optimization"
+				]
+			}
+		},
+		"launch": {
+			"name": "All three",
+			"verb": "Launch"
+		}
+	},
+	"work": {
+		"title": "Selected work",
+		"problem": "The problem",
+		"done": "What we did",
+		"result": "The result",
+		"services": "Services",
+		"ownProduct": "Our own product"
+	},
+	"products": {
+		"title": "Our products",
+		"by": "by Yimall"
+	},
+	"contact": {
+		"title": "Tell us about your project",
+		"lead": "Five short questions. With each answer, one piece gets closer.",
+		"whatsapp": "I prefer WhatsApp",
+		"step": "Step {step} of {total}",
+		"next": "Next",
+		"back": "Back",
+		"edit": "Edit",
+		"sending": "Sending…",
+		"optional": "optional",
+		"more": "Add company or phone",
+		"trap": "Leave this field empty",
+		"steps": {
+			"service": {
+				"question": "What do you want to do?",
+				"help": "Pick the closest one. We will refine it together."
+			},
+			"name": {
+				"question": "What is your name?",
+				"help": "First piece in place."
+			},
+			"message": {
+				"question": "{name}, what do you have in mind?",
+				"plain": "What do you have in mind?",
+				"help": "Two or three sentences are enough."
+			},
+			"email": {
+				"question": "Which email should we reply to?",
+				"help": "We have the idea. Almost there."
+			},
+			"review": {
+				"question": "It all fits, {name}",
+				"plain": "Review and send",
+				"help": "Review and send."
+			}
+		},
+		"fields": {
+			"service": "You want to",
+			"name": "Name",
+			"message": "Your idea",
+			"email": "We reply to",
+			"company": "Company",
+			"phone": "Phone"
+		},
+		"consent": {
+			"before": "I authorize the processing of my data under the ",
+			"link": "privacy policy",
+			"after": "."
+		},
+		"errors": {
+			"service": "Pick one option to continue.",
+			"name": "Write your name to continue.",
+			"message": "Tell us something about your idea to continue.",
+			"email": "Write the full email, for example ana@example.com.",
+			"company": "Check the company name.",
+			"phone": "Check the phone: use 7 to 15 digits, for example +57 300 123 4567.",
+			"consent": "Tick the authorization so we can send it.",
+			"tooLong": "You are {over} characters over. The maximum is {max}."
+		},
+		"failed": "Your message was not sent. We kept what you wrote: try again or write to {email}.",
+		"failedWhatsapp": "Your message was not sent. We kept what you wrote: try again, open WhatsApp or write to {email}.",
+		"sent": {
+			"label": "Sent",
+			"title": "We received your project, {name}",
+			"plain": "We received your project",
+			"text": "It reached {email}.",
+			"whatsapp": "Open WhatsApp"
+		}
+	},
+	"intro": {
+		"skip": "Skip intro",
+		"replay": "Replay the intro"
+	},
+	"footer": {
+		"privacy": "Privacy policy",
+		"terms": "Terms of use",
+		"whatsapp": "WhatsApp"
+	},
+	"legal": {
+		"pending": "This document is pending drafting and legal review. It is not in force yet.",
+		"privacy": {
+			"title": "Privacy policy",
+			"facts": [
+				"The site does not keep your contact in a database of its own: it reaches Yimall's mailbox.",
+				"Contacts that do not end in a contract are deleted from the mailbox after 12 months.",
+				"The form is delivered by the Resend email service, which processes your data to send it."
+			]
+		},
+		"terms": {
+			"title": "Terms of use",
+			"facts": []
+		}
+	},
+	"notFound": {
+		"title": "This page does not exist",
+		"text": "The address may have changed.",
+		"home": "Go to the home page"
+	},
+	"theme": {
+		"label": "Theme",
+		"system": "System",
+		"light": "Light",
+		"dark": "Dark"
+	}
+}

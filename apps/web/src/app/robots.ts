@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "@/content/site";
+import { SITE_URL } from "lib/content/site";
 
 export default function robots(): MetadataRoute.Robots {
 	// Previews are never indexed (WEB-ADR-008).

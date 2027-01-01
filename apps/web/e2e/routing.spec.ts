@@ -14,7 +14,7 @@ test.describe("routing and search visibility (US-009 to US-011)", () => {
 	}
 
 	// `next start` rewrites `Vary` on prerendered pages, dropping the value the proxy
-	// appends. To verify on a Vercel preview (open action of WEB-ADR-002).
+	// appends. To verify on a Vercel preview (risk noted in WEB-ADR-002, kept by WEB-ADR-014).
 	test.fixme("tells outer caches that the response depends on the user agent", async ({ request }) => {
 		expect((await request.get("/")).headers().vary).toContain("User-Agent");
 	});
@@ -93,7 +93,7 @@ test.describe("routing and search visibility (US-009 to US-011)", () => {
 			if (r.url().endsWith(".js") && r.url().includes("/_next/")) scripts.push(r.text().catch(() => ""));
 		});
 		await page.goto("/legal/terminos", { waitUntil: "networkidle" });
-		expect((await Promise.all(scripts)).join("")).not.toContain("sheet-viewport");
+		expect((await Promise.all(scripts)).join("")).not.toContain("data-starting-style:translate-y-full");
 	});
 
 	test("suggests the other language without redirecting (FR-031)", async ({ browser }) => {

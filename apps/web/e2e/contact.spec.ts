@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 const next = (page: Page) => page.getByRole("button", { name: "Siguiente" });
 
-const ready = (page: Page) => expect(page.locator(".stepper[data-ready]")).toBeAttached();
+const ready = (page: Page) => expect(page.locator("form[data-ready]")).toBeAttached();
 
 async function fillToReview(page: Page) {
 	await ready(page);
@@ -111,7 +111,7 @@ test.describe("on a phone", () => {
 		// The first tap can land before hydration on a loaded machine.
 		await expect(async () => {
 			await page.getByRole("button", { name: "Menú" }).first().click();
-			await expect(sheet.getByRole("link", { name: "Servicios" })).toBeVisible({ timeout: 1000 });
+			await expect(sheet.getByRole("link", { name: "Cuéntanos tu proyecto" })).toBeVisible({ timeout: 1000 });
 		}).toPass();
 		await page.keyboard.press("Escape");
 		await expect(sheet).toBeHidden();
@@ -143,6 +143,7 @@ test.describe("without JavaScript", () => {
 });
 
 test("keeps an answer typed before the page hydrates", async ({ page }) => {
+	const errors = collectErrors(page);
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
 	await page.route("**/_next/static/**/*.js", async (route) => {
@@ -155,4 +156,5 @@ test("keeps an answer typed before the page hydrates", async ({ page }) => {
 	await ready(page);
 	await next(page).click();
 	await expect(page.locator("#contact-name")).toBeFocused();
+	expect(errors).toEqual([]);
 });

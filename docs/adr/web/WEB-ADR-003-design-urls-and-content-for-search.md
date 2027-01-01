@@ -2,13 +2,13 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Aceptado |
+| Estado | Sustituido por [WEB-ADR-015](WEB-ADR-015-translate-with-better-i18n-and-remember-language.md) |
 | Fecha | 2026-12-31 |
 | Propietario | `briancastro-bc` |
 | Interesados | — |
 | Prevalece sobre | — |
 | Sustituye a | — |
-| Sustituido por | — |
+| Sustituido por | [WEB-ADR-015](WEB-ADR-015-translate-with-better-i18n-and-remember-language.md) |
 | Relacionado | [WEB-ADR-002](WEB-ADR-002-serve-adaptive-presentations-by-device.md), [WEB-ADR-004](WEB-ADR-004-prerender-pages-and-defer-heavy-resources.md), [SPEC de landing](../../brain/web/landing/SPEC.md) |
 
 ## Contexto

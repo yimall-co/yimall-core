@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createRateLimiter } from "@/features/contact/rate-limit";
-import { type ContactInput, submitContact } from "@/features/contact/submit";
+import { createRateLimiter } from "features/contact/actions/rate-limit";
+import { type ContactInput, submitContact } from "features/contact/actions/submit";
 
 const contact = {
 	service: "software",
@@ -49,7 +49,7 @@ describe("submitContact (US-007, BR-013)", () => {
 
 	it("returns field errors without delivering (FR-021)", async () => {
 		const d = deps();
-		await expect(submitContact(input({ email: "ana@" }), d)).resolves.toMatchObject({ status: "invalid", errors: { email: { code: "invalid" } } });
+		await expect(submitContact(input({ email: "ana@" }), d)).resolves.toMatchObject({ status: "invalid", errors: { email: "invalid" } });
 		expect(d.deliver).not.toHaveBeenCalled();
 	});
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { pathFor, publishedRoutes, resolvePath } from "@/content/routes";
+import { pathFor, publishedRoutes, resolvePath } from "lib/i18n/routes";
 
-describe("route table (FR-029, FR-030, WEB-ADR-003)", () => {
+describe("route table (FR-029, FR-030, WEB-ADR-015)", () => {
 	it.each([
 		["/", "es", ""],
 		["/en", "en", ""],

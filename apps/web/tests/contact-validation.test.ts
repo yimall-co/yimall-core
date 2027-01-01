@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateContact, validateField } from "@/features/contact/validation";
+import { type ContactField, contactErrors, overLimit } from "features/contact/schema";
 
 const valid = {
 	service: "software",
@@ -11,9 +11,11 @@ const valid = {
 	consent: true,
 };
 
+const errorOf = (field: ContactField, value: unknown) => contactErrors({ ...valid, [field]: value })[field];
+
 describe("contact fields (US-006, SPEC section 12)", () => {
 	it("accepts a complete contact", () => {
-		expect(validateContact(valid)).toEqual({});
+		expect(contactErrors(valid)).toEqual({});
 	});
 
 	it.each([
@@ -30,18 +32,23 @@ describe("contact fields (US-006, SPEC section 12)", () => {
 		["phone", "300-123-4567", "invalid"],
 		["consent", false, "required"],
 	] as const)("rejects %s = %s", (field, value, code) => {
-		expect(validateField(field, value)?.code).toBe(code);
+		expect(errorOf(field, value)).toBe(code);
 	});
 
 	it.each(["", "+57 300 123 4567", "3001234567"])("accepts the optional phone %s", (phone) => {
-		expect(validateField("phone", phone)).toBeNull();
+		expect(errorOf("phone", phone)).toBeUndefined();
 	});
 
 	it("says how many characters are over, without trimming the text (US-006)", () => {
-		expect(validateField("message", "a".repeat(2012))).toEqual({ code: "tooLong", over: 12, max: 2000 });
+		expect(errorOf("message", "a".repeat(2012))).toBe("tooLong");
+		expect(overLimit("message", "a".repeat(2012))).toBe(12);
 	});
 
 	it("accepts the launch offer (FR-061)", () => {
-		expect(validateField("service", "launch")).toBeNull();
+		expect(errorOf("service", "launch")).toBeUndefined();
+	});
+
+	it("treats a radio group with nothing checked as missing", () => {
+		expect(errorOf("service", null)).toBe("required");
 	});
 });

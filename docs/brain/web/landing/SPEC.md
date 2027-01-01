@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | aprobado |
-| Versión | 1.4.1 |
+| Versión | 1.8.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2026-12-31 |
 | Relacionado | [README de web](../README.md), [ADR de web](../../../adr/web/README.md), [DESIGN.md](../../../brand/DESIGN.md), [AUDIT-002](../../../audit/AUDIT-002-marca-y-sistema-visual.md), [mockups](../../../assets/web/mockups/README.md) |
@@ -166,16 +166,16 @@ El resto de los textos en inglés se aprueba antes de publicar (BR-008).
 | FR-007 | La sección de servicios deberá presentar cada línea con su pieza del símbolo, su verbo, lo que se entrega, una demostración y un enlace a su página. | Mostrar la oferta | prueba |
 | FR-062 | Cuando la persona pase el cursor sobre una celda de servicio o la toque, el portal deberá responder de forma visible, sin que haga falta esa acción para leer lo que se entrega. | Página interactiva sin información oculta | prueba |
 | FR-061 | La sección de servicios deberá presentar primero el lanzamiento de un producto digital como oferta de entrada e indicar que cada servicio se contrata también por separado. | Diferenciarse de una agencia que ofrece de todo | prueba |
-| FR-008 | El portal deberá mostrar en todas las páginas una navegación con el elemento distintivo como enlace al inicio, los enlaces a las secciones publicadas, el cambio de idioma y la acción principal. | Llegar al contacto desde cualquier punto | prueba |
+| FR-008 | El portal deberá mostrar en todas las páginas una navegación con el elemento distintivo como enlace al inicio, los enlaces a las secciones publicadas (por ahora, sin «Servicios»), el cambio de idioma y la acción principal. | Llegar al contacto desde cualquier punto | prueba |
 | FR-009 | El portal deberá mostrar en todas las páginas un pie con el logo completo, el correo oficial, WhatsApp, las páginas legales y el cambio de idioma. | Contacto y obligaciones legales | prueba |
 
 ### Intro
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-049 | Cuando la persona abra el inicio por primera vez en su navegador, el portal deberá mostrar una intro de 2,5 segundos o menos en la que se arma el logo completo y su elemento distintivo se desplaza hasta la navegación. | Presentar la marca | prueba |
+| FR-049 | Cuando la persona abra el inicio por primera vez en su navegador desde una ventana de 640 px o más, el portal deberá mostrar una intro de 2,5 segundos o menos en la que se arma el logo completo y su elemento distintivo se desplaza hasta la navegación. | Presentar la marca | prueba |
 | FR-050 | Cuando la persona toque la página, se desplace, pulse una tecla o active «Saltar intro», el portal deberá terminar la intro de inmediato. | No hacer esperar | prueba |
-| FR-051 | El portal deberá omitir la intro en las visitas siguientes y ofrecer en el pie del inicio un control para repetirla. | No cansar a quien vuelve | prueba |
+| FR-051 | El portal deberá omitir la intro en las visitas siguientes y ofrecer en el pie del inicio un control para repetirla en ventanas de 640 px o más. | No cansar a quien vuelve | prueba |
 
 ### Servicios, casos y productos
 
@@ -216,8 +216,11 @@ El resto de los textos en inglés se aprueba antes de publicar (BR-008).
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
 | FR-029 | El portal deberá servir el español desde la raíz y el inglés bajo `/en`. | Decisión del usuario | prueba |
-| FR-030 | Cuando la persona cambie de idioma, el portal deberá abrir la página equivalente en el otro idioma. | No perder el lugar | prueba |
-| FR-031 | Si el idioma preferido del navegador es el otro idioma disponible, entonces el portal deberá sugerir el cambio sin redirigir. | La dirección visitada se respeta | prueba |
+| FR-030 | Cuando la persona cambie de idioma, el portal deberá abrir la página equivalente en el otro idioma sin recargar el documento, conservando la posición y lo escrito en el formulario. | No perder el lugar | prueba |
+| FR-031 | Si el idioma preferido del navegador es el otro idioma disponible, entonces el portal deberá sugerir el cambio sin redirigir, y no volverá a sugerirlo después de cerrado o de que la persona elija un idioma. | La dirección visitada se respeta | prueba |
+| FR-065 | Cuando la persona elija un idioma, el portal deberá recordarlo en una cookie y, al abrir `/`, llevarla a la versión elegida (WEB-ADR-015). | Guardar la elección | prueba |
+| FR-066 | El portal deberá ofrecer los temas «Sistema», «Claro» y «Oscuro» para todo el sitio, seguir al sistema mientras la persona no elija y recordar la elección (WEB-ADR-018). | Lectura cómoda | prueba |
+| FR-067 | El selector de idioma deberá admitir cualquier número de idiomas: un menú en la cabecera y enlaces a la vista en el pie, con cada idioma escrito en su propio idioma. | Sumar idiomas sin rediseñar | prueba |
 | FR-032 | Cada página publicada deberá tener título, descripción y URL canónica propios. | SEO | prueba |
 | FR-033 | Cada página publicada deberá declarar sus versiones en español, en inglés y por defecto con `hreflang`. | SEO en dos idiomas | prueba |
 | FR-034 | El portal deberá ofrecer un mapa del sitio que contenga solo páginas publicadas. | Descubrimiento | prueba |
@@ -230,7 +233,7 @@ El resto de los textos en inglés se aprueba antes de publicar (BR-008).
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-039 | Cuando se solicite una página, el portal deberá entregar solo la presentación que corresponde al tipo de dispositivo: móvil, tableta o escritorio. | Diseño adaptativo | prueba |
+| FR-039 | Cuando se solicite una página, el portal deberá entregar la presentación del tipo de dispositivo y cambiarla cuando el ancho de la ventana cruce 640 o 1024 px (WEB-ADR-014). | Diseño adaptativo | prueba |
 | FR-040 | Si no se puede determinar el tipo de dispositivo, entonces el portal deberá entregar la presentación móvil. | *Mobile first* | prueba |
 | FR-041 | Las tres presentaciones de una página deberán tener la misma URL, los mismos textos, enlaces, metadatos y datos estructurados. | Paridad exigida por Google | prueba |
 | FR-042 | Cada presentación deberá poder usarse en cualquier ancho desde 320 px, sin desplazamiento horizontal de la página. | Ventanas angostas y detección imperfecta | prueba |
@@ -439,6 +442,9 @@ Los umbrales de NFR-001 a NFR-003 se miden en el percentil 75 de las visitas mó
 | FR-029 | [US-009](user-stories/US-009-languages.md) | cubierto |
 | FR-030 | [US-009](user-stories/US-009-languages.md) | cubierto |
 | FR-031 | [US-009](user-stories/US-009-languages.md) | cubierto |
+| FR-065 | [US-009](user-stories/US-009-languages.md) | cubierto |
+| FR-066 | [US-015](user-stories/US-015-accessibility-preferences.md) | cubierto |
+| FR-067 | [US-009](user-stories/US-009-languages.md) | cubierto |
 | FR-032 | [US-010](user-stories/US-010-search-visibility.md) | cubierto |
 | FR-033 | [US-010](user-stories/US-010-search-visibility.md) | cubierto |
 | FR-034 | [US-010](user-stories/US-010-search-visibility.md) | cubierto |
@@ -521,3 +527,7 @@ Los umbrales de NFR-001 a NFR-003 se miden en el percentil 75 de las visitas mó
 | 1.3.0 | 2026-12-31 | Valores del filtro antispam (BR-013); se responde OQ-018 | `briancastro-bc` |
 | 1.4.0 | 2026-12-31 | Lenguaje visual interactivo de WEB-ADR-013 (FR-062 a FR-064); cambian FR-002, FR-007, FR-043 y FR-044 | `briancastro-bc` |
 | 1.4.1 | 2026-12-31 | Se responde OQ-008: se autoriza la versión 3D de las piezas en el hero | `briancastro-bc` |
+| 1.5.0 | 2026-12-31 | Cabecera sin «Servicios» (FR-008), sugerencia descartable (FR-031), composición según el ancho (FR-039) e idioma recordado (FR-065) | `briancastro-bc` |
+| 1.6.0 | 2026-12-31 | La intro se muestra solo en tableta y escritorio (FR-049 y FR-051, WEB-ADR-017) | `briancastro-bc` |
+| 1.7.0 | 2026-12-31 | El cambio de idioma no recarga el documento (FR-030) | `briancastro-bc` |
+| 1.8.0 | 2026-12-31 | Tema claro y oscuro (FR-066) y selector de idioma para más de dos idiomas (FR-067) | `briancastro-bc` |

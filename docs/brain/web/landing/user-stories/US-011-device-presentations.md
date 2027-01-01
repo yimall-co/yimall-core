@@ -15,7 +15,7 @@
 
 ## Contexto
 
-La decisión y sus riesgos están en [WEB-ADR-002](../../../../adr/web/WEB-ADR-002-serve-adaptive-presentations-by-device.md). El tipo de dispositivo define la composición, nunca el contenido.
+La decisión y sus riesgos están en [WEB-ADR-014](../../../../adr/web/WEB-ADR-014-adapt-composition-to-viewport-width.md). El tipo de dispositivo define la composición, nunca el contenido.
 
 ## Criterios de aceptación
 
@@ -28,6 +28,13 @@ Característica: Presentación por dispositivo
 		Cuando un "<dispositivo>" solicita "/"
 		Entonces recibe la presentación "<presentación>"
 		Y no descarga el código propio de las otras dos
+
+	@FR-039
+	Escenario: Redimensionar la ventana
+		Dado la presentación de escritorio
+		Cuando la ventana pasa a 390 px de ancho
+		Entonces se muestra la presentación móvil
+		Y las respuestas del formulario se conservan
 
 		Ejemplos:
 			| dispositivo         | presentación |
