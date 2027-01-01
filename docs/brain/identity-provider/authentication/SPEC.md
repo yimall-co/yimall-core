@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.13.0 |
+| Versión | 0.14.1 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017), [RFC 10027](https://www.rfc-editor.org/rfc/rfc10027), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
@@ -17,6 +17,7 @@
 - "Devolver a `authorization`" significa registrar el resultado en la solicitud pendiente y redirigir el navegador al punto de retorno de `authorization` (BR-019).
 - "Página de error" es la página HTML mínima con mensaje genérico e identificador de correlación definida en la BR-020 de `authorization`.
 - "Cuenta" y "`sub`" son los de `identity-and-accounts`; este contexto no los crea ni los guarda como fuente de verdad (BR-001).
+- Las pantallas las dibuja `identity-web` ([SPEC de identity-web](../../identity-web/SPEC.md), [ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md)). Cuando un requisito dice que este contexto muestra una pantalla, una página o un mensaje, entrega por su API el paso o el error y `identity-web` lo muestra.
 
 ## 1. Resumen
 
@@ -146,7 +147,7 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 	- `authorization` ya validó la solicitud (cliente, `redirect_uri`, PKCE, `prompt`, `max_age`, `acr_values`, `id_token_hint`) antes de redirigir aquí.
 - **Restricciones:**
 	- Lenguaje Rust y base de datos Postgres (README del Identity Provider y del proyecto).
-	- Pantallas HTML servidas por el propio Identity Provider, que funcionan sin JavaScript (BR-021).
+	- Pantallas servidas por `identity-web` en el mismo origen, que requieren JavaScript (BR-021).
 	- `authentication` y `authorization` viven en el mismo binario `identity-provider`, pero se comunican por redirección del navegador con el identificador de la solicitud pendiente (BR-019).
 	- Correo por SMTP genérico configurable.
 - **Dependencias:**
@@ -170,7 +171,7 @@ El servicio de autenticación es el contexto del Identity Provider que comprueba
 
 ### UX/UI
 
-Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA y sin depender de JavaScript (BR-021, NFR-008, NFR-011):
+Pantallas de `identity-web`, en español y WCAG 2.2 AA (BR-021). Su comportamiento está en la [SPEC de identity-web](../../identity-web/SPEC.md); aquí se listan los datos que necesita cada una:
 
 | Pantalla | Contenido |
 | --- | --- |
@@ -383,6 +384,14 @@ Todos los requisitos de esta sección están **(bloqueados por OQ-005)** hasta q
 | FR-108 | Si la consulta «¿IP bloqueada?» a `audit-and-security` no responde en 2 segundos o devuelve un error, entonces el servicio de autenticación deberá atender la petición como si la IP no estuviera bloqueada y registrar el fallo de la consulta en su log. | BR-035; FR-029 de `audit-and-security` (falla abierta). | prueba |
 | FR-109 | El servicio de autenticación deberá incluir en todas sus respuestas HTTP, incluidas las pantallas, las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-036; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
 
+### 10.18 API para `identity-web`
+
+| ID | Requisito | Justificación | Verificación |
+| --- | --- | --- | --- |
+| FR-111 | Cuando `identity-web` consulte o envíe un paso de una solicitud pendiente, de una recuperación o de un cierre de sesión, el servicio de autenticación deberá responder en JSON con el paso siguiente y solo los datos que su pantalla necesita, o con la dirección de retorno a `authorization`. | BR-021; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-112 | Si no puede atender un paso, entonces el servicio de autenticación deberá responder con un error de API (BR-019 de `authorization`) que distinga solicitud no disponible, datos rechazados, bloqueo y servicio no disponible, sin revelar si una cuenta existe. | BR-012, BR-021; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-113 | Cuando el responsable apruebe el retiro de las pantallas HTML (FR-065 de `identity-web`), el servicio de autenticación deberá dejar de servirlas y conservar solo su API. | derivado de ADR-006, aprobado por el usuario el 2027-01-01. | inspección |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -409,7 +418,7 @@ Todos los requisitos de esta sección están **(bloqueados por OQ-005)** hasta q
 | BR-018 | `login_hint` prellena el identificador y elige la sesión de esa cuenta si existe; uno mal formado se ignora. En la verificación de dispositivo hay confirmación con el nombre del cliente y los scopes, con rechazar destacado, y 5 `user_code` inválidos en 5 minutos por IP bloquean esa IP 300 segundos. El servicio de autenticación solo atiende la página de verificación; `authorization` atiende el resto del flujo RFC 8628. | FR-014, FR-015, FR-077 a FR-084 | Usuario, 2026-11-26 |
 | BR-019 | `authorization` y el servicio de autenticación se pasan el control por redirección del navegador con el identificador opaco de la solicitud pendiente. | FR-001 a FR-005 | Usuario, 2026-11-26 |
 | BR-020 | Una sesión cerrada o expirada deja de ser válida de inmediato y se borra cuando `authorization` confirma el aviso de cierre. Los eventos de auditoría (con IP y navegador) se conservan indefinidamente, como en los demás contextos. | FR-051, FR-085, NFR-010 | Usuario, 2026-11-26 |
-| BR-021 | Las pantallas son HTML servido por el Identity Provider, solo en español, y funcionan sin JavaScript. | Sección 9, NFR-008, NFR-009, NFR-011 | Usuario, 2026-11-26 |
+| BR-021 | Las pantallas las sirve `identity-web` en el mismo origen, solo en español, y requieren JavaScript. Este contexto entrega los pasos por una API JSON y sigue decidiendo cada paso. Mientras no se apruebe su retiro, conviven las pantallas HTML anteriores. | FR-111 a FR-113, NFR-009, NFR-011 | Usuario, 2026-11-26; modificada por el usuario, 2027-01-01 |
 | BR-022 | El administrador solo consulta la auditoría de este contexto. Consultar sesiones, cerrar sesiones de un usuario y desbloquear un usuario son propuestas sin planificar de `identity-and-accounts`. El administrador se autentica por `identity-and-accounts`. | FR-087, FR-088, FR-102 | Usuario, 2026-11-26 |
 | BR-023 | La cuenta de la solicitud se determina por el `sub` de `id_token_hint`; si no hay, por `login_hint`; si no hay, por la única sesión válida del navegador. | FR-006 | Usuario, 2026-11-26 (OQ-006) |
 | BR-024 | Inscribir un factor sobre una sesión `pwd` existente exige volver a introducir la contraseña. | FR-017 | Usuario, 2026-11-26 (OQ-007) |
@@ -593,10 +602,10 @@ stateDiagram-v2
 | NFR-005 | seguridad | La cookie de sesión deberá usar el prefijo `__Host-`, `HttpOnly`, `Secure` y `SameSite=Lax`, y `sid`, valores de cookie, códigos y secretos deberán generarse con un generador criptográfico. | ≥ 128 bits de entropía para `sid` y cookies; 100 % de cookies con esos atributos | inspección |
 | NFR-006 | seguridad | El servicio de autenticación deberá responder en un tiempo equivalente para cuenta inexistente y contraseña incorrecta. | Diferencia de p95 ≤ 50 ms entre ambos casos en 1.000 intentos de cada uno (BR-028) | prueba |
 | NFR-007 | privacidad | Las contraseñas, códigos, secretos TOTP, códigos de respaldo y valores de cookie no deberán aparecer en logs ni en la auditoría. | 0 apariciones en una búsqueda sobre logs y auditoría de las pruebas | inspección |
-| NFR-008 | accesibilidad | Las pantallas deberán cumplir WCAG 2.2 nivel AA. | 0 incumplimientos AA en revisión manual y herramienta automática | inspección |
-| NFR-009 | internacionalización | Las pantallas deberán mostrarse en español. | 100 % de textos en español | inspección |
+| NFR-008 | accesibilidad | removido (trasladado a NFR-001 de `identity-web`, v0.14.0) | — | — |
+| NFR-009 | internacionalización | Los textos que entregue la API deberán estar en español. | 100 % de textos en español | inspección |
 | NFR-010 | observabilidad | Los eventos de auditoría deberán conservarse indefinidamente y ser inmutables. | 0 eventos borrados o modificados; sin política de expiración | inspección |
-| NFR-011 | seguridad | Los formularios deberán tener protección CSRF y las pantallas deberán servirse con una Content Security Policy que no permita scripts en línea, y funcionar sin JavaScript. | 100 % de formularios con protección CSRF; flujos completos con JavaScript desactivado | prueba |
+| NFR-011 | seguridad | La API deberá exigir en toda petición que cambie estado el `Origin` del emisor y un token CSRF válido. La CSP de las pantallas es la NFR-003 de `identity-web`. | 100 % de las peticiones sin ellos rechazadas | prueba |
 
 ## 15. Interfaces y recursos externos
 
@@ -613,6 +622,7 @@ stateDiagram-v2
 | `EventBus` (salida, Transactional Outbox) | Eventos de seguridad para `audit-and-security` | FR-106; [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado); BR-001 de [audit-and-security](../audit-and-security/SPEC.md) |
 | «¿IP bloqueada?» de `audit-and-security` | Bloqueo global de IP en los endpoints de inicio de sesión | FR-107, FR-108; FR-025 y FR-029 de `audit-and-security` |
 | Cabeceras de seguridad comunes | Cabeceras de toda respuesta HTTP | FR-109; FR-030 a FR-035 de `audit-and-security` |
+| `identity-web` (navegador) | Pasos de acceso, recuperación y cierre de sesión | FR-111 a FR-113; [SPEC de identity-web](../../identity-web/SPEC.md) |
 
 ## 16. Consideraciones de entrega
 
@@ -673,8 +683,9 @@ stateDiagram-v2
 | BR-031 | [US-017](user-stories/US-017-terms-re-acceptance.md) | cubierto |
 | BR-032 | [US-016](user-stories/US-016-self-registration-handoff.md) | cubierto |
 | BR-033 | [US-013](user-stories/US-013-audit-trail-and-admin-query.md) | cubierto |
-| NFR-001 a NFR-011 | [US-015](user-stories/US-015-quality-and-non-functional.md) | cubierto |
+| NFR-001 a NFR-011 | [US-015](user-stories/US-015-quality-and-non-functional.md) | cubierto (NFR-008 removido, v0.14.0) |
 | FR-106 a FR-109, BR-034 a BR-036 | [US-020](user-stories/US-020-audit-and-security-integration.md) | cubierto (parte de verificación de dispositivo de FR-107 bloqueada por OQ-005) |
+| FR-111 a FR-113, BR-021 | [US-021](user-stories/US-021-step-api-for-identity-web.md) | cubierto |
 
 ### Índice de propuestas
 
@@ -709,3 +720,5 @@ Propuestas sin planificar en `identity-and-accounts` (BR-022): [PROP-001](../ide
 | 0.12.0 | 2026-12-16 | Usuario, 2026-12-16: una sesión cerrada se borra tras confirmarse el aviso a `authorization` (FR-051, BR-020) y las sesiones presentadas se reasocian al nuevo identificador de navegador (añadido FR-110). US-006 y US-007 re-aprobadas el 2026-12-16 | Usuario y Claude |
 | 0.12.1 | 2027-01-01 | El usuario aprueba US-019, ya implementada (pasa a `ready`; Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |
 | 0.13.0 | 2027-01-01 | Respondida OQ-002 (Usuario, 2027-01-01): contenido, origen y actualización de la lista local de contraseñas filtradas. FR-065 desbloqueado; US-009 pasa a `ready`. | Usuario y Claude |
+| 0.14.0 | 2027-01-01 | Las pantallas pasan a `identity-web` ([ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), Propuesto): añadidos FR-111 a FR-113 y US-021; modificadas BR-021, NFR-009 y NFR-011; NFR-008 se traslada. US-015 vuelve a `draft` hasta su re-aprobación. Pendiente de aprobación. | Usuario y Claude |
+| 0.14.1 | 2027-01-01 | El usuario aprueba los cambios de v0.14.0; US-021 y US-015 pasan a `ready` (Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |

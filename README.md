@@ -7,6 +7,7 @@ Yimall es una suite tecnológica de servicios y productos digitales. Ofrece desa
 | Nombre | Qué es | Documentación |
 | --- | --- | --- |
 | `identity-provider` | La cuenta Yimall: autenticación y autorización para todos los productos | [Especificación](docs/brain/identity-provider/README.md) · [Código](apps/identity-provider/README.md) |
+| `identity-web` | Interfaz de la cuenta Yimall: inicio de sesión, consentimiento y «Mi cuenta» | [Especificación](docs/brain/identity-web/README.md) |
 | `web` | Portal público de Yimall: landing, servicios y portafolio | [Especificación](docs/brain/web/README.md) · [Código](apps/web/README.md) |
 | `resource-server` | API con la información de los proyectos | [Especificación](docs/brain/resource-server/README.md) |
 | Trucker (nombre provisional) | Red de viajes de carga en Colombia | [Especificación](docs/brain/trucker/SPEC.md) |

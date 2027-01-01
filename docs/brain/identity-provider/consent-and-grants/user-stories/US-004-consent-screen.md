@@ -138,7 +138,7 @@ Característica: Pantalla de consentimiento
 
 ## Notas de UX/UI
 
-- Pantalla HTML del Identity Provider en español, WCAG 2.2 AA, sin depender de JavaScript y sin poder embeberse en marcos (sección 9 del SPEC; NFR-005 a NFR-008 en US-011).
+- Pantalla de `identity-web` ([US-009](../../../identity-web/user-stories/US-009-consent-to-application.md)), con los datos de la API de [US-014](US-014-consent-api-for-identity-web.md).
 - Encabezado con `client_name` y `logo_uri`; enlaces a `client_uri`, `policy_uri` y `tos_uri` si existen.
 - Lista de scopes y claims a aceptar, cada uno con su descripción en español; `offline_access` como «acceso cuando no estás presente».
 - Dos acciones: «Permitir» y «Cancelar» (su efecto, en US-005).

@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.12.0 |
+| Versión | 0.13.1 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
@@ -16,6 +16,7 @@
 - Los nombres de parámetros, claims y errores del protocolo (`sub`, `email_verified`, `max_age`, `acr`, etc.) se escriben tal como los definen las RFC y OpenID Connect, sin traducir.
 - "Página de error" es la definida en la BR-020 de `authorization`.
 - "Operación sensible" es cambiar el correo, cambiar la contraseña o pedir el borrado de la cuenta propia.
+- Las pantallas las dibuja `identity-web` ([SPEC de identity-web](../../identity-web/SPEC.md), [ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md)). Cuando un requisito dice que este contexto muestra una pantalla, una página o un mensaje, entrega por su API el paso o el error y `identity-web` lo muestra.
 
 ## 1. Resumen
 
@@ -125,7 +126,7 @@ Los otros contextos del Identity Provider ya están especificados y dependen de 
 	- El visitante y el usuario final usan un navegador y tienen acceso a su correo.
 - **Restricciones:**
 	- Lenguaje Rust y base de datos Postgres (README del Identity Provider y del proyecto).
-	- Pantallas HTML servidas por el Identity Provider, en español y sin depender de JavaScript (misma regla que la BR-021 de `authentication`).
+	- Pantallas servidas por `identity-web` en el mismo origen, en español, que requieren JavaScript (misma regla que la BR-021 de `authentication`).
 	- Las páginas de cuenta son un cliente OpenID Connect propio (BR-018).
 	- Ley 1581 de 2012 (protección de datos personales, Colombia).
 	- La versión vigente de los términos y la de la política de datos, y la URL de cada una, son configuración del despliegue que fija el operador de despliegue. No hay API para cambiarlas. Cuando la configuración cambia una versión vigente, se exige la re-aceptación (BR-015).
@@ -152,7 +153,7 @@ Los otros contextos del Identity Provider ya están especificados y dependen de 
 
 ### UX/UI
 
-Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay interfaz de administración: es una API.
+Pantallas de `identity-web`, en español y WCAG 2.2 AA; su comportamiento está en la [SPEC de identity-web](../../identity-web/SPEC.md). «Completar alta» y «Re-aceptación» quedan en su [PROP-003](../../identity-web/proposals/PROP-003-terms-and-invitation-screens.md). No hay interfaz de administración: es una API.
 
 | Pantalla | Contenido |
 | --- | --- |
@@ -338,6 +339,19 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | FR-107 | Cuando el servicio de cuentas registre un evento de auditoría de cambio de correo, contraseña, factor, estado o rol, deberá publicarlo en el `EventBus` con Transactional Outbox, en la misma transacción que la auditoría local y con un identificador del evento de origen único. El evento de cancelación del borrado deberá indicar el estado al que volvió la cuenta: `activa` o `desactivada`. | BR-033; BR-001, BR-002 y FR-001 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); los cambios de contraseña, factor y estado (incluidas la reactivación, la cancelación del borrado y la eliminación de los datos) originan señales en FR-053, FR-056, FR-081 y FR-087 de ese contexto (Usuario, 2027-01-01); [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) (Aceptado). | prueba |
 | FR-108 | El servicio de cuentas deberá incluir en todas sus respuestas HTTP las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-034; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
 
+### 10.12 API de la cuenta propia para `identity-web`
+
+| ID | Requisito | Justificación | Verificación |
+| --- | --- | --- | --- |
+| FR-136 | Cuando `identity-web` presente la cookie de la sesión de «Mi cuenta», el servicio de cuentas deberá ofrecer en JSON las operaciones de FR-021, FR-022, FR-024 a FR-031, FR-086, FR-101 y FR-133 a FR-135, solo sobre esa cuenta. | BR-018, BR-036; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-137 | Si una petición que cambia la cuenta propia no trae el `Origin` del emisor o un token CSRF válido de esa sesión, entonces el servicio de cuentas deberá rechazarla sin cambiar nada. | NFR-011; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-138 | Cuando el navegador abra el inicio de «Mi cuenta» con una pantalla de destino, el servicio de cuentas deberá iniciar el flujo de FR-020 y, al terminar, volver a esa pantalla solo si pertenece a la lista cerrada de pantallas de cuenta. | BR-018; evita redirecciones abiertas; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-139 | Si la sesión de «Mi cuenta» falta, venció o dejó de estar activa, entonces la API de la cuenta propia deberá responder con código 401 y el error `unauthenticated`. | BR-035; `identity-web` inicia de nuevo el flujo (FR-132); derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-140 | Si una operación sensible llega con un `auth_time` de más de 300 segundos o sin el segundo factor que el usuario tiene, entonces la API de la cuenta propia deberá responder con código 401 y el error `insufficient_user_authentication`, sin ejecutarla. | BR-011; RFC 9470; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-141 | Cuando `identity-web` envíe el código del enlace de cancelación con la confirmación del usuario, el servicio de cuentas deberá aplicar FR-032 y FR-033 sin exigir sesión. | BR-014; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-142 | El servicio de cuentas deberá entregar sin sesión las versiones vigentes de los términos y de la política de datos, con sus URL. | BR-015; el registro las enlaza; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-143 | Cuando el responsable apruebe el retiro de las pantallas HTML (FR-065 de `identity-web`), el servicio de cuentas deberá dejar de servirlas y conservar sus API y el retorno del flujo. | derivado de ADR-006, aprobado por el usuario el 2027-01-01. | inspección |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -379,6 +393,7 @@ Pantallas HTML en español, WCAG 2.2 AA y sin depender de JavaScript. No hay int
 | BR-033 | Los eventos de auditoría de cambio de correo, contraseña, factor, estado y rol se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Aceptado): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. La auditoría local sigue siendo la fuente de verdad. Los avisos de baja de BR-019 no cambian. | FR-107 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001 y BR-002 de `audit-and-security` |
 | BR-034 | Todas las respuestas HTTP del servicio de cuentas, incluidas las pantallas, incluyen las cabeceras de seguridad comunes de BR-010 de `audit-and-security`; una pantalla puede endurecer su `Content-Security-Policy`, nunca relajarla. | FR-108 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-010 de `audit-and-security` |
 | BR-035 | La sesión de las páginas de cuenta vale lo que su access token (15 minutos, BR-004 de `authorization`) y se renueva con la sesión de `authentication`, sin sesión propia: si esa sesión se cierra, la cuenta deja de estar activa o cambia la contraseña, las páginas de cuenta dejan de aceptarla. | FR-131, FR-132 | Usuario, 2027-01-01 |
+| BR-036 | Las pantallas de cuenta las sirve `identity-web` en el mismo origen y requieren JavaScript. El servicio de cuentas sigue siendo el cliente OpenID Connect: hace el intercambio y guarda el access token en una cookie `HttpOnly`. JavaScript nunca recibe un token. | FR-136 a FR-143 | Usuario, 2027-01-01 (ADR-006) |
 
 ### Flujos
 
@@ -529,10 +544,10 @@ sequenceDiagram
 | NFR-006 | seguridad | El secreto TOTP deberá guardarse cifrado con una clave fuera de la base de datos. | 0 secretos en claro | inspección |
 | NFR-007 | seguridad | El servicio de cuentas deberá tardar lo mismo con un correo inexistente que con una contraseña incorrecta. | Diferencia de p95 ≤ 50 ms en 1.000 intentos de cada uno (BR-028 de `authentication`) | prueba |
 | NFR-008 | privacidad | Las contraseñas, códigos, secretos y enlaces no deberán aparecer en logs ni en la auditoría. | 0 apariciones en las pruebas | inspección |
-| NFR-009 | accesibilidad | Las pantallas deberán cumplir WCAG 2.2 nivel AA. | 0 incumplimientos AA | inspección |
-| NFR-010 | internacionalización | Las pantallas y los correos deberán mostrarse en español. | 100 % de los textos | inspección |
-| NFR-011 | seguridad | Los formularios deberán tener protección CSRF. | 100 % de los formularios | prueba |
-| NFR-012 | accesibilidad | Las pantallas deberán funcionar sin JavaScript. | 100 % de los flujos con JavaScript desactivado | prueba |
+| NFR-009 | accesibilidad | removido (trasladado a NFR-001 de `identity-web`, v0.13.0) | — | — |
+| NFR-010 | internacionalización | Los correos y los textos que entregue la API deberán estar en español. | 100 % de los textos | inspección |
+| NFR-011 | seguridad | Las peticiones del navegador que cambien la cuenta propia deberán tener protección CSRF. | 100 % de las peticiones | prueba |
+| NFR-012 | accesibilidad | removido (las pantallas requieren JavaScript: BR-036, v0.13.0) | — | — |
 | NFR-013 | observabilidad | Los eventos de auditoría deberán ser inmutables y conservarse indefinidamente. | 0 eventos borrados o modificados | inspección |
 | NFR-014 | seguridad | El servicio de cuentas deberá atender solo por TLS. | 0 respuestas sin TLS | prueba |
 | NFR-015 | privacidad | Las copias de seguridad con datos personales deberán caducar. | 90 días como máximo desde su creación | inspección |
@@ -553,6 +568,7 @@ sequenceDiagram
 | OWASP Password Storage Cheat Sheet | Parámetros de Argon2id. | <https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html> |
 | Initiating User Registration via OpenID Connect 1.0 | `prompt=create`. | <https://openid.net/specs/openid-connect-prompt-create-1_0.html> |
 | Ley 1581 de 2012 | Protección de datos personales en Colombia. | <https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=49981> |
+| `identity-web` (navegador) | Autorregistro y cuenta propia | FR-136 a FR-143; [SPEC de identity-web](../../identity-web/SPEC.md) |
 
 ## 16. Consideraciones de entrega
 
@@ -749,13 +765,22 @@ sequenceDiagram
 | NFR-006 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
 | NFR-007 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
 | NFR-008 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
-| NFR-009 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
+| NFR-009 | — | removido (trasladado a `identity-web`) |
 | NFR-010 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
 | NFR-011 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
-| NFR-012 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
+| NFR-012 | — | removido (v0.13.0) |
 | NFR-013 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
 | NFR-014 | [US-024](user-stories/US-024-quality-and-non-functional.md) | cubierto |
 | NFR-015 | [US-010](user-stories/US-010-personal-data-erasure.md) | cubierto |
+| FR-136 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-137 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-138 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-139 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-140 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-141 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-142 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-143 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| BR-036 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
 
 ### Índice de propuestas
 
@@ -788,3 +813,5 @@ sequenceDiagram
 | 0.10.0 | 2026-12-16 | La inscripción TOTP pasa a este contexto: genera y guarda el secreto pendiente y confirma el primer código (Usuario, 2026-12-16; alinea con `authentication` v0.11.0). Añadidos FR-127 a FR-130; modificados FR-041 y BR-029. US-012 re-aprobada el 2026-12-16 | Usuario y Claude |
 | 0.11.0 | 2027-01-01 | Modificado FR-107: el evento de cancelación del borrado indica el estado al que volvió la cuenta, para FR-081 de `audit-and-security` v0.3.0. El usuario aprueba US-014, ya implementada (pasa a `ready`; Usuario, 2027-01-01). | Usuario y Claude |
 | 0.12.0 | 2027-01-01 | Definiciones previas a «Mi cuenta» (Usuario, 2027-01-01): añadidos FR-131 a FR-135 y BR-035 (sesión atada a la de `authentication`; sección «Aplicaciones con acceso»). Añadida OQ-017: las fotos irán a un almacenamiento de objetos por definir ([IDP-ADR-001](../../../adr/identity-provider/IDP-ADR-001-store-profile-pictures-in-an-object-store.md), Propuesto); bloquea FR-017 a FR-019 y US-005, que pasa a `draft`. | Usuario y Claude |
+| 0.13.0 | 2027-01-01 | Las pantallas pasan a `identity-web` ([ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), Propuesto): añadidos FR-136 a FR-143, BR-036 y US-026 (API de la cuenta propia); modificadas NFR-010 y NFR-011; NFR-009 se traslada y NFR-012 se retira. US-024 vuelve a `draft` hasta su re-aprobación. Pendiente de aprobación. | Usuario y Claude |
+| 0.13.1 | 2027-01-01 | El usuario aprueba los cambios de v0.13.0; US-026 y US-024 pasan a `ready` (Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |

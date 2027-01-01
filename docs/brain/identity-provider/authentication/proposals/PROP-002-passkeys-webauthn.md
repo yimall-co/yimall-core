@@ -30,7 +30,7 @@ Decisión del usuario durante la entrevista del SPEC (2026-11-26): fuera del MVP
 
 - FR-029, FR-040 y las historias [US-004](../user-stories/US-004-second-factor.md) y [US-005](../user-stories/US-005-factor-enrollment-during-login.md): factores ofrecidos e inscripción.
 - BR-005: añadiría valores de `acr` y `amr` (por ejemplo `hwk`/`swk` de RFC 8176).
-- BR-021: WebAuthn exige JavaScript en el navegador, lo que choca con la regla de pantallas sin JavaScript.
+- BR-021: WebAuthn exige JavaScript en el navegador. Desde v0.14.0 las pantallas lo requieren, así que ya no hay conflicto; las pantallas serían la [PROP-002 de `identity-web`](../../../identity-web/proposals/PROP-002-passkeys.md).
 - `identity-and-accounts`: guardar credenciales WebAuthn.
 
 ## Impacto y riesgos
@@ -43,7 +43,7 @@ Decisión del usuario durante la entrevista del SPEC (2026-11-26): fuera del MVP
 ## Preguntas abiertas
 
 - ¿Passkey solo como segundo factor o también sin contraseña?
-- ¿Cómo se concilia con la regla de pantallas sin JavaScript (BR-021, NFR-011)?
+- ~~¿Cómo se concilia con la regla de pantallas sin JavaScript (BR-021, NFR-011)?~~ Respondida (2027-01-01): las pantallas requieren JavaScript (ADR-006).
 - ¿Qué valores de `acr` y `amr` se entregan?
 - ¿Cómo se recupera una cuenta cuyo único método es una passkey perdida?
 

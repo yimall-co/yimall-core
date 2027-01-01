@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | borrador |
-| Versión | 0.4.0 |
+| Versión | 0.5.1 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md) v0.10.1, [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md) v0.11.0, [SPEC de authentication](../authentication/SPEC.md) v0.10.1, [SPEC de authorization](../authorization/SPEC.md) v0.8.1, [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.3.0, [SPEC de key-management](../key-management/SPEC.md) v0.8.1, [ADR-002](../../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md), [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), [RFC 8417](https://www.rfc-editor.org/rfc/rfc8417), [RFC 8935](https://www.rfc-editor.org/rfc/rfc8935), [RFC 8936](https://www.rfc-editor.org/rfc/rfc8936), [RFC 9493](https://www.rfc-editor.org/rfc/rfc9493), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Shared Signals Framework 1.0](https://openid.net/specs/openid-sharedsignals-framework-1_0.html), [OpenID CAEP 1.0](https://openid.net/specs/openid-caep-1_0.html), [OpenID RISC Profile 1.0](https://openid.net/specs/openid-risc-1_0.html) |
@@ -330,6 +330,14 @@ N/A — este contexto no tiene pantallas en el MVP: expone API para el administr
 | FR-085 | Cuando el administrador consulte la auditoría propia con cualquier combinación de filtros por tipo, `client_id`, IP y rango de fechas, o sin filtros, el servicio de seguridad deberá devolver los eventos que cumplan todos los filtros enviados, de más reciente a más antiguo, en páginas de 100. | BR-026. | prueba |
 | FR-086 | Cuando el administrador consulte la auditoría propia, el servicio de seguridad deberá guardar un evento de auditoría. | BR-026. | prueba |
 
+### 10.13 IP del cliente detrás de un proxy
+
+| ID | Requisito | Justificación | Verificación |
+| --- | --- | --- | --- |
+| FR-088 | Cuando una conexión venga de un proxy de confianza configurado, el Identity Provider deberá usar como IP del cliente la que ese proxy indique en la cabecera acordada, en los límites, los bloqueos y la auditoría de todos los contextos. | BR-029; sin esto, «una IP, muchas cuentas» bloquearía a todos los usuarios; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-089 | Si una conexión no viene de un proxy de confianza o no hay ninguno configurado, entonces el Identity Provider deberá usar la IP del socket e ignorar la cabecera. | BR-029; la cabecera se puede falsificar; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-090 | Si una conexión de un proxy de confianza no trae una IP válida en la cabecera, entonces el Identity Provider deberá tratar la petición como sin IP conocida, sin usar la del proxy, y registrar el fallo en su log. | BR-029; las operaciones que exigen la IP ya responden 503; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -364,6 +372,7 @@ N/A — este contexto no tiene pantallas en el MVP: expone API para el administr
 | BR-026 | El administrador consulta la auditoría propia con filtros por tipo, `client_id`, IP y rango de fechas, de más reciente a más antiguo, en páginas de 100; cada consulta se audita. | FR-085, FR-086 | Usuario, 2026-12-07 (responde OQ-011) |
 | BR-027 | Estados del stream: mientras el cliente lo tenga en `paused` o `disabled`, los SETs que se generen se descartan y se auditan, como con un cliente suspendido. El cliente no puede volver a `enabled` un stream que deshabilitó el administrador. Al suspenderse el cliente, el stream se pausa y recuerda su estado previo; al reactivarse, vuelve a ese estado (si era `disabled`, sigue `disabled`). Al eliminarse el cliente en `client-registry`, su stream se elimina. | FR-044, FR-051, FR-064, FR-065, FR-068, FR-070 a FR-073 | Usuario, 2026-12-07 (responde OQ-003, OQ-004 y OQ-005) |
 | BR-028 | Decisiones confirmadas: la `Content-Security-Policy` común es solo `frame-ancestors 'none'`; los 90 días de la copia central se cuentan desde que se guarda; un SET por par (`sub`, `client_id`); un segundo stream responde 409; la entrega push se da por entregada con 202; eliminar un stream descarta sus SETs pendientes; desbloquear responde 204 o 404 `not_found`; un filtro con formato inválido responde 400 `invalid_request`; el webhook usa POST. | FR-005, FR-007, FR-018, FR-027, FR-033, FR-039, FR-042, FR-052, FR-058 | Usuario, 2026-12-07 (responde OQ-002) |
+| BR-029 | La IP del cliente se resuelve en un solo punto para todo el Identity Provider. Los proxies de confianza los configura el operador; por defecto no hay ninguno. El proxy sobrescribe la cabecera con la IP que ve, sin conservar la que envíe el cliente. | FR-088 a FR-090 | derivada de ADR-006, aprobado por el usuario el 2027-01-01 |
 
 ### Flujos
 
@@ -529,6 +538,7 @@ El servicio de seguridad crea las alertas, los bloqueos, los SETs y los eventos 
 | Fallo externo | La consulta de pertenencia o la firma de `key-management` no responden al emitir un SET | Reintentos 1 s… 5 min dentro de 24 horas; después descarte auditado | FR-084 |
 | Fallo externo | El webhook no responde en 10 segundos | Intento no confirmado; se reintenta | FR-076 |
 | Nulo / vacío | Evento de revocación de `authorization` con causa «baja de la cuenta» sin estado de la cuenta (originado por un cierre de sesión de `authentication`) | Se guarda en la copia central y no genera ninguna señal RISC `account-*` | FR-054, FR-055, FR-080 |
+| Permisos / visibilidad | Un cliente envía la cabecera de IP sin pasar por el proxy | Se ignora y se usa la IP del socket | FR-089 |
 
 ## 14. Requisitos no funcionales
 
@@ -583,6 +593,7 @@ Normas de referencia para este contexto:
 | [OpenID RISC Profile 1.0](https://openid.net/specs/openid-risc-1_0.html) | `account-disabled`, `account-purged`, `account-enabled`, `credential-compromise` | FR-054 a FR-057; PROP-007 |
 | [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) | 16 (consideraciones de seguridad) | BR-004, BR-010 |
 | [W3C CSP Level 3](https://www.w3.org/TR/CSP3/) | Directiva `frame-ancestors` | FR-033, FR-034 |
+| Proxy inverso | IP del cliente en las conexiones de confianza | FR-088 a FR-090; [ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md) |
 
 ## 16. Consideraciones de entrega
 
@@ -647,6 +658,7 @@ Normas de referencia para este contexto:
 | FR-063 a FR-067, FR-072, FR-073, BR-018, BR-027 | [US-021](user-stories/US-021-client-lifecycle-stream-effects.md) | cubierto |
 | FR-068, FR-069, FR-085, FR-086, BR-019, BR-026 | [US-022](user-stories/US-022-own-audit-trail.md) | cubierto |
 | NFR-001 a NFR-007 | [US-023](user-stories/US-023-quality-and-non-functional.md) | cubierto |
+| FR-088 a FR-090, BR-029 | [US-024](user-stories/US-024-client-ip-behind-trusted-proxy.md) | cubierto |
 
 ### Índice de propuestas
 
@@ -675,3 +687,5 @@ Normas de referencia para este contexto:
 | 0.2.4 | 2026-12-09 | Sección 16: ADR-004 figura como Aceptado (2026-12-09) y se retira la frase de aceptación pendiente (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
 | 0.3.0 | 2027-01-01 | Añadido FR-087 (`account-purged` con el evento de eliminación de `identity-and-accounts`: al eliminarse la cuenta ya no quedan tokens y `authorization` no publica nada); modificados FR-055, FR-081 (cancelar el borrado de una cuenta que vuelve a `desactivada` no emite `account-enabled`), BR-016 y BR-023. El usuario aprueba los cambios de US-016 (Usuario, 2027-01-01). | Usuario y Claude |
 | 0.4.0 | 2027-01-01 | Modificados FR-054 (guarda los `client_id` también al desactivar la cuenta, para que `account-purged` les llegue si después se borra), FR-055, FR-087 y BR-023; añadido el caso límite de la sección 13. El usuario aprueba los cambios de US-016 (Usuario, 2027-01-01). | Usuario y Claude |
+| 0.5.0 | 2027-01-01 | Añadidos FR-088 a FR-090, BR-029 y US-024: IP del cliente detrás de un proxy de confianza, requisito previo de [ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md) (Propuesto). Pendiente de aprobación. | Usuario y Claude |
+| 0.5.1 | 2027-01-01 | El usuario aprueba los cambios de v0.5.0; US-024 pasa a `ready` (Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |

@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.4.0 |
+| Versión | 0.5.1 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md) v0.6.1, [SPEC de authentication](../authentication/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 9396](https://www.rfc-editor.org/rfc/rfc9396), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
@@ -16,6 +16,7 @@
 - Los nombres de parámetros, campos y errores del protocolo (`client_id`, `prompt`, `consent_required`, `offline_access`, etc.) se escriben tal como los definen las RFC y OpenID Connect, sin traducir.
 - "Página de error" es la página HTML mínima con un mensaje genérico y un identificador de correlación, sin redirigir (mismo criterio que BR-020 de `authorization`).
 - "Errores de API" son los cuerpos JSON `{error, error_description}` y los códigos de BR-019 de `authorization`.
+- Las pantallas las dibuja `identity-web` ([SPEC de identity-web](../../identity-web/SPEC.md), [ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md)). Cuando un requisito dice que este contexto muestra una pantalla, una página o un mensaje, entrega por su API el paso o el error y `identity-web` lo muestra.
 - Las referencias a otros contextos se escriben como "FR-xxx de `<contexto>`".
 
 ## 1. Resumen
@@ -131,7 +132,7 @@ Objetivos de este trabajo:
 	- Un cliente tercero solo puede tener registrados scopes base (BR-021 de `client-registry`).
 - **Restricciones:**
 	- Stack del Identity Provider: Rust, Cargo, SeaORM y Postgres ([README](../README.md)).
-	- Pantallas en español, WCAG 2.2 AA, sin depender de JavaScript (como `authentication`).
+	- Pantallas de `identity-web`, en español y WCAG 2.2 AA (como `authentication`).
 	- Conservación indefinida e inmutable de la auditoría (como los demás contextos).
 - **Dependencias** (cada una exige cambios en el otro contexto, listados en la sección 16):
 	- `authorization`: consulta la decisión (FR-001), lee el resultado (FR-021), expone la solicitud pendiente para lectura (matriz CRUD de `authorization`) y la introspección (RFC 7662), y recibe avisos para revocar los tokens de un par (`sub`, `client_id`) (FR-035).
@@ -162,7 +163,7 @@ Beneficios: el usuario final controla qué comparte y con quién y no ve la mism
 
 ### UX/UI
 
-Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA, sin depender de JavaScript y sin poder embeberse en marcos (NFR-005 a NFR-008):
+Pantallas de `identity-web`, en español, WCAG 2.2 AA y sin poder embeberse en marcos. Su comportamiento está en la [SPEC de identity-web](../../identity-web/SPEC.md); aquí se listan los datos que necesitan:
 
 - **Pantalla de consentimiento.** Encabezado con `client_name` y `logo_uri` del cliente; enlaces a `client_uri`, `policy_uri` y `tos_uri` si están registrados (RFC 7591, sección 2). Lista de scopes y claims a aceptar, cada uno con su descripción en español. Si hay `offline_access`, se muestra como «acceso cuando no estás presente». Dos acciones: «Permitir» y «Cancelar».
 - **Página de error** (convención del documento).
@@ -277,6 +278,15 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA, sin 
 | FR-055 | Cuando `audit-and-security` consulte los `client_id` con una concesión de un `sub`, el servicio de consentimiento deberá devolver en ese momento el `client_id` de cada concesión vigente de ese `sub`. | BR-018; consulta de pertenencia de BR-015 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)). | prueba |
 | FR-056 | El servicio de consentimiento deberá incluir en todas sus respuestas HTTP, incluidas las pantallas, las cabeceras de seguridad comunes de FR-030 a FR-035 de `audit-and-security`. | BR-019; BR-010 de `audit-and-security` (Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0)); NFR-008 ya cumple FR-033 de ese contexto en las pantallas. | prueba |
 
+### 10.11 API para `identity-web`
+
+| ID | Requisito | Justificación | Verificación |
+| --- | --- | --- | --- |
+| FR-058 | Cuando `identity-web` pida una solicitud pendiente, el servicio de consentimiento deberá aplicar FR-010 a FR-016 y FR-022 y responder en JSON con los datos del cliente, las descripciones de lo que falta aceptar y el `sub` mostrado, o con la dirección de retorno si ya hay un resultado. | BR-014, BR-020; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-059 | Cuando `identity-web` envíe la decisión con el `sub` mostrado, el servicio de consentimiento deberá aplicar FR-018 a FR-020, FR-022 y FR-023 y responder con la dirección de retorno a `authorization`. | BR-014, BR-020; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-060 | Si la solicitud no se puede mostrar o decidir, entonces el servicio de consentimiento deberá responder el mismo error de API para toda causa, salvo una dependencia que no responde (503 `temporarily_unavailable`), y registrar la causa en su log. | No revelar sesiones ni clientes; FR-011, FR-012, FR-022, FR-045; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
+| FR-061 | Cuando el responsable apruebe el retiro de las pantallas HTML (FR-065 de `identity-web`), el servicio de consentimiento deberá dejar de servirlas y conservar solo sus API. | derivado de ADR-006, aprobado por el usuario el 2027-01-01. | inspección |
+
 ## 11. Reglas de negocio y flujos
 
 ### Reglas de negocio
@@ -302,6 +312,7 @@ Pantallas HTML servidas por el Identity Provider, en español, WCAG 2.2 AA, sin 
 | BR-017 | Los eventos de auditoría de revocación de una concesión, de recorte por cambio de confianza y de eliminación de concesiones por cuenta borrada se publican además en el `EventBus` con Transactional Outbox ([ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md), Aceptado): se guardan en el esquema propio en la misma transacción que la auditoría local, con un identificador del evento de origen único, y se entregan al menos una vez. La auditoría local sigue siendo la fuente de verdad. Los avisos a `authorization` de BR-011 no cambian. | FR-054 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-001 y BR-002 de `audit-and-security` |
 | BR-018 | Consulta de pertenencia: `audit-and-security` pregunta de forma síncrona qué `client_id` tienen una concesión vigente para un `sub`, para calcular los destinatarios de sus señales. | FR-055 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-015 de `audit-and-security` |
 | BR-019 | Todas las respuestas HTTP del servicio de consentimiento, incluidas las pantallas, incluyen las cabeceras de seguridad comunes de BR-010 de `audit-and-security`; una pantalla puede endurecer su `Content-Security-Policy`, nunca relajarla. NFR-008 se conserva. | FR-056 | Usuario, 2026-12-07 (SPEC de audit-and-security v0.2.0); BR-010 de `audit-and-security` |
+| BR-020 | La pantalla de consentimiento la sirve `identity-web` en el mismo origen y requiere JavaScript. Este contexto entrega los datos y recibe la decisión por una API JSON que usa la sesión del navegador, no un access token. | FR-058 a FR-061 | Usuario, 2027-01-01 (ADR-006) |
 
 ### Flujos
 
@@ -453,10 +464,10 @@ El servicio de consentimiento solo lee la solicitud pendiente.
 | NFR-002 | rendimiento | El servicio de consentimiento deberá responder la pantalla de consentimiento y la recepción de la decisión a tiempo. | p95 ≤ 200 ms a 50 solicitudes/s, medido en el servidor | prueba |
 | NFR-003 | disponibilidad | El servicio de consentimiento deberá estar disponible. | 99,9 % mensual | análisis |
 | NFR-004 | seguridad | El servicio de consentimiento deberá atender solo por TLS. | 0 respuestas por HTTP sin TLS | prueba |
-| NFR-005 | accesibilidad | Las pantallas deberán cumplir WCAG 2.2 nivel AA. | 0 incumplimientos AA en revisión manual y herramienta automática | inspección |
-| NFR-006 | internacionalización | Las pantallas y las descripciones de scopes y claims deberán mostrarse en español. | 100 % de textos en español | inspección |
-| NFR-007 | seguridad | Los formularios deberán tener protección CSRF y las pantallas deberán servirse con una Content Security Policy que no permita scripts en línea y funcionar sin JavaScript. | 100 % de formularios con protección CSRF; flujo completo con JavaScript desactivado | prueba |
-| NFR-008 | seguridad | Las pantallas no deberán poder embeberse en marcos (protección contra clickjacking, RFC 6749, sección 10.13). | 100 % de respuestas HTML con `Content-Security-Policy: frame-ancestors 'none'` | prueba |
+| NFR-005 | accesibilidad | removido (trasladado a NFR-001 de `identity-web`, v0.5.0) | — | — |
+| NFR-006 | internacionalización | Las descripciones de scopes y claims y los textos que entregue la API deberán estar en español. | 100 % de textos en español | inspección |
+| NFR-007 | seguridad | La API de la decisión deberá exigir el `Origin` del emisor y un token CSRF válido. La CSP de la pantalla es la NFR-003 de `identity-web`. | 100 % de las decisiones sin ellos rechazadas | prueba |
+| NFR-008 | seguridad | removido (trasladado a NFR-003 de `identity-web`, v0.5.0; las respuestas de este contexto conservan `frame-ancestors 'none'` por FR-056) | — | — |
 | NFR-009 | observabilidad | Los eventos de auditoría deberán conservarse indefinidamente y ser inmutables. | 0 eventos borrados o modificados; sin política de expiración | inspección |
 | NFR-010 | privacidad | Los valores de access tokens, cookies de sesión e ids de solicitud pendiente no deberán aparecer en logs ni en la auditoría. | 0 apariciones en una búsqueda sobre logs y auditoría de las pruebas | inspección |
 
@@ -468,6 +479,7 @@ El servicio de consentimiento solo lee la solicitud pendiente.
 | Pantalla de consentimiento (navegador) | Aceptar o rechazar; vuelta a `authorization` con el id | FR-010 a FR-023; OpenID Connect Core, sección 3.1.2.4 |
 | Resultado de consentimiento (lectura desde `authorization`) | `aceptado` / `rechazado` / `sin_decisión` / `no_encontrado` por id | FR-021, FR-053; BR-015 |
 | API del usuario final | Listar y revocar concesiones propias | FR-026 a FR-030; RFC 6750 (Bearer) |
+| API para `identity-web` (navegador) | Leer una solicitud pendiente y decidir | FR-058 a FR-061; [SPEC de identity-web](../../identity-web/SPEC.md) |
 | API de administración | Consultar y revocar concesiones; consultar auditoría | FR-031 a FR-034, FR-050; BR-019 de `authorization`; RFC 9470 |
 | `authorization` (salida) | Leer la solicitud pendiente; introspección; aviso de revocación de tokens de un par (`sub`, `client_id`) con causa | FR-010, FR-026, FR-035, FR-036; RFC 7662; cambios en la sección 16 |
 | `authentication` (salida) | ¿Sesión válida del navegador y su `sub`? | FR-012; cambio en la sección 16 |
@@ -531,9 +543,10 @@ Normas de referencia para este contexto:
 | FR-040 a FR-042, FR-051, FR-052 | [US-009](user-stories/US-009-client-lifecycle-notices.md) | cubierto |
 | FR-048 a FR-050, BR-016 | [US-010](user-stories/US-010-audit-trail-and-admin-query.md) | cubierto |
 | BR-011 | [US-004](user-stories/US-004-consent-screen.md), [US-006](user-stories/US-006-end-user-grant-management.md), [US-001](user-stories/US-001-consent-decision-for-authorization.md) | cubierto |
-| NFR-001 a NFR-010 | [US-011](user-stories/US-011-quality-and-non-functional.md) | cubierto |
+| NFR-001 a NFR-010 | [US-011](user-stories/US-011-quality-and-non-functional.md) | cubierto (NFR-005 y NFR-008 removidos, v0.5.0) |
 | FR-009 | [US-012](user-stories/US-012-device-flow-consent.md) | cubierto (bloqueado por OQ-001) |
 | FR-054 a FR-056, BR-017 a BR-019 | [US-013](user-stories/US-013-audit-and-security-integration.md) | cubierto |
+| FR-058 a FR-061, BR-020 | [US-014](user-stories/US-014-consent-api-for-identity-web.md) | cubierto |
 
 ### Índice de propuestas
 
@@ -556,3 +569,5 @@ Normas de referencia para este contexto:
 | 0.3.1 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
 | 0.3.2 | 2027-01-01 | El usuario aprueba US-013, ya implementada (pasa a `ready`; Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |
 | 0.4.0 | 2027-01-01 | Añadido FR-057 y modificada BR-012: la API del usuario final solo acepta access tokens de clientes `propio`. Hasta ahora, cualquier cliente de terceros con `openid` podía listar y revocar todas las concesiones del usuario (Usuario, 2027-01-01). | Usuario y Claude |
+| 0.5.0 | 2027-01-01 | La pantalla pasa a `identity-web` ([ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), Propuesto): añadidos FR-058 a FR-061, BR-020 y US-014; modificadas NFR-006 y NFR-007; NFR-005 y NFR-008 se trasladan. US-011 vuelve a `draft` hasta su re-aprobación. Pendiente de aprobación. | Usuario y Claude |
+| 0.5.1 | 2027-01-01 | El usuario aprueba los cambios de v0.5.0; US-014 y US-011 pasan a `ready` (Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |

@@ -87,7 +87,7 @@ Característica: Autorregistro
 
 ## Notas de UX/UI
 
-Pantalla «Autorregistro» de la sección 9 del SPEC. En español y sin depender de JavaScript.
+Pantalla «Autorregistro» de la sección 9 del SPEC, que dibuja `identity-web` ([US-007](../../../identity-web/user-stories/US-007-create-account.md)).
 
 ## Datos e interfaces
 
