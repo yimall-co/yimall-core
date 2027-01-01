@@ -16,6 +16,7 @@ Yimall es una suite tecnológica de servicios y productos digitales. Ofrece desa
 | Necesito... | Ir a |
 | --- | --- |
 | Diseñar una interfaz o una pieza de marca | [Sistema de diseño](docs/brand/DESIGN.md) |
+| Crear contenido para redes sociales | [Marketing](docs/marketing/README.md) |
 | Conocer las decisiones de arquitectura | [Índice de ADR](docs/adr/README.md) |
 | Revisar las auditorías | [Registro de interventorías](docs/audit/README.md) |
 | Contribuir con código | [Reglas del repositorio](AGENTS.md) |

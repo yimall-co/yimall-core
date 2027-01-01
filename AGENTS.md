@@ -8,6 +8,7 @@
 | --- | --- |
 | `docs/brain/<app>/<contexto>/` | Especificaciones normativas (*Spec-First*): requisitos EARS, reglas de negocio e historias de usuario en Gherkin. |
 | `docs/brand/` | Identidad visual, activos de marca y lineamientos gráficos corporativos. |
+| `docs/marketing/` | Estrategia de contenido y lineamientos para redes sociales, subordinados a `docs/brand/`. |
 | `docs/assets/<app>/` | Recursos de apoyo de cada aplicación que no son especificación ni código (mockups, diagramas, capturas), agrupados por tipo: p. ej. `docs/assets/web/mockups/`. Los activos de marca van en `docs/brand/`. |
 | `docs/adr/` | Registros de Decisiones de Arquitectura (ADR) globales (`ADR-NNN`) e índice de la jerarquía. |
 | `docs/adr/<app>/` | ADR propias de cada aplicación (`<PREFIJO>-ADR-NNN`, p. ej. `IDP-ADR-001`), con su propio índice `README.md`. |
