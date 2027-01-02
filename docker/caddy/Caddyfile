@@ -1,0 +1,101 @@
+# One origin for the engine and its interface (ADR-006).
+#
+# IDW_SIGNIN, IDW_CONSENT and IDW_ACCOUNT choose who answers each group of
+# screens: `engine` (default) or `web`. Change one and restart to move a group
+# or to take it back (FR-064 of identity-web).
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+(engine) {
+	reverse_proxy {$IDP_UPSTREAM:https://server:8443} {
+		# The client may send its own: only the address seen here counts (BR-029).
+		header_up X-Forwarded-For {client_ip}
+		header_up Host {http.request.hostport}
+		transport http {
+			tls_trust_pool file {$IDP_UPSTREAM_CA:/certs/cert.pem}
+			tls_server_name {$IDP_UPSTREAM_NAME:localhost}
+		}
+	}
+}
+
+(common_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+}
+
+# {args[0]}: the sources of images.
+(web) {
+	import common_headers
+	header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src {args[0]}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	header Cache-Control no-store
+	root /srv/identity-web
+	rewrite /index.html
+	file_server
+}
+
+# Who answers the screens of each group.
+(signin_engine) {
+	import engine
+}
+(signin_web) {
+	import web 'self'
+}
+(consent_engine) {
+	import engine
+}
+(consent_web) {
+	# Only here: the logo of the application is on its own server (FR-040).
+	import web "'self' https:"
+}
+(account_engine) {
+	import engine
+}
+(account_web) {
+	import web 'self'
+}
+
+{$IDP_PUBLIC_ADDRESS:https://localhost:8443} {
+	tls {$IDP_TLS_CERT:/certs/cert.pem} {$IDP_TLS_KEY:/certs/key.pem}
+
+	handle_path /identity-web/* {
+		import common_headers
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		root /srv/identity-web
+		encode
+		file_server
+	}
+
+	# Always of the engine: the way back of the OpenID Connect flow, and the
+	# styles of its error pages, which must work without the interface.
+	@always path /account/callback /account/style.css /signin/style.css /consent/style.css
+	handle @always {
+		import engine
+	}
+
+	@signin path /signin /signin/*
+	handle @signin {
+		import signin_{$IDW_SIGNIN:engine}
+	}
+	@consent path /consent/requests/*
+	handle @consent {
+		import consent_{$IDW_CONSENT:engine}
+	}
+	@account path /account /account/*
+	handle @account {
+		import account_{$IDW_ACCOUNT:engine}
+	}
+
+	handle {
+		import engine
+	}
+}
