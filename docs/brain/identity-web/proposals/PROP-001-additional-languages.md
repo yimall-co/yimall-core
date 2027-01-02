@@ -27,7 +27,7 @@ El usuario eligió solo español para el MVP (2027-01-01).
 
 ## Dependencias con el MVP
 
-- Los textos de la interfaz viven separados de los componentes.
+- Los textos de la interfaz viven separados de los componentes: hecho con plantillas JSON ([IDW-ADR-004](../../../adr/identity-web/IDW-ADR-004-translate-with-i18next-and-json-templates.md)).
 
 ## Impacto y riesgos
 
@@ -46,3 +46,4 @@ El usuario eligió solo español para el MVP (2027-01-01).
 | Fecha | Decisión | Por |
 | --- | --- | --- |
 | 2027-01-01 | Propuesta | `briancastro-bc` y Claude |
+| 2027-01-01 | Se mantiene solo el español; las plantillas JSON se usan por consistencia, como fuente única de los textos | `briancastro-bc` |

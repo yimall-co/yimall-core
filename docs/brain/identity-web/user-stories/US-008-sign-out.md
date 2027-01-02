@@ -4,7 +4,7 @@
 | --- | --- |
 | Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-036, FR-037, FR-038 |
+| Requisitos cubiertos | FR-036, FR-037, FR-038, FR-074 |
 | Depende de | US-001 |
 
 ## Historia
@@ -46,6 +46,13 @@ Característica: Cierre de sesión
 		Dado un cierre sin dirección de retorno
 		Cuando la persona lo confirma
 		Entonces se muestra que la sesión se cerró
+
+	@FR-074
+	Escenario: La aplicación no registró a dónde volver
+		Dado un cierre pedido por una aplicación sin dirección de retorno registrada
+		Cuando la persona lo confirma
+		Entonces el motor la lleva a "/signin/signed-out"
+		Y se muestra que la sesión se cerró
 ```
 
 ## Reglas de negocio aplicadas

@@ -65,7 +65,7 @@ El ***identity-provider*** adopta el stack backend transversal del ecosistema go
 - **Confinamiento del ORM en infraestructura**: el uso de `sea_orm` y `sea-orm-migration` se restringe exclusivamente a la capa `infrastructure`, quedando prohibida su importación en `shared_kernel`, `domain` o `application` ([ADR-003](../../adr/ADR-003-use-seaorm-in-rust-backend-services.md)).
 - **Separación CQRS-lite sin contención en lecturas**: las escrituras transaccionales y las consultas proyectadas a DTOs se separan en código; las lecturas y verificaciones sin mutación no deben adquirir bloqueos `SELECT ... FOR UPDATE` ([ADR-002](../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md)).
 - **Calidad y seguridad estática en Rust**: el código de producción prohíbe bloques `unsafe` y debe cumplir `rustfmt` y `clippy` sin advertencias ([ADR-001](../../adr/ADR-001-use-rust-for-backend-services.md)).
-- **Pantallas en `identity-web`**: las pantallas de identidad las sirve [`identity-web`](../identity-web/README.md) en el mismo origen y este servicio las alimenta por API ([ADR-006](../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md)). Mientras no se complete el paso, conviven con las pantallas HTML actuales.
+- **Pantallas en `identity-web`**: las pantallas de identidad las sirve [`identity-web`](../identity-web/README.md) en el mismo origen y este servicio las alimenta por API ([ADR-006](../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md)). El único HTML de este servicio es la página de error de `authorization`.
 
 ## Convenciones
 

@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.8.3 |
+| Versión | 0.8.4 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [SPEC de authentication](../authentication/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
@@ -174,7 +174,7 @@ Objetivos:
 
 ### UX/UI
 
-El servidor de autorización no tiene pantallas propias, salvo la página de error (BR-020) y el aviso de sesión cerrada (FR-104); la confirmación del cierre de sesión (FR-100) la muestra `authentication` (FR-054 de ese contexto). Las pantallas de inicio de sesión y de consentimiento son de `authentication` y `consent-and-grants`.
+El servidor de autorización no tiene pantallas propias, salvo la página de error (BR-020). El aviso de sesión cerrada (FR-104) lo muestra `identity-web` en `/signin/signed-out`, adonde este contexto redirige ([ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md)); la confirmación del cierre de sesión (FR-100) la muestra `authentication` (FR-054 de ese contexto). Las pantallas de inicio de sesión y de consentimiento son de `authentication` y `consent-and-grants`.
 
 ## 10. Requisitos funcionales
 
@@ -365,7 +365,7 @@ Todos los errores de esta sección se informan con "redirigir con error" (conven
 | FR-101 | Cuando el cierre de sesión proceda, el servidor de autorización deberá pedir a `authentication` que cierre la sesión indicada, pasándole el `sub` de `id_token_hint` y `logout_hint` si vienen. | BR-022; FR-054 a FR-056 de `authentication`. | prueba |
 | FR-102 | Cuando el cierre de sesión proceda, el servidor de autorización deberá revocar todas las familias de refresh tokens (incluidas las de `offline_access`) y todos los access tokens emitidos en esa sesión. | BR-015. | prueba |
 | FR-103 | Cuando el cierre de sesión proceda y `post_logout_redirect_uri` coincida exactamente con una registrada del cliente identificado por `id_token_hint` o `client_id`, el servidor de autorización deberá redirigir a ella con `state` si venía. | RP-Initiated Logout 1.0, sección 3. | prueba |
-| FR-104 | Si `post_logout_redirect_uri` no está registrada para el cliente, o no se puede identificar al cliente, entonces el servidor de autorización no deberá redirigir y deberá mostrar una página de sesión cerrada. | RP-Initiated Logout 1.0, sección 3. | prueba |
+| FR-104 | Si `post_logout_redirect_uri` no está registrada para el cliente, o no se puede identificar al cliente, entonces el servidor de autorización no deberá redirigir al cliente y deberá llevar el navegador a la pantalla de sesión cerrada de `identity-web` (`/signin/signed-out`). | RP-Initiated Logout 1.0, sección 3. | prueba |
 | FR-126 | Cuando `authentication` avise el cierre de una sesión con su `sid` y causa (cierre de sesión, baja de cuenta, recuperación de contraseña, cambio de contraseña o expiración), el servidor de autorización deberá revocar todas las familias de refresh tokens (incluidas las de `offline_access`) y todos los access tokens emitidos en esa sesión. | BR-015; FR-052, FR-053 y BR-026 de `authentication`. | prueba |
 
 ### 10.16 Estado del cliente y de la cuenta
@@ -766,3 +766,4 @@ stateDiagram-v2
 | 0.8.1 | 2026-12-08 | Respuestas del usuario (Usuario, 2026-12-08): OQ-018 respondida, FR-140 desbloqueado y modificado (el evento originado por FR-126 no lleva estado) y BR-031 aclarada; añadido FR-145 (400 `invalid_scope` si un cliente de registro abierto pide `client_credentials` con un scope distinto de `ssf.manage`; respuesta a OQ-035 de `client-registry`). El usuario aprueba la inferencia de FR-141 (tokens activos incluyen familias de refresh tokens): fuente añadida, sin cambio de comportamiento. US-025 actualizada y pasa a `ready` | Usuario y Claude |
 | 0.8.2 | 2026-12-09 | ADR-004 pasa de Propuesto a Aceptado en las citas (Usuario, 2026-12-09). Sin cambios de comportamiento. | Usuario |
 | 0.8.3 | 2027-01-01 | El usuario aprueba US-006, US-015, US-021, US-022, US-024 y US-025, ya implementadas (pasan a `ready`; Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |
+| 0.8.4 | 2027-01-01 | El aviso de sesión cerrada (FR-104) lo muestra `identity-web`: el servidor redirige allí en vez de servir HTML, como pide ADR-006. **Pendiente de aprobación del usuario.** | Usuario y Claude |

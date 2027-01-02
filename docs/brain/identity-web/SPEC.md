@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | aprobado |
-| Versión | 1.2.0 |
+| Versión | 1.4.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README de identity-web](README.md), [ADR-006](../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), [ADR de identity-web](../../adr/identity-web/README.md), [SPEC de authentication](../identity-provider/authentication/SPEC.md) v0.14.1, [SPEC de consent-and-grants](../identity-provider/consent-and-grants/SPEC.md) v0.5.1, [SPEC de identity-and-accounts](../identity-provider/identity-and-accounts/SPEC.md) v0.13.1, [SPEC de audit-and-security](../identity-provider/audit-and-security/SPEC.md) v0.5.1, [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
@@ -61,7 +61,7 @@ Objetivos de este trabajo:
 - Cierre de sesión.
 - Consentimiento.
 - «Mi cuenta»: perfil, correo, contraseña, aplicaciones con acceso, borrado y su cancelación.
-- Tema claro y oscuro según el sistema.
+- Tema claro y oscuro, según el sistema o elegido por la persona.
 - Paso gradual desde las pantallas del motor y retiro de estas.
 
 ### Fuera del alcance
@@ -74,7 +74,6 @@ Objetivos de este trabajo:
 | Verificación de dispositivo | [PROP-004](proposals/PROP-004-device-verification.md) |
 | Foto de perfil | [PROP-005](proposals/PROP-005-profile-picture.md) |
 | Consola de administración | [PROP-006](proposals/PROP-006-admin-console.md) |
-| Elegir el tema a mano | [PROP-007](proposals/PROP-007-manual-theme-choice.md) |
 
 ## 6. Usuarios y actores
 
@@ -82,7 +81,7 @@ Objetivos de este trabajo:
 | --- | --- | --- |
 | Visitante | Persona sin sesión. | Iniciar sesión, registrarse y recuperar su contraseña. |
 | Usuario final | Persona con una cuenta y una sesión. | Autorizar aplicaciones, administrar su cuenta y cerrar sesión. |
-| Operador | Quien publica la interfaz y el proxy. | Publicar, pasar rutas a la interfaz y devolverlas al motor. |
+| Operador | Quien publica la interfaz y el proxy. | Publicar. |
 | Motor | `identity-provider`. | Decide cada paso y guarda todo. |
 
 ## 7. Glosario
@@ -131,10 +130,12 @@ Objetivos de este trabajo:
 | --- | --- |
 | `/signin/requests/{id}` | Inicio de sesión, selección de cuenta, límite de cuentas, segundo factor, inscripción, recuperación y autorregistro |
 | `/signin/logout` | Cierre de sesión |
+| `/signin/signed-out` | Sesión cerrada, sin aplicación a la que volver |
 | `/consent/requests/{id}` | Consentimiento |
 | `/account` | Datos, aplicaciones con acceso |
 | `/account/email`, `/account/password`, `/account/deletion` | Operaciones sensibles |
 | `/account/deletion/cancel` | Cancelar el borrado |
+| `/account/sign-in-failed` | El inicio de sesión de «Mi cuenta» no terminó |
 
 ### UX/UI
 
@@ -224,6 +225,7 @@ Objetivos de este trabajo:
 | FR-036 | Cuando se pida cerrar sesión, la interfaz deberá mostrar la cuenta y ofrecer cerrarla o no. | FR-054 y FR-057 de `authentication` | prueba |
 | FR-037 | Cuando el motor entregue varias sesiones, la interfaz deberá pedir cuál cerrar. | FR-055 de `authentication` | prueba |
 | FR-038 | Cuando el cierre termine sin dirección de retorno, la interfaz deberá mostrar que la sesión se cerró. | FR-056 de `authentication` | prueba |
+| FR-074 | Cuando el motor termine un cierre de sesión sin una dirección de retorno registrada, la interfaz deberá mostrar que la sesión se cerró en `/signin/signed-out`. | FR-104 de `authorization`; ADR-006: el motor no tiene esa pantalla | prueba |
 
 ### 10.7 Consentimiento
 
@@ -251,12 +253,16 @@ Objetivos de este trabajo:
 | FR-053 | Cuando la persona pida borrar su cuenta, la interfaz deberá mostrar las consecuencias y la fecha de eliminación, y pedir confirmación. | FR-030 de `identity-and-accounts` | prueba |
 | FR-054 | Cuando la persona abra el enlace para cancelar el borrado, la interfaz deberá pedir confirmación antes de cancelarlo. | FR-032 de `identity-and-accounts` | prueba |
 | FR-055 | Cuando la interfaz lea el código del enlace de cancelación, deberá retirarlo de la URL visible. | Evita que quede en el historial | prueba |
+| FR-075 | Cuando el motor no pueda terminar el inicio de sesión de «Mi cuenta», la interfaz deberá indicarlo en `/account/sign-in-failed` y volver a intentarlo solo si la persona lo pide. | FR-131 de `identity-and-accounts`; reintentar solo sería un ciclo | prueba |
 
 ### 10.9 Apariencia y accesibilidad
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-056 | La interfaz deberá mostrarse en tema claro u oscuro según la preferencia del sistema. | BR-006 | prueba |
+| FR-056 | Mientras la persona no elija un tema, la interfaz deberá mostrarse en claro u oscuro según la preferencia del sistema. | BR-006 | prueba |
+| FR-076 | Cuando la persona elija el tema Sistema, Claro u Oscuro, la interfaz deberá aplicarlo de inmediato y recordarlo en ese navegador. | Usuario, 2027-01-01; como en el portal (WEB-ADR-018) | prueba |
+| FR-077 | La interfaz deberá pedir los códigos de 6 dígitos con una casilla por dígito, aceptar solo números y permitir pegar el código completo. | Usuario, 2027-01-01 | prueba |
+| FR-078 | Mientras la pantalla mida menos de 640 px de ancho, la interfaz deberá mostrar los botones de acción a todo el ancho, con el principal primero. | Usuario, 2027-01-01 | prueba |
 | FR-057 | Donde la persona haya pedido menos movimiento en su sistema, la interfaz deberá omitir las animaciones. | WCAG 2.2 | prueba |
 | FR-058 | Cuando cambie el paso, la interfaz deberá actualizar el título de la página y llevar el foco al encabezado. | Un lector de pantalla no percibe un cambio sin recarga | prueba |
 | FR-072 | Cuando la persona avance un paso, la interfaz deberá acercar las piezas del símbolo, y unirlas al terminar. | IDW-ADR-003 | demostración |
@@ -276,7 +282,7 @@ Objetivos de este trabajo:
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-064 | El operador deberá poder pasar cada grupo de rutas (`/signin`, `/consent/requests`, `/account`) a la interfaz, o devolverlo al motor, por separado. | BR-008 | demostración |
+| ~~FR-064~~ | Cumplido y retirado el 2027-01-01: el operador podía pasar cada grupo de rutas a la interfaz o devolverlo al motor. | Sin pantallas en el motor (FR-065) no hay a dónde devolverlo | — |
 | FR-065 | Cuando los tres grupos estén en la interfaz y el responsable apruebe el retiro, el motor deberá dejar de servir sus pantallas HTML, salvo la página de error. | ADR-006 | inspección |
 
 ## 11. Reglas de negocio y flujos
@@ -292,7 +298,7 @@ Objetivos de este trabajo:
 | BR-005 | Las pantallas se muestran solo en español. | NFR-002 | Usuario, 2027-01-01 |
 | BR-006 | La apariencia es la del portal, en claro y oscuro, con los campos siempre sobre blanco y sin 3D, intro ni sonido. | FR-056, FR-072, FR-073 | Usuario, 2027-01-01; modificada el mismo día |
 | BR-007 | Ningún mensaje revela si un correo tiene cuenta. | FR-013, FR-027, FR-032 | BR-012 de `authentication`; BR-006 de `identity-and-accounts` |
-| BR-008 | El paso a la interfaz se hace por grupos de rutas y se puede revertir mientras el motor conserve sus pantallas. | FR-064, FR-065 | Derivada de ADR-006; aprobada por el usuario, 2027-01-01 |
+| BR-008 | El paso a la interfaz se hizo por grupos de rutas y terminó con el retiro de las pantallas del motor. Volver atrás es publicar la versión anterior de la interfaz. | FR-065 | Derivada de ADR-006; retiro aprobado por el usuario, 2027-01-01 |
 
 ### Flujo de acceso
 
@@ -341,20 +347,19 @@ sequenceDiagram
 
 ### Matriz CRUD
 
-| Entidad | Visitante | Usuario final | Operador |
-| --- | --- | --- | --- |
-| Cuenta propia | C | R U D | — |
-| Sesión propia | C | R D | — |
-| Consentimiento y accesos propios | — | C R D | — |
-| Destino de cada grupo de rutas | — | — | R U |
+| Entidad | Visitante | Usuario final |
+| --- | --- | --- |
+| Cuenta propia | C | R U D |
+| Sesión propia | C | R D |
+| Consentimiento y accesos propios | — | C R D |
 
 Todo se guarda en el motor.
 
 ## 12. Datos
 
-La interfaz no guarda datos. Los campos y sus validaciones son los de la sección 12 de [`identity-and-accounts`](../identity-provider/identity-and-accounts/SPEC.md) y de [`authentication`](../identity-provider/authentication/SPEC.md).
+La interfaz no guarda datos de la persona. Los campos y sus validaciones son los de la sección 12 de [`identity-and-accounts`](../identity-provider/identity-and-accounts/SPEC.md) y de [`authentication`](../identity-provider/authentication/SPEC.md).
 
-- **Retención y privacidad:** nada persiste al cerrar la pestaña, salvo las cookies que fija el motor y que JavaScript no puede leer. No hay analítica.
+- **Retención y privacidad:** nada persiste al cerrar la pestaña, salvo el tema elegido (`yimall-theme`, en el almacenamiento del navegador) y las cookies que fija el motor y que JavaScript no puede leer. No hay analítica.
 
 ## 13. Casos límite y manejo de errores
 
@@ -370,6 +375,7 @@ La interfaz no guarda datos. Los campos y sus validaciones son los de la secció
 | Límites | Demasiados intentos o IP bloqueada | Tiempo restante y envío deshabilitado | FR-008 |
 | Fallo externo | El motor no responde | Aviso y opción de reintentar | FR-005 |
 | Fallo externo | El servicio de concesiones no responde | Se muestra el resto de la cuenta | FR-052 |
+| Fallo externo | La vuelta a `/account/callback` no es válida o el motor no puede canjear el código | Se indica y se ofrece intentarlo de nuevo | FR-075 |
 | Fallo externo | La interfaz no está disponible | Los errores de `/authorize` se siguen viendo: los muestra el motor | FR-065 |
 
 ## 14. Requisitos no funcionales
@@ -404,7 +410,7 @@ Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use des
 
 ## 16. Consideraciones de entrega
 
-- **Cambios exigidos en el motor** (aprobados en sus SPEC el 2027-01-01, sin implementar):
+- **Cambios exigidos en el motor** (aprobados en sus SPEC el 2027-01-01 e implementados):
 
 | Contexto | Cambio | Historia |
 | --- | --- | --- |
@@ -415,7 +421,7 @@ Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use des
 
 - **Orden sugerido:** mockups → proxy e IP de confianza → acceso y autorregistro → consentimiento → «Mi cuenta» → retiro del HTML.
 - **Migración:** no hay datos que migrar. Las rutas públicas no cambian.
-- **Reversión:** mientras el motor conserve sus pantallas, devolver el grupo de rutas al motor. Después del retiro, publicar la versión anterior de la interfaz.
+- **Reversión:** publicar la versión anterior de la interfaz. El motor ya no tiene pantallas.
 
 ## 17. Preguntas abiertas
 
@@ -470,12 +476,14 @@ Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use des
 | FR-036 | [US-008](user-stories/US-008-sign-out.md) | cubierto |
 | FR-037 | [US-008](user-stories/US-008-sign-out.md) | cubierto |
 | FR-038 | [US-008](user-stories/US-008-sign-out.md) | cubierto |
+| FR-074 | [US-008](user-stories/US-008-sign-out.md) | cubierto |
 | FR-039 | [US-009](user-stories/US-009-consent-to-application.md) | cubierto |
 | FR-040 | [US-009](user-stories/US-009-consent-to-application.md) | cubierto |
 | FR-041 | [US-009](user-stories/US-009-consent-to-application.md) | cubierto |
 | FR-042 | [US-009](user-stories/US-009-consent-to-application.md) | cubierto |
 | FR-043 | [US-009](user-stories/US-009-consent-to-application.md) | cubierto |
 | FR-044 | [US-010](user-stories/US-010-view-and-edit-profile.md) | cubierto |
+| FR-075 | [US-010](user-stories/US-010-view-and-edit-profile.md) | cubierto |
 | FR-045 | [US-010](user-stories/US-010-view-and-edit-profile.md) | cubierto |
 | FR-046 | [US-010](user-stories/US-010-view-and-edit-profile.md) | cubierto |
 | FR-047 | [US-011](user-stories/US-011-change-email-and-password.md) | cubierto |
@@ -495,7 +503,7 @@ Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use des
 | FR-061 | [US-015](user-stories/US-015-protect-credentials-in-browser.md) | cubierto |
 | FR-062 | [US-015](user-stories/US-015-protect-credentials-in-browser.md) | cubierto |
 | FR-063 | [US-015](user-stories/US-015-protect-credentials-in-browser.md) | cubierto |
-| FR-064 | [US-016](user-stories/US-016-move-routes-to-identity-web.md) | cubierto |
+| ~~FR-064~~ | [US-016](user-stories/US-016-move-routes-to-identity-web.md) | retirado |
 | FR-065 | [US-016](user-stories/US-016-move-routes-to-identity-web.md) | cubierto |
 | FR-066 | [US-002](user-stories/US-002-sign-in-with-password.md) | cubierto |
 | FR-067 | [US-002](user-stories/US-002-sign-in-with-password.md) | cubierto |
@@ -505,6 +513,9 @@ Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use des
 | FR-071 | [US-007](user-stories/US-007-create-account.md) | cubierto |
 | FR-072 | [US-014](user-stories/US-014-appearance-and-accessibility.md) | cubierto |
 | FR-073 | [US-014](user-stories/US-014-appearance-and-accessibility.md) | cubierto |
+| FR-076 | [US-014](user-stories/US-014-appearance-and-accessibility.md) | cubierto |
+| FR-077 | [US-004](user-stories/US-004-second-factor.md) | cubierto |
+| FR-078 | [US-014](user-stories/US-014-appearance-and-accessibility.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-follow-sign-in-steps.md) | cubierto |
 | BR-002 | [US-001](user-stories/US-001-follow-sign-in-steps.md) | cubierto |
 | BR-003 | [US-005](user-stories/US-005-enroll-second-factor.md), [US-015](user-stories/US-015-protect-credentials-in-browser.md) | cubierto |
@@ -531,7 +542,7 @@ Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use des
 | [PROP-004](proposals/PROP-004-device-verification.md) | Verificación de dispositivo | propuesta |
 | [PROP-005](proposals/PROP-005-profile-picture.md) | Foto de perfil | propuesta |
 | [PROP-006](proposals/PROP-006-admin-console.md) | Consola de administración | propuesta |
-| [PROP-007](proposals/PROP-007-manual-theme-choice.md) | Elegir el tema a mano | propuesta |
+| [PROP-007](proposals/PROP-007-manual-theme-choice.md) | Elegir el tema a mano | promovida (FR-076) |
 
 ## 19. Historial de cambios
 
@@ -541,3 +552,5 @@ Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use des
 | 1.0.0 | 2027-01-01 | El usuario aprueba la SPEC y las historias. Se responden OQ-001 a OQ-004: cambian FR-005, FR-040, FR-060, NFR-003 y NFR-004 | `briancastro-bc` |
 | 1.1.0 | 2027-01-01 | Flujos paso a paso y lenguaje visual del portal, según el prototipo aprobado: cambian FR-011 y BR-006, y se añaden FR-066 a FR-073. El usuario acepta IDW-ADR-003 y re-aprueba US-002, US-007 y US-014 | `briancastro-bc` y Claude |
 | 1.2.0 | 2027-01-01 | FR-061 exceptúa las cuatro rutas sin sesión iniciada, con su protección en la sección 15 (Usuario, 2027-01-01). Sin cambios en el código | `briancastro-bc` y Claude |
+| 1.3.0 | 2027-01-01 | Retiro de las pantallas del motor, aprobado por el usuario (FR-065). Retirado FR-064 y modificada BR-008. Añadidos FR-074 y FR-075 para los dos finales que aún eran HTML del motor; **pendientes de aprobación del usuario**. | Usuario y Claude |
+| 1.4.0 | 2027-01-01 | Pedido del usuario: añadidos FR-076 (tema a mano, promueve PROP-007), FR-077 (código en casillas) y FR-078 (botones a todo el ancho en el teléfono); modificado FR-056 | `briancastro-bc` y Claude |

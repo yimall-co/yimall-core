@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | propuesta |
+| Estado | promovida: FR-076, US-014 |
 | Origen | Elemento fuera del alcance de la SPEC — 2027-01-01 |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos relacionados | FR-056 |
@@ -34,7 +34,7 @@ El usuario eligió para el MVP el tema según el sistema.
 
 ## Preguntas abiertas
 
-- ¿Se comparte la elección con el portal?
+- ~~¿Se comparte la elección con el portal?~~ No por ahora: el almacenamiento de cada origen es propio.
 
 ## Criterios de promoción
 
@@ -45,3 +45,4 @@ El usuario eligió para el MVP el tema según el sistema.
 | Fecha | Decisión | Por |
 | --- | --- | --- |
 | 2027-01-01 | Propuesta | `briancastro-bc` y Claude |
+| 2027-01-01 | Promovida al MVP | `briancastro-bc` |

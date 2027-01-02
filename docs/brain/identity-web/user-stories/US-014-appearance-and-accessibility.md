@@ -4,7 +4,7 @@
 | --- | --- |
 | Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-056, FR-057, FR-058, FR-072, FR-073, NFR-001, NFR-002, NFR-005, BR-005, BR-006 |
+| Requisitos cubiertos | FR-056, FR-057, FR-058, FR-072, FR-073, NFR-001, NFR-002, NFR-005, BR-005, BR-006, FR-076, FR-078 |
 | Depende de | US-001 a US-013 |
 
 ## Historia
@@ -66,6 +66,18 @@ Característica: Apariencia y accesibilidad
 		Dado un sistema con transparencia reducida
 		Cuando se abre una pantalla
 		Entonces no hay superficies translúcidas
+
+	@FR-076
+	Escenario: Elegir el tema
+		Dado un sistema en tema claro
+		Cuando la persona elige "Oscuro" y recarga la página
+		Entonces la interfaz se muestra en oscuro desde el primer momento
+
+	@FR-078
+	Escenario: Botones en el teléfono
+		Dada una pantalla de 390 px de ancho
+		Cuando se muestran "Entrar" y "Atrás"
+		Entonces cada uno ocupa todo el ancho y "Entrar" va primero
 ```
 
 ## Reglas de negocio aplicadas

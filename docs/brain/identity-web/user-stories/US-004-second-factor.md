@@ -4,7 +4,7 @@
 | --- | --- |
 | Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-019, FR-020, FR-021 |
+| Requisitos cubiertos | FR-019, FR-020, FR-021, FR-077 |
 | Depende de | US-002 |
 
 ## Historia
@@ -50,6 +50,13 @@ Característica: Segundo factor
 	Escenario: Límite de envíos
 		Cuando el motor rechaza el envío por límite
 		Entonces se indica cuándo se puede pedir otro
+
+	@FR-077
+	Escenario: Escribir el código
+		Dadas seis casillas vacías
+		Cuando la persona escribe "4a9-2"
+		Entonces las casillas muestran "4", "9" y "2"
+		Y al pegar "492 039" se completan las seis
 ```
 
 ## Reglas de negocio aplicadas

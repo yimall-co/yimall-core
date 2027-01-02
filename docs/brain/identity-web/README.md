@@ -2,11 +2,11 @@
 
 | Campo | Valor |
 | --- | --- |
-| **Estado:** | Especificación aprobada; sin código |
-| **Versión:** | 1.2.0 |
+| **Estado:** | Implementada en `apps/identity-web`; FR-074 y FR-075 pendientes de aprobación |
+| **Versión:** | 1.4.0 |
 | **Responsable:** | `briancastro-bc` |
 
-Interfaz de la cuenta Yimall: inicio de sesión, registro, recuperación, consentimiento y «Mi cuenta». Solo presenta pantallas: las reglas, las sesiones y los tokens son del [`identity-provider`](../identity-provider/README.md). Su código vivirá en `apps/identity-web`.
+Interfaz de la cuenta Yimall: inicio de sesión, registro, recuperación, consentimiento y «Mi cuenta». Solo presenta pantallas: las reglas, las sesiones y los tokens son del [`identity-provider`](../identity-provider/README.md). Su código está en `apps/identity-web`.
 
 ## Por dónde empezar
 

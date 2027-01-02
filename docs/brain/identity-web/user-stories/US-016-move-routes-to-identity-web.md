@@ -4,37 +4,24 @@
 | --- | --- |
 | Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-064, FR-065, BR-008 |
+| Requisitos cubiertos | FR-065, BR-008 |
 | Depende de | US-001 a US-015; US-024 de `audit-and-security` |
 
 ## Historia
 
 **Como** operador
-**quiero** pasar cada grupo de pantallas a la interfaz y poder devolverlo
-**para** publicar el cambio sin dejar a nadie sin acceso.
+**quiero** que solo la interfaz muestre las pantallas
+**para** cambiarlas sin publicar el motor.
 
 ## Contexto
 
-Las rutas públicas no cambian: el proxy decide quién responde. US-024 de `audit-and-security` va antes: sin ella, el bloqueo por IP afectaría a todos.
+Las rutas públicas no cambian: el proxy decide quién responde. El paso se hizo por grupos de rutas, reversible, y terminó el 2027-01-01 con el retiro de las pantallas del motor, aprobado por el usuario. Los escenarios del paso reversible (FR-064) se retiraron con él.
 
 ## Criterios de aceptación
 
 ```gherkin
 # language: es
 Característica: Paso a la interfaz
-
-	@FR-064
-	Escenario: Pasar un grupo
-		Dado que "/signin" lo responde el motor
-		Cuando el operador lo pasa a la interfaz
-		Entonces "/signin" muestra la interfaz
-		Y "/consent/requests" y "/account" siguen en el motor
-
-	@FR-064 @BR-008
-	Escenario: Devolver un grupo
-		Dado que "/signin" lo responde la interfaz
-		Cuando el operador lo devuelve al motor
-		Entonces las personas pueden iniciar sesión con las pantallas del motor
 
 	@FR-065
 	Escenario: Retirar las pantallas del motor
@@ -45,7 +32,7 @@ Característica: Paso a la interfaz
 
 ## Reglas de negocio aplicadas
 
-- BR-008: paso por grupos de rutas, reversible mientras el motor conserve sus pantallas.
+- BR-008: el paso terminó; volver atrás es publicar la versión anterior de la interfaz.
 
 ## Notas de UX/UI
 
