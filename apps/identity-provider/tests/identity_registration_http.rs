@@ -18,6 +18,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use backends::MemoryBackend;
 use harness::{Harness, PASSWORD};
 use http_body_util::BodyExt;
+use identity_provider::identity_and_accounts::application::LegalDocuments;
 use identity_provider::identity_and_accounts::domain::AccountState;
 use identity_provider::identity_and_accounts::interface::http::{
 	REGISTRATION_COOKIE, build_router,
@@ -506,4 +507,35 @@ async fn other_methods_do_not_reach_the_handlers_and_keep_the_headers() {
 	assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED);
 	assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
 	assert_eq!(reply.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+}
+
+// US-026 (FR-142): the registration links what the visitor accepts
+#[tokio::test]
+async fn the_current_terms_are_public() {
+	let harness = Harness::new(MemoryBackend::new().uow());
+	let adapters = harness
+		.adapters
+		.clone()
+		.with_legal_documents(LegalDocuments {
+			terms_url: Some("https://yimall.co/legal/terms".into()),
+			data_policy_url: None,
+		});
+	let client = Client {
+		router: build_router(adapters.http_state()),
+		harness,
+	};
+	let request = Request::builder()
+		.uri("/accounts/terms")
+		.body(Body::empty())
+		.unwrap();
+	let reply = client.reply(request).await;
+	assert_eq!(reply.status, StatusCode::OK);
+	let body: Value = serde_json::from_str(&reply.text).unwrap();
+	assert_eq!(
+		body,
+		json!({
+			"terms": {"version": "2026-12", "url": "https://yimall.co/legal/terms"},
+			"data_policy": {"version": "2026-12", "url": null},
+		})
+	);
 }

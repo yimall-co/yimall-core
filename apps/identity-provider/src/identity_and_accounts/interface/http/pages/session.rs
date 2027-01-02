@@ -46,6 +46,14 @@ impl Target {
 		}
 	}
 
+	/// Una ruta de la lista cerrada; cualquier otra lleva al inicio (FR-138).
+	pub fn from_path(path: &str) -> Self {
+		Self::ALL
+			.into_iter()
+			.find(|target| target.path() == path)
+			.unwrap_or(Self::Home)
+	}
+
 	fn name(self) -> &'static str {
 		match self {
 			Self::Home => "home",

@@ -32,6 +32,7 @@ use identity_provider::identity_and_accounts::interface::http::pages::{
 	AccountPagesPorts, AccountPagesState, SESSION_COOKIE, build_account_pages_router,
 };
 use identity_provider::shared_kernel::{DomainError, Timestamp};
+use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::form_urlencoded;
 
@@ -134,6 +135,16 @@ impl Page {
 	fn shows(&self, status: StatusCode, text: &str) {
 		assert_eq!(self.status, status, "{}", self.text);
 		assert!(self.text.contains(text), "«{text}» is not in {}", self.text);
+	}
+
+	fn json(&self) -> Value {
+		serde_json::from_str(&self.text).unwrap_or_default()
+	}
+
+	#[track_caller]
+	fn fails(&self, status: StatusCode, error: &str) {
+		assert_eq!(self.status, status, "{}", self.text);
+		assert_eq!(self.json()["error"], error, "{}", self.text);
 	}
 
 	#[track_caller]
@@ -268,6 +279,39 @@ impl Site {
 		let mut all = vec![("csrf_token", csrf.as_str())];
 		all.extend_from_slice(fields);
 		self.post_with(session, uri, ISSUER, &all).await
+	}
+
+	/// A JSON request of `identity-web`, with the token that the account gives.
+	async fn call(&self, session: &Session, method: Method, uri: &str, body: Value) -> Page {
+		let csrf = self.read(session).await["csrf_token"]
+			.as_str()
+			.unwrap_or_default()
+			.to_owned();
+		self.call_with(session, method, uri, ISSUER, &csrf, body)
+			.await
+	}
+
+	async fn call_with(
+		&self,
+		session: &Session,
+		method: Method,
+		uri: &str,
+		origin: &str,
+		csrf: &str,
+		body: Value,
+	) -> Page {
+		let cookie = format!("{SESSION_COOKIE}={}", session.0);
+		let headers = [
+			("cookie", cookie.as_str()),
+			("origin", origin),
+			("x-csrf-token", csrf),
+			("content-type", "application/json"),
+		];
+		self.send(method, uri, &headers, body.to_string()).await
+	}
+
+	async fn read(&self, session: &Session) -> Value {
+		self.get(session, "/accounts/me").await.json()
 	}
 
 	async fn ask_email(&self, session: &Session, email: &str) -> Page {
@@ -858,6 +902,269 @@ mod flows {
 		let page = s.get(&session, "/account").await;
 		page.shows(StatusCode::OK, "No has dado acceso a ninguna aplicación");
 	}
+
+	// US-026 @FR-136 @FR-139 @BR-036
+	pub async fn the_api_gives_the_account_of_the_session_without_tokens(s: Site) {
+		let nobody = s
+			.send(Method::GET, "/accounts/me", &[], String::new())
+			.await;
+		nobody.fails(StatusCode::UNAUTHORIZED, "unauthenticated");
+		let (sub, session) = s.ana().await;
+		s.account(LUIS, AdminRole::NotGranted).await;
+		s.applications
+			.known
+			.lock()
+			.unwrap()
+			.push(ConnectedApplication {
+				client_id: "rutas".into(),
+				name: Some("Rutas".into()),
+				since: Timestamp::from_epoch_secs(T0),
+				permissions: vec!["acceso a tu correo".into()],
+			});
+		let page = s.get(&session, "/accounts/me").await;
+		page.shows(StatusCode::OK, ANA);
+		assert!(!page.text.contains(LUIS) && !page.text.contains(&session.0));
+		let app = &page.json()["applications"]["items"][0];
+		assert_eq!(app["name"], "Rutas");
+		assert_eq!(app["permissions"], json!(["acceso a tu correo"]));
+		// FR-135
+		*s.applications.down.lock().unwrap() = true;
+		let account = s.read(&session).await;
+		assert!(account["applications"].is_null());
+		assert_eq!(account["email"], ANA);
+
+		let mut edit = json!({
+			"given_name": "Ana María", "family_name": "Gómez",
+			"birth_date": "1990-04-15", "alias": "ana.r", "phone": "",
+		});
+		let saved = s
+			.call(&session, Method::PUT, "/accounts/me/profile", edit.clone())
+			.await;
+		assert_eq!(saved.status, StatusCode::NO_CONTENT);
+		assert_eq!(s.read(&session).await["alias"], "ana.r");
+		assert_eq!(s.audited(&sub).await, ["profile_updated"]);
+		edit["given_name"] = json!("");
+		edit["birth_date"] = json!("2020-01-01");
+		let refused = s
+			.call(&session, Method::PUT, "/accounts/me/profile", edit)
+			.await;
+		refused.fails(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+		assert_eq!(
+			refused.json()["fields"],
+			json!([
+				{"field": "given_name", "rule": "required"},
+				{"field": "birth_date", "rule": "underage"},
+			])
+		);
+		assert_eq!(s.read(&session).await["given_name"], "Ana María");
+	}
+
+	// US-026 @FR-137
+	pub async fn the_api_refuses_a_change_without_its_csrf_token(s: Site) {
+		let (_, session) = s.ana().await;
+		let luis = s.account(LUIS, AdminRole::NotGranted).await;
+		let token = |account: Value| account["csrf_token"].as_str().unwrap().to_owned();
+		let own = token(s.read(&session).await);
+		let other = token(s.read(&s.session(&luis)).await);
+		for (method, uri) in [
+			(Method::PUT, "/accounts/me/profile"),
+			(Method::POST, "/accounts/me/email"),
+			(Method::POST, "/accounts/me/email/confirm"),
+			(Method::POST, "/accounts/me/email/resend"),
+			(Method::PUT, "/accounts/me/password"),
+			(Method::POST, "/accounts/me/deletion"),
+			(Method::DELETE, "/accounts/me/applications/rutas"),
+		] {
+			for (origin, csrf) in [
+				(ISSUER, ""),
+				(ISSUER, other.as_str()),
+				("https://evil.example", own.as_str()),
+			] {
+				s.call_with(&session, method.clone(), uri, origin, csrf, json!({}))
+					.await
+					.fails(StatusCode::FORBIDDEN, "csrf_invalid");
+			}
+		}
+		assert!(s.mail(ANA).is_empty());
+	}
+
+	// US-026 @FR-138
+	pub async fn the_api_sign_in_only_returns_to_an_account_screen(s: Site) {
+		let (_, session) = s.ana().await;
+		for (target, kept) in [
+			("/account/email", "email"),
+			("https://evil.example", "home"),
+			("//evil.example", "home"),
+			("", "home"),
+		] {
+			let uri = format!(
+				"/accounts/sign-in?{}",
+				form_urlencoded::Serializer::new(String::new())
+					.append_pair("target", target)
+					.finish()
+			);
+			let page = s.get(&session, &uri).await;
+			page.goes("/authorize?recent=false&mfa=false");
+			assert!(
+				page.cookies[0].contains(&format!(".{kept};")),
+				"{target}: {}",
+				page.cookies[0]
+			);
+		}
+		s.get(
+			&session,
+			"/accounts/sign-in?target=/account/password&recent=true",
+		)
+		.await
+		.goes("/authorize?recent=true&mfa=false");
+	}
+
+	// US-026 @FR-140 @BR-011
+	pub async fn the_api_asks_for_a_recent_authentication(s: Site) {
+		let (_, session) = s.ana().await;
+		let ready = s.get(&session, "/accounts/me/sensitive").await;
+		ready.shows(StatusCode::OK, "deletion_due_at");
+		s.h.advance(301);
+		s.get(&session, "/accounts/me/sensitive")
+			.await
+			.fails(StatusCode::UNAUTHORIZED, "insufficient_user_authentication");
+		for (method, uri) in [
+			(Method::POST, "/accounts/me/email"),
+			(Method::PUT, "/accounts/me/password"),
+			(Method::POST, "/accounts/me/deletion"),
+		] {
+			s.call(
+				&session,
+				method,
+				uri,
+				json!({"email": NEW, "password": NEW_PASSWORD}),
+			)
+			.await
+			.fails(StatusCode::UNAUTHORIZED, "insufficient_user_authentication");
+		}
+		assert!(s.accepts(ANA, PASSWORD).await);
+	}
+
+	// US-026 @FR-136: correo y contraseña
+	pub async fn the_api_changes_the_email_and_the_password(s: Site) {
+		let (_, session) = s.ana().await;
+		s.account(LUIS, AdminRole::NotGranted).await;
+		let ask = |email: &'static str| {
+			s.call(
+				&session,
+				Method::POST,
+				"/accounts/me/email",
+				json!({"email": email}),
+			)
+		};
+		ask("nada")
+			.await
+			.fails(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+		// FR-026: un correo ocupado responde lo mismo.
+		for email in [LUIS, NEW] {
+			assert_eq!(ask(email).await.status, StatusCode::ACCEPTED, "{email}");
+		}
+		assert_eq!(s.read(&session).await["pending_email"], NEW);
+		let code = s.mail(NEW).pop().unwrap();
+		let confirm = |code: String| {
+			s.call(
+				&session,
+				Method::POST,
+				"/accounts/me/email/confirm",
+				json!({"code": code}),
+			)
+		};
+		confirm(wrong(&code).to_owned())
+			.await
+			.fails(StatusCode::BAD_REQUEST, "invalid_code");
+		assert_eq!(confirm(code).await.status, StatusCode::NO_CONTENT);
+		assert_eq!(s.read(&session).await["email"], NEW);
+
+		let change = |password: &'static str| {
+			s.call(
+				&session,
+				Method::PUT,
+				"/accounts/me/password",
+				json!({"password": password}),
+			)
+		};
+		let weak = change("corta").await;
+		weak.fails(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+		assert!(weak.text.contains("missing_digit"));
+		let changed = change(NEW_PASSWORD).await;
+		assert_eq!(changed.status, StatusCode::NO_CONTENT);
+		assert!(changed.cookies[0].starts_with(&format!("{SESSION_COOKIE}=; Max-Age=0")));
+		assert!(s.accepts(NEW, NEW_PASSWORD).await);
+	}
+
+	// US-026 @FR-136 @FR-141: borrado y cancelación
+	pub async fn the_api_deletes_the_account_and_cancels_without_a_session(s: Site) {
+		let (_, session) = s.ana().await;
+		let admin = s.account(LUIS, AdminRole::Granted).await;
+		s.call(
+			&s.session(&admin),
+			Method::POST,
+			"/accounts/me/deletion",
+			json!({}),
+		)
+		.await
+		.fails(StatusCode::CONFLICT, "conflict");
+		let deleted = s
+			.call(&session, Method::POST, "/accounts/me/deletion", json!({}))
+			.await;
+		deleted.shows(StatusCode::OK, "due_at");
+		let notice = s.mail(ANA).pop().unwrap();
+		let token = notice.split("token=").nth(1).unwrap().to_owned();
+		let cancel = async |origin: &str, token: &str| {
+			s.send(
+				Method::POST,
+				"/accounts/cancel-deletion",
+				&[("origin", origin), ("content-type", "application/json")],
+				json!({"token": token}).to_string(),
+			)
+			.await
+		};
+		cancel("https://evil.example", &token)
+			.await
+			.fails(StatusCode::FORBIDDEN, "csrf_invalid");
+		cancel(ISSUER, "otro")
+			.await
+			.fails(StatusCode::BAD_REQUEST, "invalid_link");
+		assert_eq!(cancel(ISSUER, &token).await.status, StatusCode::NO_CONTENT);
+		assert!(s.accepts(ANA, PASSWORD).await);
+		cancel(ISSUER, &token)
+			.await
+			.fails(StatusCode::BAD_REQUEST, "invalid_link");
+	}
+
+	// US-026 @FR-136: retirar un acceso
+	pub async fn the_api_retires_an_application(s: Site) {
+		let (_, session) = s.ana().await;
+		s.applications
+			.known
+			.lock()
+			.unwrap()
+			.push(ConnectedApplication {
+				client_id: "rutas".into(),
+				name: None,
+				since: Timestamp::from_epoch_secs(T0),
+				permissions: Vec::new(),
+			});
+		let retire = || {
+			s.call(
+				&session,
+				Method::DELETE,
+				"/accounts/me/applications/rutas",
+				json!({}),
+			)
+		};
+		assert_eq!(retire().await.status, StatusCode::NO_CONTENT);
+		assert_eq!(s.read(&session).await["applications"]["items"], json!([]));
+		*s.applications.down.lock().unwrap() = true;
+		retire()
+			.await
+			.fails(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable");
+	}
 }
 
 macro_rules! flow_tests {
@@ -912,6 +1219,13 @@ flow_tests!(
 	an_expired_or_unknown_link_changes_nothing,
 	an_administrator_cannot_delete_their_account,
 	the_applications_are_shown_and_retired,
+	the_api_gives_the_account_of_the_session_without_tokens,
+	the_api_refuses_a_change_without_its_csrf_token,
+	the_api_sign_in_only_returns_to_an_account_screen,
+	the_api_asks_for_a_recent_authentication,
+	the_api_changes_the_email_and_the_password,
+	the_api_deletes_the_account_and_cancels_without_a_session,
+	the_api_retires_an_application,
 );
 
 // Two writers of one account never run at once, although its e-mail (the lock)

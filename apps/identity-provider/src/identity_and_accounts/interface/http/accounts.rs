@@ -25,7 +25,7 @@ use super::error::{internal_error_response, json_error};
 use super::state::IdentityHttpState;
 use super::user_agent_of;
 use crate::identity_and_accounts::application::{
-	RegisterCommand, RegisterError, RegistrationRejection, VerifyError,
+	RegisterCommand, RegisterError, RegistrationPolicy, RegistrationRejection, VerifyError,
 };
 use crate::identity_and_accounts::domain::{
 	FieldRule, PasswordRule, ProfileField, RawProfile, RequestContext, SecretText, SourceIp,
@@ -145,6 +145,17 @@ pub(super) async fn resend_code(State(state): State<IdentityHttpState>, parts: P
 	}
 }
 
+/// `GET /accounts/terms` (FR-142): la versión que acepta quien se registra y
+/// dónde leerla; una dirección sin configurar es `null`.
+pub(super) async fn terms(State(state): State<IdentityHttpState>) -> Response {
+	let version = RegistrationPolicy::default().terms_version;
+	Json(json!({
+		"terms": {"version": version, "url": state.legal_documents.terms_url},
+		"data_policy": {"version": version, "url": state.legal_documents.data_policy_url},
+	}))
+	.into_response()
+}
+
 fn read_object(
 	parts: &Parts,
 	body: Result<Bytes, BytesRejection>,
@@ -261,7 +272,7 @@ fn invalid_fields(rejection: &RegistrationRejection) -> Response {
 		.into_response()
 }
 
-fn profile_field_name(field: ProfileField) -> &'static str {
+pub(super) fn profile_field_name(field: ProfileField) -> &'static str {
 	match field {
 		ProfileField::Email => "email",
 		ProfileField::GivenName => "given_name",
@@ -272,7 +283,7 @@ fn profile_field_name(field: ProfileField) -> &'static str {
 	}
 }
 
-fn field_rule_name(rule: FieldRule) -> &'static str {
+pub(super) fn field_rule_name(rule: FieldRule) -> &'static str {
 	match rule {
 		FieldRule::Required => "required",
 		FieldRule::TooShort => "too_short",
@@ -282,7 +293,7 @@ fn field_rule_name(rule: FieldRule) -> &'static str {
 	}
 }
 
-fn password_rule_name(rule: PasswordRule) -> &'static str {
+pub(super) fn password_rule_name(rule: PasswordRule) -> &'static str {
 	match rule {
 		PasswordRule::Length => "length",
 		PasswordRule::MissingUppercase => "missing_uppercase",

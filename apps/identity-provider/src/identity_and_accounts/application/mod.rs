@@ -8,6 +8,7 @@ mod audit_trail;
 mod find_account_by_email;
 mod housekeeping;
 pub mod instant;
+mod legal_documents;
 mod my_account;
 pub mod ports;
 mod query_account;
@@ -32,6 +33,7 @@ pub use admin_role::{
 pub use audit_trail::{ACCOUNT_AGGREGATE_TYPE, IDENTITY_EVENT_SCHEMA_VERSION, outbox_message};
 pub use find_account_by_email::{FindAccountByEmail, RecoveryAccount};
 pub use housekeeping::{PurgeExpired, VERIFICATION_RETENTION_SECS};
+pub use legal_documents::LegalDocuments;
 pub use my_account::{
 	EmailChangeError, EmailConfirmationError, MyAccount, MyAccountError, MyAccountPorts,
 	OwnAccount, OwnDeletionError, PasswordChangeError, ProfileEdit, ProfileEditError,

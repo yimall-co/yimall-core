@@ -92,6 +92,7 @@ use crate::identity_and_accounts::infrastructure::{
 	IdentityAdapters, IdentityBackground, SmtpEmailSender as IdentitySmtpEmailSender, TotpKeyError,
 	housekeeping_interval_from_lookup, spawn_housekeeping,
 };
+use crate::identity_and_accounts::infrastructure::{InvalidLegalUrl, legal_documents_from_lookup};
 use crate::identity_and_accounts::interface::http::build_router_guarding_register;
 use crate::key_management::application::ports::{
 	AdminAuthenticator as KeyAdminAuthenticator, Clock as KeyClock, DiscoveryContext,
@@ -534,7 +535,10 @@ impl IdentityAccounts {
 			.with_admin_token(config.admin_token.as_deref())
 			.with_password_hasher(Arc::new(Argon2idPasswordHasher::new(argon2)))
 			.with_totp_key_from_lookup(lookup)
-			.map_err(IdentityInitError::TotpKey)?;
+			.map_err(IdentityInitError::TotpKey)?
+			.with_legal_documents(
+				legal_documents_from_lookup(lookup).map_err(IdentityInitError::LegalUrl)?,
+			);
 		if let Some(mailer) = SmtpMailer::from_lookup(lookup).map_err(IdentityInitError::Smtp)? {
 			adapters = adapters.with_email_sender(Arc::new(IdentitySmtpEmailSender::new(mailer)));
 		}
@@ -664,6 +668,8 @@ pub enum IdentityInitError {
 	Housekeeping(#[source] HousekeepingConfigError),
 	#[error("{0}")]
 	Smtp(#[source] SmtpConfigError),
+	#[error("{0}")]
+	LegalUrl(#[source] InvalidLegalUrl),
 }
 
 /// `authentication` listo para cablear (T-07b): adaptadores (PostgreSQL con

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use crate::identity_and_accounts::application::ports::AdminAuthenticator;
 use crate::identity_and_accounts::application::{
-	ManageAccountLifecycle, ManageAdminRole, QueryAccountAuditEvents, RegisterAccount,
-	ResendVerificationCode, VerifyEmail,
+	LegalDocuments, ManageAccountLifecycle, ManageAdminRole, QueryAccountAuditEvents,
+	RegisterAccount, ResendVerificationCode, VerifyEmail,
 };
 
 /// Casos de uso del router y límite de cuerpo. Clonarlo es barato.
@@ -25,6 +25,8 @@ pub struct IdentityHttpState {
 	pub verify_email: Arc<VerifyEmail>,
 	/// Reenvío del código (US-002).
 	pub resend_code: Arc<ResendVerificationCode>,
+	/// Enlaces de los términos y la política de datos (FR-142).
+	pub legal_documents: Arc<LegalDocuments>,
 	/// Tamaño máximo del cuerpo de una solicitud, en bytes.
 	pub max_body_bytes: usize,
 }

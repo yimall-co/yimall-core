@@ -26,8 +26,8 @@ use crate::identity_and_accounts::application::ports::{
 use crate::identity_and_accounts::application::ports::{AuditEventFilter, AuditEventPage};
 use crate::identity_and_accounts::application::{
 	CheckAdministrator, ConfirmTotp, DefineFirstAdministrator, EnrollTotp, EraseDueAccounts,
-	FindAccountByEmail, GenerateBackupCodes, ListSecondFactors, ManageAccountLifecycle,
-	ManageAdminRole, MyAccount, MyAccountPorts, PurgeExpired, QueryAccount,
+	FindAccountByEmail, GenerateBackupCodes, LegalDocuments, ListSecondFactors,
+	ManageAccountLifecycle, ManageAdminRole, MyAccount, MyAccountPorts, PurgeExpired, QueryAccount,
 	QueryAccountAuditEvents, RegisterAccount, RegistrationPolicy, ResendVerificationCode,
 	SetPassword, StoreEmailFactor, StoreTotpFactor, UseBackupCode, ValidateAccountData,
 	VerifyCredentials, VerifyEmail, VerifyTotp,
@@ -85,6 +85,8 @@ pub struct IdentityAdapters {
 	/// Limpieza periódica de contadores y verificaciones vencidos; ver
 	/// `outbox`.
 	pub housekeeping: Arc<dyn HousekeepingStore>,
+	/// Enlaces de los términos y la política de datos (FR-142).
+	pub legal_documents: LegalDocuments,
 }
 
 impl IdentityAdapters {
@@ -137,6 +139,7 @@ impl IdentityAdapters {
 			outbox: Arc::new(UnavailableQueries),
 			audit_queries: Arc::new(UnavailableQueries),
 			housekeeping: Arc::new(UnavailableQueries),
+			legal_documents: LegalDocuments::default(),
 		}
 	}
 
@@ -180,6 +183,11 @@ impl IdentityAdapters {
 
 	pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
 		self.clock = clock;
+		self
+	}
+
+	pub fn with_legal_documents(mut self, documents: LegalDocuments) -> Self {
+		self.legal_documents = documents;
 		self
 	}
 
@@ -444,6 +452,7 @@ impl IdentityAdapters {
 			register_account: Arc::new(self.register_account()),
 			verify_email: Arc::new(self.verify_email()),
 			resend_code: Arc::new(self.resend_verification_code()),
+			legal_documents: Arc::new(self.legal_documents.clone()),
 			max_body_bytes: DEFAULT_MAX_BODY_BYTES,
 		}
 	}

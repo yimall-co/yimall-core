@@ -168,6 +168,7 @@ Las páginas `/account` son un cliente OpenID Connect del propio IdP: público, 
 | `IDP_REGISTRATION_ENDPOINT` | sí | URL pública `https` de `/register` (base de `registration_client_uri`). |
 | `IDP_BIND_ADDR` | no | Por defecto `0.0.0.0:8443`. |
 | `IDP_TRUSTED_PROXIES` | detrás de un proxy | Direcciones IP o rangos, separados por comas, de los proxies de confianza. Solo de ellos se acepta la IP del cliente en `X-Forwarded-For`, que el proxy debe **sobrescribir** con una sola IP. Sin ella la cabecera se ignora; detrás de un proxy, todos los usuarios compartirían límites y bloqueos. |
+| `IDP_TERMS_URL`, `IDP_DATA_POLICY_URL` | no | URL `https` de los términos y de la política de datos. `GET /accounts/terms` las entrega al registro; sin ellas responde `null`. |
 | `IDP_ADMIN_TOKEN` | no | Token estático solo para la **puesta en marcha**, mientras `authorization` está deshabilitado. Con `authorization` habilitado se ignora (ver «Administración»). |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
 | `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |

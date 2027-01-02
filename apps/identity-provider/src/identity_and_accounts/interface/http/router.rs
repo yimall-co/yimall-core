@@ -7,7 +7,7 @@ use axum::middleware;
 use axum::response::Response;
 use axum::routing::{MethodRouter, delete, get, post, put};
 
-use super::accounts::{register, resend_code, verify_email};
+use super::accounts::{register, resend_code, terms, verify_email};
 use super::admin::{
 	ACCOUNT_PATH, ADMIN_ROLE_PATH, AUDIT_EVENTS_PATH, CANCEL_DELETION_PATH, DEACTIVATE_PATH,
 	REACTIVATE_PATH, cancel_deletion, deactivate, delete_account, grant_admin_role,
@@ -45,6 +45,7 @@ pub fn build_router_guarding_register(
 		.route("/accounts/register", guard(post(register)))
 		.route("/accounts/verify-email", post(verify_email))
 		.route("/accounts/resend-code", post(resend_code))
+		.route("/accounts/terms", get(terms))
 		.route(AUDIT_EVENTS_PATH, get(list_audit_events))
 		.route(
 			ADMIN_ROLE_PATH,

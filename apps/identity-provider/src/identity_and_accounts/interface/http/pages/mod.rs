@@ -10,6 +10,7 @@
 //! Un envío correcto responde 303 a una página que se puede recargar; un error
 //! del formulario se muestra en la misma respuesta.
 
+mod api;
 mod markup;
 mod session;
 mod view;
@@ -42,6 +43,7 @@ use crate::identity_and_accounts::application::{
 use crate::identity_and_accounts::domain::{
 	DELETION_GRACE_SECS, RequestContext, SecretText, SourceIp,
 };
+use crate::shared_kernel::DomainError;
 
 pub const ACCOUNT_PATH: &str = "/account";
 /// La `redirect_uri` del cliente, tras el emisor.
@@ -76,6 +78,9 @@ impl AccountPagesState {
 }
 
 pub fn build_account_pages_router(state: AccountPagesState) -> Router {
+	let api = api::routes()
+		.layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+		.layer(middleware::map_response(no_store));
 	let pages = Router::new()
 		.route(ACCOUNT_PATH, get(home))
 		.route(CALLBACK_PATH, get(callback))
@@ -92,6 +97,7 @@ pub fn build_account_pages_router(state: AccountPagesState) -> Router {
 	Router::new()
 		.route(STYLESHEET_PATH, get(stylesheet))
 		.merge(pages)
+		.merge(api)
 		.layer(middleware::map_response(apply_common_headers))
 		.with_state(state)
 }
@@ -206,31 +212,45 @@ impl AccountPagesState {
 		with_cookies(see_other(&location), [login.set_cookie()])
 	}
 
+	/// La sesión de la cookie, si sigue activa (FR-131).
+	async fn open_session(&self, visit: &Visit) -> Result<Option<Signed>, DomainError> {
+		let Some(token) = session::session_token(&visit.headers) else {
+			return Ok(None);
+		};
+		let session = self.ports.sign_in.session(&token).await?;
+		Ok(session.map(|session| Signed { token, session }))
+	}
+
+	async fn has_factor(&self, signed: &Signed) -> Result<bool, DomainError> {
+		let factors = self
+			.ports
+			.factors
+			.execute(&signed.session.sub)
+			.await
+			.map_err(|error| DomainError::unavailable(error.to_string()))?;
+		Ok(!factors.is_empty())
+	}
+
+	/// BR-011: con 300 segundos exactos todavía vale.
+	fn is_recent(&self, signed: &Signed, has_factor: bool) -> bool {
+		let age = self.ports.clock.now().epoch_secs() - signed.session.auth_time.epoch_secs();
+		age <= SENSITIVE_MAX_AGE_SECS && (signed.session.second_factor || !has_factor)
+	}
+
 	/// La sesión, o la respuesta que lleva a iniciarla.
 	async fn signed(&self, visit: &Visit, target: Target) -> Result<Signed, Response> {
-		let Some(token) = session::session_token(&visit.headers) else {
-			return Err(self.sign_in(target, false, false));
-		};
-		match self.ports.sign_in.session(&token).await {
-			Ok(Some(session)) => Ok(Signed { token, session }),
+		match self.open_session(visit).await {
+			Ok(Some(signed)) => Ok(signed),
 			Ok(None) => Err(self.sign_in(target, false, false)),
 			Err(error) => Err(unavailable(error)),
 		}
 	}
 
-	/// Como `signed`, para **iniciar** una operación sensible (FR-023,
-	/// BR-011): con 300 segundos exactos todavía vale.
+	/// Como `signed`, para **iniciar** una operación sensible (FR-023).
 	async fn recently_signed(&self, visit: &Visit, target: Target) -> Result<Signed, Response> {
 		let signed = self.signed(visit, target).await?;
-		let has_factor = !self
-			.ports
-			.factors
-			.execute(&signed.session.sub)
-			.await
-			.map_err(unavailable)?
-			.is_empty();
-		let age = self.ports.clock.now().epoch_secs() - signed.session.auth_time.epoch_secs();
-		if age > SENSITIVE_MAX_AGE_SECS || (has_factor && !signed.session.second_factor) {
+		let has_factor = self.has_factor(&signed).await.map_err(unavailable)?;
+		if !self.is_recent(&signed, has_factor) {
 			return Err(self.sign_in(target, true, has_factor));
 		}
 		Ok(signed)
