@@ -570,5 +570,6 @@ Todas las pantallas son de la interfaz separada (ADR-006); el único HTML de est
 | `POST /accounts/me/email`, `…/confirm`, `…/resend` | Cambio de correo |
 | `POST /accounts/me/deletion`, `POST /accounts/cancel-deletion` | Borrar la cuenta y cancelar el borrado con el código del enlace |
 | `DELETE /accounts/me/applications/{client_id}` | Retirar el acceso de una aplicación |
+| `GET /` | Lleva a `/account`: la cuenta si hay sesión; si no, el inicio de sesión |
 | `GET /accounts/sign-in?target=/account/email[&recent=true]` | Navegación que inicia sesión y vuelve a una pantalla de cuenta |
 | `GET /accounts/terms` | Términos y política de datos vigentes |

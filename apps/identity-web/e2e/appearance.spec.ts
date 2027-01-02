@@ -117,10 +117,15 @@ test("US-014 @FR-056 @FR-076 the chosen theme wins over the system and is rememb
 	await page.goto("/signin/requests/r1");
 	const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 	const [light, dark] = ["rgb(245, 241, 235)", "rgb(28, 8, 50)"];
-	const theme = page.getByLabel("Tema");
-	await expect(theme).toHaveValue("system");
+	const theme = page.getByRole("button", { name: /^Tema/ });
+	const choose = async (name: string) => {
+		await theme.click();
+		await page.getByRole("menuitemradio", { name }).click();
+		await expect(page.getByRole("menu")).toHaveCount(0);
+	};
+	await expect(theme).toHaveAccessibleName("Tema: Sistema");
 	expect(await canvas()).toBe(light);
-	await theme.selectOption("Oscuro");
+	await choose("Oscuro");
 	expect(await canvas()).toBe(dark);
 	// Applied before the application runs: no flash of the other theme.
 	await page.route(/assets\/index-.*\.js/, (route) => route.abort());
@@ -128,16 +133,51 @@ test("US-014 @FR-056 @FR-076 the chosen theme wins over the system and is rememb
 	expect(await canvas()).toBe(dark);
 	await page.unroute(/assets\/index-.*\.js/);
 	await page.reload();
-	await theme.selectOption("Sistema");
+	await choose("Sistema");
 	expect(await canvas()).toBe(light);
 	await page.emulateMedia({ colorScheme: "dark" });
 	expect(await canvas()).toBe(dark);
-	await theme.selectOption("Claro");
+	await choose("Claro");
 	expect(await canvas()).toBe(light);
 	account(engine);
 	await page.goto("/account");
-	await expect(page.getByLabel("Tema")).toHaveValue("light");
+	await expect(theme).toHaveAccessibleName("Tema: Claro");
 });
+
+for (const [scheme, card] of [["light", "rgb(255, 255, 255)"], ["dark", "rgb(64, 45, 99)"]] as const) {
+	test(`US-014 @FR-076 @NFR-001 @NFR-004 the menu of themes has the look of the brand, ${scheme}`, async ({ page, engine }, info) => {
+		const menus: string[] = [];
+		page.on("request", (request) => request.url().includes("theme-menu") && menus.push(request.url()));
+		login(engine);
+		await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+		await page.goto("/signin/requests/r1");
+		await heading(page, "Inicia sesión").waitFor();
+		await page.waitForLoadState("networkidle");
+		// Not part of what the sign-in has to download.
+		expect(menus).toEqual([]);
+		const theme = page.getByRole("button", { name: /^Tema/ });
+		await expect(theme).toHaveAttribute("aria-haspopup", "menu");
+		await theme.focus();
+		await page.keyboard.press("Enter");
+		const menu = page.getByRole("menu");
+		await expect(menu).toBeVisible();
+		await expect(menu).toHaveCSS("background-color", card);
+		await expect(page.getByRole("menuitemradio")).toHaveText(["Sistema", "Claro", "Oscuro"]);
+		await expect(page.getByRole("menuitemradio", { name: "Sistema" })).toBeChecked();
+		const { violations } = await new AxeBuilder({ page }).include("[role=menu]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+		expect(violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`)).toEqual([]);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+		if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${info.project.name}-theme-menu-${scheme}.png` });
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		await expect(theme).toBeFocused();
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("End");
+		await page.keyboard.press("Enter");
+		await expect(theme).toHaveAccessibleName("Tema: Oscuro");
+		await expect(theme).toBeFocused();
+	});
+}
 
 test("US-015 @FR-059 @FR-060 nothing secret stays and nobody else is called", async ({ page, engine, baseURL }) => {
 	const foreign: string[] = [];

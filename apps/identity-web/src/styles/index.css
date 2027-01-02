@@ -74,6 +74,7 @@
 :root {
 	--canvas: light-dark(var(--color-neutral), var(--color-primary));
 	--ink: light-dark(var(--color-primary), var(--color-neutral));
+	--card: light-dark(var(--color-raised), var(--color-secondary));
 	--glow: light-dark(var(--color-raised), color-mix(in srgb, var(--color-outline) 90%, transparent));
 	--shade: light-dark(var(--color-outline-subtle), var(--color-secondary));
 	--glass: light-dark(rgb(255 255 255 / 0.5), rgb(245 241 235 / 0.1));
@@ -96,6 +97,7 @@
 @theme inline {
 	--color-canvas: var(--canvas);
 	--color-ink: var(--ink);
+	--color-card: var(--card);
 }
 
 @layer base {

@@ -1,7 +1,8 @@
 //! «Mi cuenta» (US-006 a US-009, US-026): un cliente OpenID Connect propio,
 //! servido por el mismo proceso (BR-018). Las pantallas son de `identity-web`
 //! (ADR-006): aquí están su API (`/accounts/me*`, ver [`api`]) y
-//! `GET /account/callback`, la vuelta de `authorization`.
+//! `GET /account/callback`, la vuelta de `authorization`. La raíz del emisor
+//! lleva a «Mi cuenta».
 
 mod api;
 mod session;
@@ -64,6 +65,7 @@ impl AccountPagesState {
 
 pub fn build_account_pages_router(state: AccountPagesState) -> Router {
 	api::routes()
+		.route("/", get(root))
 		.route(CALLBACK_PATH, get(callback))
 		.layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 		.layer(middleware::map_response(no_store))
@@ -130,6 +132,11 @@ impl Fields {
 			.find(|(known, _)| known == name)
 			.map_or("", |(_, value)| value)
 	}
+}
+
+/// FR-144: la interfaz muestra la cuenta o, sin sesión, inicia sesión (FR-139).
+async fn root() -> Response {
+	see_other(Target::Home.path())
 }
 
 fn see_other(location: &str) -> Response {
