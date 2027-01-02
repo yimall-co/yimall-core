@@ -31,3 +31,4 @@
 # despliegue; se versionan en Git para no depender de LFS durante el build.
 # Debe ir al final: la última regla que coincide prevalece.
 apps/web/public/** !filter !diff !merge !text
+apps/identity-web/src/assets/** !filter !diff !merge !text
