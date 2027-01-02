@@ -167,6 +167,7 @@ Las páginas `/account` son un cliente OpenID Connect del propio IdP: público, 
 | `IDP_TLS_CERT_PATH`, `IDP_TLS_KEY_PATH` | sí | Certificado y clave PEM. Sin ellas el binario no arranca: solo se sirve con TLS (NFR-004). |
 | `IDP_REGISTRATION_ENDPOINT` | sí | URL pública `https` de `/register` (base de `registration_client_uri`). |
 | `IDP_BIND_ADDR` | no | Por defecto `0.0.0.0:8443`. |
+| `IDP_TRUSTED_PROXIES` | detrás de un proxy | Direcciones IP o rangos, separados por comas, de los proxies de confianza. Solo de ellos se acepta la IP del cliente en `X-Forwarded-For`, que el proxy debe **sobrescribir** con una sola IP. Sin ella la cabecera se ignora; detrás de un proxy, todos los usuarios compartirían límites y bloqueos. |
 | `IDP_ADMIN_TOKEN` | no | Token estático solo para la **puesta en marcha**, mientras `authorization` está deshabilitado. Con `authorization` habilitado se ignora (ver «Administración»). |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
 | `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |
@@ -518,4 +519,4 @@ Las páginas son de 100 elementos e incluyen `has_more`.
 
 - Secretos y tokens (`client_secret`, initial/registration access tokens) solo se guardan como hash SHA-256 (valores de 256 bits generados por el sistema), nunca en auditoría ni logs; los tipos en claro son opacos y su `Debug` está redactado.
 - `jwks_uri` del cliente se consulta solo tras autenticar el token y comprobar el límite, con defensa SSRF (solo `https`, sin redirecciones ni proxy, rechazo de IP privadas/loopback/link-local con un resolver propio, límites de tamaño y tiempo).
-- La IP del límite sale del socket; `X-Forwarded-For` se ignora (D-21). Detrás de un proxy inverso hay que revisarlo al desplegar.
+- La IP del límite sale del socket; `X-Forwarded-For` se ignora (D-21), salvo la de un proxy de `IDP_TRUSTED_PROXIES`, que resuelve una sola capa para toda la aplicación.

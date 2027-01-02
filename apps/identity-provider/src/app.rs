@@ -23,7 +23,7 @@ pub use authorization::{
 pub use consent::ConsentAndGrants;
 
 use crate::audit_and_security::application::{ClientLifecycleTypes, TransmitterMetadata};
-use crate::audit_and_security::domain::OriginContext;
+use crate::audit_and_security::domain::{OriginContext, TrustedProxies};
 use crate::audit_and_security::infrastructure::key_management_acl::KeyManagementSetSigner;
 use crate::audit_and_security::infrastructure::postgres::{
 	self as audit_postgres, StorageInitError as AuditStorageInitError,
@@ -1454,6 +1454,16 @@ pub async fn grant_first_admin(
 		.map_err(GrantFirstAdminError::Refused)
 }
 
+/// Envuelve la aplicación entera para que todos los contextos vean la IP del
+/// cliente aunque la conexión venga de un proxy de confianza (FR-088, BR-029).
+/// Debe ser la capa más externa.
+pub fn behind_trusted_proxies(app: Router, proxies: TrustedProxies) -> Router {
+	app.layer(axum::middleware::from_fn_with_state(
+		Arc::new(proxies),
+		audit_http::resolve_client_ip,
+	))
+}
+
 /// Sirve la aplicación **solo con TLS** (NFR-004, D-22): rustls con el
 /// proveedor criptográfico `ring`. Sin certificado válido no arranca y no
 /// hay un puerto en claro. Los mensajes no incluyen secretos.
@@ -1564,6 +1574,7 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		&authentication,
 		authorization.as_ref(),
 	);
+	let app = behind_trusted_proxies(app, audit_config.trusted_proxies.clone());
 	// Programador de rotación (US-006, US-007): una tarea por instancia.
 	let rotation = key_management.spawn_rotation_scheduler(POLL_INTERVAL);
 	// Relay del outbox (ADR-004): una tarea por instancia.

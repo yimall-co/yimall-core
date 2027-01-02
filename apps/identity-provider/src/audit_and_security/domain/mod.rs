@@ -34,6 +34,7 @@ mod stream;
 mod stream_repository;
 mod stream_status;
 mod subject;
+mod trusted_proxies;
 mod webhook_delivery;
 mod webhook_delivery_repository;
 
@@ -77,6 +78,7 @@ pub use stream::{Delivery, Stream, StreamError, StreamSnapshot};
 pub use stream_repository::StreamRepository;
 pub use stream_status::StreamStatus;
 pub use subject::Subject;
+pub use trusted_proxies::TrustedProxies;
 pub use webhook_delivery::{
 	WEBHOOK_LEASE_SECS, WEBHOOK_MAX_BACKOFF_SECS, WEBHOOK_TIMEOUT_SECS, WebhookDelivery,
 	WebhookDeliverySnapshot, retry_delay_secs,

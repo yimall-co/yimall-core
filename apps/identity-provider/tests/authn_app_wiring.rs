@@ -20,10 +20,11 @@ use harness::{Harness, OTHER_PASSWORD, PASSWORD};
 use http_body_util::BodyExt;
 use identity_provider::app::{
 	Adapters, AuditSecurity, Authentication, IdentityAccounts, KeyManagement,
-	KeyManagementAdapters, build_app_with_authentication,
+	KeyManagementAdapters, behind_trusted_proxies, build_app_with_authentication,
 };
 use identity_provider::audit_and_security::domain::{
 	Alert, AlertId, AlertSubject, ClientIp, DetectionType, IpBlock, IpBlockId, OriginContext,
+	TrustedProxies,
 };
 use identity_provider::audit_and_security::infrastructure::config::AuditConfig;
 use identity_provider::authentication::application::ports::{
@@ -797,4 +798,45 @@ async fn a_blocked_ip_gets_the_block_screen_on_the_recovery_screens_only() {
 	}
 	let logout = full.send(Method::GET, "/signin/logout", &[], "").await;
 	assert_eq!(logout.status, StatusCode::OK, "{}", logout.text);
+}
+
+// US-024 (FR-088, FR-090): behind the proxy of ADR-006 a block stops only its
+// own address, and a request without one is never charged to the proxy
+#[tokio::test(flavor = "multi_thread")]
+async fn behind_the_proxy_a_block_stops_only_the_blocked_address() {
+	let mut app = full().await;
+	app.block_the_ip().await;
+	app.router = behind_trusted_proxies(
+		app.router.clone(),
+		TrustedProxies::parse("10.0.0.2").unwrap(),
+	);
+	let call = async |path: &str, forwarded: Option<&str>| {
+		let mut builder = Request::builder()
+			.method(Method::POST)
+			.uri(path)
+			.header("content-type", "application/json");
+		if let Some(ip) = forwarded {
+			builder = builder.header("x-forwarded-for", ip);
+		}
+		let mut request = builder.body(Body::from("{}")).unwrap();
+		request
+			.extensions_mut()
+			.insert(ConnectInfo("10.0.0.2:5000".parse::<SocketAddr>().unwrap()));
+		app.router.clone().oneshot(request).await.unwrap().status()
+	};
+	let login = "/authn/requests/r1/login";
+	assert_eq!(call(login, Some(IP)).await, StatusCode::TOO_MANY_REQUESTS);
+	// It passes the block and reaches the CSRF check.
+	assert_eq!(
+		call(login, Some("198.51.100.4")).await,
+		StatusCode::FORBIDDEN
+	);
+	// The limits by address fail closed without one.
+	for path in ["/accounts/register", "/register"] {
+		assert_eq!(
+			call(path, None).await,
+			StatusCode::SERVICE_UNAVAILABLE,
+			"{path}"
+		);
+	}
 }
