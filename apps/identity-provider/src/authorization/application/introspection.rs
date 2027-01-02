@@ -121,7 +121,7 @@ impl IntrospectionEndpoint {
 	/// [`Introspection::internal`] in process.
 	pub async fn handle(&self, call: ClientCall) -> IntrospectionOutcome {
 		self.process(call).await.unwrap_or_else(|_| {
-			eprintln!("identity-provider: authorization: introspection endpoint unavailable");
+			tracing::warn!("introspection endpoint unavailable");
 			IntrospectionOutcome::Unavailable
 		})
 	}

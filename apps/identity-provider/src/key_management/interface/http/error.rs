@@ -44,13 +44,15 @@ impl IntoResponse for ApiError {
 			Self::Domain(error) => {
 				// El detalle es interno: va al registro de operación, nunca a
 				// la respuesta.
-				eprintln!("error interno del servicio: {error}");
+				tracing::error!("error interno del servicio: {error}");
 				unavailable("el servicio no puede atender la solicitud ahora; reintente más tarde")
 			}
 			// FR-038, FR-041: un contexto nunca entregó sus campos.
 			Self::Discovery(DiscoveryError::NeverDelivered { missing }) => {
 				let names: Vec<&str> = missing.iter().map(|c| c.as_str()).collect();
-				eprintln!("documento de descubrimiento no disponible: sin campos de {names:?}");
+				tracing::warn!(
+					"documento de descubrimiento no disponible: sin campos de {names:?}"
+				);
 				unavailable("el documento no está disponible todavía; reintente más tarde")
 			}
 			// Decisión 23: ningún contexto aporta campos al documento.
@@ -112,11 +114,13 @@ fn admin_response(error: KeyAdminError) -> Response {
 			"la clave está expirada, revocada o descartada",
 		),
 		KeyAdminError::CustodyUnavailable => {
-			eprintln!("operación de administración rechazada: custodia no disponible (FR-033)");
+			tracing::warn!(
+				"operación de administración rechazada: custodia no disponible (FR-033)"
+			);
 			unavailable("la custodia de claves no está disponible; reintente más tarde")
 		}
 		KeyAdminError::Unavailable(detail) => {
-			eprintln!("error interno del servicio: {detail}");
+			tracing::error!("error interno del servicio: {detail}");
 			unavailable("el servicio no puede atender la solicitud ahora; reintente más tarde")
 		}
 	}

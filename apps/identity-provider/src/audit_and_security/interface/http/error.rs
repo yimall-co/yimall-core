@@ -48,7 +48,9 @@ impl IntoResponse for ApiError {
 				"la cuenta autenticada no es administradora",
 			),
 			AuditAdminError::AuthenticationUnavailable => {
-				eprintln!("operación de administración rechazada: autenticación no disponible");
+				tracing::warn!(
+					"operación de administración rechazada: autenticación no disponible"
+				);
 				unavailable("no se pudo comprobar al administrador; reintente más tarde")
 			}
 			AuditAdminError::NotFound => json_error(
@@ -72,7 +74,7 @@ impl IntoResponse for ApiError {
 			AuditAdminError::Unavailable(detail) => {
 				// El detalle es interno: va al registro de operación, nunca a
 				// la respuesta.
-				eprintln!("error interno del servicio: {detail}");
+				tracing::error!("error interno del servicio: {detail}");
 				unavailable("el servicio no puede atender la solicitud ahora; reintente más tarde")
 			}
 		}
@@ -106,7 +108,7 @@ impl IntoResponse for StreamApiError {
 				"la operación no está permitida para este cliente o stream",
 			),
 			StreamClientError::AuthenticationUnavailable => {
-				eprintln!("operación de stream rechazada: dependencia no disponible");
+				tracing::warn!("operación de stream rechazada: dependencia no disponible");
 				unavailable("no se pudo comprobar al cliente; reintente más tarde")
 			}
 			StreamClientError::NotFound => json_error(
@@ -135,7 +137,7 @@ impl IntoResponse for StreamApiError {
 				&format!("el campo «{field}» falta o tiene un formato inválido"),
 			),
 			StreamClientError::Unavailable(detail) => {
-				eprintln!("error interno del servicio: {detail}");
+				tracing::error!("error interno del servicio: {detail}");
 				unavailable("el servicio no puede atender la solicitud ahora; reintente más tarde")
 			}
 		}

@@ -187,7 +187,7 @@ fn with_cookies<const N: usize>(mut response: Response, cookies: [HeaderValue; N
 
 fn unavailable<E: std::fmt::Display>(_: E) -> Response {
 	// Sin el detalle: podría llevar datos de una dependencia.
-	eprintln!("identity-and-accounts: una página de cuenta no está disponible");
+	tracing::warn!("una página de cuenta no está disponible");
 	view::unavailable()
 }
 

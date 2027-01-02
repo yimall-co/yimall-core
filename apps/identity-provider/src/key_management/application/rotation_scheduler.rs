@@ -154,7 +154,7 @@ impl RotationScheduler {
 		let views = match self.queries.list_keys().await {
 			Ok(views) => views,
 			Err(error) => {
-				eprintln!("programador de rotación: no se pudieron leer las claves: {error}");
+				tracing::warn!("no se pudieron leer las claves: {error}");
 				return report;
 			}
 		};
@@ -211,8 +211,8 @@ impl RotationScheduler {
 					return;
 				}
 				Err(error) => {
-					eprintln!(
-						"programador de rotación: no se pudo retirar por límite ({}): {error}",
+					tracing::warn!(
+						"no se pudo retirar por límite ({}): {error}",
 						algorithm.as_str()
 					);
 					return;
@@ -255,10 +255,7 @@ impl RotationScheduler {
 				report.push(algorithm, RotationActionKind::LostRace);
 			}
 			Err(error) => {
-				eprintln!(
-					"programador de rotación: falló la rotación de {}: {error}",
-					algorithm.as_str()
-				);
+				tracing::warn!("falló la rotación de {}: {error}", algorithm.as_str());
 				let kid = failure_subject(keys);
 				self.record_failure(algorithm, kid, now).await;
 				report.push(algorithm, RotationActionKind::Failed);
@@ -280,8 +277,8 @@ impl RotationScheduler {
 				Ok(Step::Done) => report.push(algorithm, RotationActionKind::Expired),
 				Ok(Step::LostRace) => report.push(algorithm, RotationActionKind::LostRace),
 				// Se reintenta en el siguiente sondeo.
-				Err(error) => eprintln!(
-					"programador de rotación: no se pudo expirar una clave ({}): {error}",
+				Err(error) => tracing::warn!(
+					"no se pudo expirar una clave ({}): {error}",
 					algorithm.as_str()
 				),
 			}
@@ -464,8 +461,8 @@ impl RotationScheduler {
 		}
 		let Some(kid) = kid else { return };
 		if let Err(error) = self.audit_failure(algorithm, kid, now).await {
-			eprintln!(
-				"programador de rotación: no se pudo guardar el evento de fallo de {}: {error}",
+			tracing::warn!(
+				"no se pudo guardar el evento de fallo de {}: {error}",
 				algorithm.as_str()
 			);
 		}

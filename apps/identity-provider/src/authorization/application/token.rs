@@ -162,7 +162,7 @@ impl TokenEndpoint {
 	pub async fn handle(&self, call: TokenCall) -> TokenOutcome {
 		self.process(call).await.unwrap_or_else(|_| {
 			// Without the detail: it could carry data of a dependency.
-			eprintln!("identity-provider: authorization: token endpoint unavailable");
+			tracing::warn!("token endpoint unavailable");
 			TokenOutcome::Unavailable
 		})
 	}

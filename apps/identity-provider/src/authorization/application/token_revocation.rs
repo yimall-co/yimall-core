@@ -44,7 +44,7 @@ impl TokenRevocation {
 	pub async fn handle(&self, call: ClientCall) -> RevocationOutcome {
 		self.process(call).await.unwrap_or_else(|_| {
 			// Without the detail: it could carry data of a dependency.
-			eprintln!("identity-provider: authorization: revocation endpoint unavailable");
+			tracing::warn!("revocation endpoint unavailable");
 			RevocationOutcome::Unavailable
 		})
 	}

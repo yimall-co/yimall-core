@@ -63,7 +63,7 @@ impl SetIssuer for IssueSets {
 		tx.commit().await?;
 		// Mejor esfuerzo: si falla, el SET sigue pendiente de firma.
 		if self.signing.run_once().await.is_err() {
-			eprintln!("audit-and-security: no se pudo firmar ahora el SET de verificación");
+			tracing::warn!("no se pudo firmar ahora el SET de verificación");
 		}
 		Ok(())
 	}

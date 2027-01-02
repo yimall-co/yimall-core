@@ -50,7 +50,7 @@ pub fn admin_auth_error_response(error: AdminAuthError) -> Response {
 /// 503 `temporarily_unavailable` con una descripción genérica: el detalle
 /// interno va al registro de operación, nunca a la respuesta.
 pub fn internal_error_response(detail: &str) -> Response {
-	eprintln!("error interno del servicio: {detail}");
+	tracing::error!("error interno del servicio: {detail}");
 	unavailable("el servicio no puede atender la solicitud ahora; reintente más tarde")
 }
 

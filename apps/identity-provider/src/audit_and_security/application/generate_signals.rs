@@ -156,7 +156,7 @@ impl GenerateSignals {
 			.await;
 		}
 		if batch.issued > 0 && self.signing.run_once().await.is_err() {
-			eprintln!("audit-and-security: no se pudieron firmar ahora los SETs nuevos");
+			tracing::warn!("no se pudieron firmar ahora los SETs nuevos");
 		}
 	}
 

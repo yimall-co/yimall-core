@@ -25,7 +25,7 @@ impl SchedulerHandle {
 	pub async fn shutdown(self) {
 		let _ = self.stop.send(true);
 		if let Err(error) = self.task.await {
-			eprintln!("programador de rotación: la tarea terminó con un error: {error}");
+			tracing::error!("la tarea terminó con un error: {error}");
 		}
 	}
 }

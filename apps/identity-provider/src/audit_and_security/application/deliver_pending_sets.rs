@@ -92,7 +92,7 @@ impl DeliverPendingSets {
 						.await;
 					} else {
 						report.unrecorded += 1;
-						eprintln!("audit-and-security: no se pudo anotar el descarte de un SET");
+						tracing::warn!("no se pudo anotar el descarte de un SET");
 					}
 				}
 				continue;
@@ -137,7 +137,7 @@ impl DeliverPendingSets {
 				// Sin anotar: el arrendamiento vence y otra pasada lo retoma
 				// (al menos una vez).
 				report.unrecorded += 1;
-				eprintln!("audit-and-security: no se pudo anotar el resultado de un envío push");
+				tracing::warn!("no se pudo anotar el resultado de un envío push");
 			}
 		}
 		Ok(report)

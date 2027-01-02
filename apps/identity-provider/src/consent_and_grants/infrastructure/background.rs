@@ -35,7 +35,7 @@ pub fn spawn_consent_maintenance(
 	let task = tokio::spawn(async move {
 		while !*stopped.borrow() {
 			if housekeeping.purge_expired(clock.now()).await.is_err() {
-				eprintln!("consent-and-grants: the purge of expired results failed; it will retry");
+				tracing::warn!("the purge of expired results failed; it will retry");
 			}
 			tokio::select! {
 				_ = stopped.changed() => break,

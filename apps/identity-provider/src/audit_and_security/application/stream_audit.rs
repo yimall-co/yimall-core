@@ -30,7 +30,7 @@ pub(super) async fn emit(
 		jti: None,
 	};
 	if trail.record(event).await.is_err() {
-		eprintln!("audit-and-security: no se pudo registrar un evento de auditoría de stream");
+		tracing::warn!("no se pudo registrar un evento de auditoría de stream");
 	}
 }
 
@@ -51,7 +51,7 @@ pub(super) async fn emit_set(
 		jti: Some(jti.to_owned()),
 	};
 	if trail.record(event).await.is_err() {
-		eprintln!("audit-and-security: no se pudo registrar un evento de auditoría de SET");
+		tracing::warn!("no se pudo registrar un evento de auditoría de SET");
 	}
 }
 
@@ -73,6 +73,6 @@ pub(super) async fn emit_set_by(
 		jti: Some(jti.to_owned()),
 	};
 	if trail.record(event).await.is_err() {
-		eprintln!("audit-and-security: no se pudo registrar un evento de auditoría de SET");
+		tracing::warn!("no se pudo registrar un evento de auditoría de SET");
 	}
 }

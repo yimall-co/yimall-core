@@ -44,9 +44,9 @@ impl ExpireIpBlocks {
 			match self.close(&ip, now).await {
 				Ok(true) => closed += 1,
 				Ok(false) => {}
-				Err(_) => eprintln!(
-					"audit-and-security: no se pudo cerrar un bloqueo de IP expirado; se reintenta"
-				),
+				Err(_) => {
+					tracing::warn!("no se pudo cerrar un bloqueo de IP expirado; se reintenta")
+				}
 			}
 		}
 		Ok(closed)

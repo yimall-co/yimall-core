@@ -82,9 +82,7 @@ impl DeliverPendingWebhooks {
 			// otra pasada la retoma (al menos una vez).
 			if recorded.is_err() || self.store.save_outcome(&delivery).await.is_err() {
 				report.unrecorded += 1;
-				eprintln!(
-					"audit-and-security: no se pudo anotar el resultado de un envío al webhook"
-				);
+				tracing::warn!("no se pudo anotar el resultado de un envío al webhook");
 			}
 			// El intento ocurrió aunque no se pudiera anotar su resultado.
 			self.audit_attempt(&delivery, outcome_ok, attempt_at).await;
@@ -101,9 +99,7 @@ impl DeliverPendingWebhooks {
 			Err(error) => Err(error),
 		};
 		if recorded.is_err() {
-			eprintln!(
-				"audit-and-security: no se pudo registrar la auditoría de un envío al webhook"
-			);
+			tracing::warn!("no se pudo registrar la auditoría de un envío al webhook");
 		}
 	}
 }
