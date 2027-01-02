@@ -115,7 +115,7 @@ pub(super) async fn record_alone(
 /// a line without data in the operation log.
 pub(super) async fn record_best_effort(unit_of_work: &Arc<dyn UnitOfWork>, event: AuthnAuditEvent) {
 	if record_alone(unit_of_work, event).await.is_err() {
-		eprintln!("authentication: a fact could not be audited");
+		tracing::warn!("a fact could not be audited");
 	}
 }
 

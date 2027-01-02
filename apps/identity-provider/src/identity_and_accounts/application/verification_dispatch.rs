@@ -79,7 +79,7 @@ impl VerificationDispatcher {
 			.await;
 			return;
 		}
-		eprintln!("no se pudo enviar un código de verificación");
+		tracing::warn!("no se pudo enviar un código de verificación");
 		let failed = self.event(
 			AuditKind::RegistrationCodeFailed,
 			account_id,
@@ -105,7 +105,7 @@ impl VerificationDispatcher {
 			content: EmailContent::ExistingAccountNotice,
 		};
 		if self.email_sender.send(message).await.is_err() {
-			eprintln!("no se pudo enviar un aviso de cuenta existente");
+			tracing::warn!("no se pudo enviar un aviso de cuenta existente");
 			record_best_effort(
 				&self.unit_of_work,
 				self.event(

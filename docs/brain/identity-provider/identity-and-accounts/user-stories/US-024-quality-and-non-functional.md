@@ -2,15 +2,15 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, BR-025, BR-026 |
+| Requisitos cubiertos | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-010, NFR-011, NFR-013, NFR-014, BR-025, BR-026 |
 | Depende de | [US-001](US-001-self-registration.md), [US-002](US-002-email-verification.md), [US-003](US-003-repeated-registration-and-rate-limit.md), [US-004](US-004-profile-and-password-validation.md), [US-005](US-005-profile-picture.md), [US-006](US-006-view-and-edit-profile.md), [US-007](US-007-change-email.md), [US-008](US-008-change-password.md), [US-009](US-009-delete-and-restore-own-account.md), [US-010](US-010-personal-data-erasure.md), [US-011](US-011-password-verification-for-authentication.md), [US-012](US-012-second-factors-and-backup-codes.md), [US-013](US-013-account-data-for-authorization.md), [US-014](US-014-account-deactivation-notices.md), [US-015](US-015-admin-creation-and-invitation.md), [US-016](US-016-terms-re-acceptance.md), [US-017](US-017-administrator-check.md), [US-018](US-018-administrator-role-management.md), [US-019](US-019-admin-account-queries.md), [US-020](US-020-admin-edit-account-and-factors.md), [US-021](US-021-admin-account-lifecycle.md), [US-022](US-022-audit-trail-and-admin-query.md), [US-023](US-023-email-delivery-failures.md) |
 
 ## Historia
 
 **Como** usuario final
-**quiero** que mis datos y credenciales estén protegidos y las páginas sean rápidas, accesibles y en español
+**quiero** que mis datos y credenciales estén protegidos y el servicio sea rápido y esté en español
 **para** gestionar mi cuenta con confianza desde cualquier navegador.
 
 ## Contexto
@@ -58,17 +58,15 @@ Característica: Calidad del servicio de cuentas
 		Cuando se buscan contraseñas, códigos, secretos y enlaces en los logs y la auditoría de las pruebas
 		Entonces hay 0 apariciones
 
-	@NFR-009 @NFR-010
-	Escenario: Accesibilidad e idioma
-		Cuando se revisan las pantallas y los correos
-		Entonces las pantallas tienen 0 incumplimientos de WCAG 2.2 AA
-		Y el 100 % de los textos está en español
+	@NFR-010
+	Escenario: Idioma
+		Cuando se revisan los correos y los textos de la API
+		Entonces el 100 % está en español
 
-	@NFR-011 @NFR-012
-	Escenario: Formularios
-		Cuando se prueban todos los flujos con JavaScript desactivado
-		Entonces se completan
-		Y todo formulario sin un token CSRF válido se rechaza
+	@NFR-011
+	Escenario: Protección CSRF
+		Cuando llega una petición del navegador que cambia la cuenta sin un token CSRF válido
+		Entonces se rechaza sin cambiar nada
 
 	@NFR-013 @BR-025
 	Escenario: Auditoría inmutable
@@ -88,7 +86,7 @@ Característica: Calidad del servicio de cuentas
 
 ## Notas de UX/UI
 
-Aplica a todas las pantallas de la sección 9 del SPEC.
+N/A — las pantallas son de `identity-web`, donde se verifica su accesibilidad ([US-014](../../../identity-web/user-stories/US-014-appearance-and-accessibility.md)).
 
 ## Datos e interfaces
 

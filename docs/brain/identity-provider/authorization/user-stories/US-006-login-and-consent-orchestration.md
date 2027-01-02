@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (aprobada el 2026-11-24 y de nuevo el 2026-12-06; actualizada el 2026-12-06 con el contrato de `consent-and-grants`, pendiente de re-aprobación; ninguna pregunta abierta la bloquea) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-119, FR-125, BR-009, BR-016, BR-022, BR-026, FR-127, BR-030, FR-131, FR-132, FR-133, FR-134, FR-135 |
 | Depende de | US-001, US-002, US-003, US-004, US-005 |
@@ -254,7 +254,7 @@ Las pantallas de inicio de sesión, de elección de cuenta y de consentimiento s
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto (2026-11-24; re-aprobada el 2026-12-06). Pendiente de re-aprobación por el contrato con `consent-and-grants` (2026-12-06); sigue en `draft` solo por esa re-aprobación.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

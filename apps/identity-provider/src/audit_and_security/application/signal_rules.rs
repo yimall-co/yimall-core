@@ -31,6 +31,9 @@ pub enum SignalSource {
 	/// Reactivación de la cuenta o cancelación de su borrado, de
 	/// `identity-and-accounts` (FR-056, FR-081).
 	AccountReactivation,
+	/// Eliminación de los datos de la cuenta, de `identity-and-accounts`
+	/// (FR-087).
+	AccountErasure,
 }
 
 /// Tipos de evento por significado, cada lista atada a su origen.
@@ -41,6 +44,7 @@ pub struct SignalRules {
 	account_removal: Vec<EventType>,
 	credential_changes: Vec<(EventType, CredentialType, ChangeType)>,
 	account_reactivation: Vec<EventType>,
+	account_erasure: Vec<EventType>,
 }
 
 fn documented_types(names: &[&str]) -> Vec<EventType> {
@@ -81,6 +85,10 @@ impl SignalRules {
 		]);
 		rules.password_change_revocation = documented_types(&["tokens_revoked_password_change"]);
 		rules.account_removal = documented_types(&["tokens_revoked_account_deactivation"]);
+		// FR-056, FR-081: vuelve a estar activa, o deja de estar en borrado.
+		rules.account_reactivation =
+			documented_types(&["account_reactivated", "account_deletion_canceled"]);
+		rules.account_erasure = documented_types(&["account_deleted"]);
 		rules
 			.with_credential_changes([
 				(
@@ -102,6 +110,13 @@ impl SignalRules {
 				// contraseña, solo desde `identity-and-accounts`.
 				(
 					"password_reset",
+					CredentialType::Password,
+					ChangeType::Update,
+				),
+				// La persona la cambió desde «Mi cuenta» (FR-027 de
+				// `identity-and-accounts`; FR-053).
+				(
+					"password_changed",
 					CredentialType::Password,
 					ChangeType::Update,
 				),
@@ -186,6 +201,11 @@ impl SignalRules {
 					self.account_reactivation
 						.contains(kind)
 						.then_some(SignalSource::AccountReactivation)
+				})
+				.or_else(|| {
+					self.account_erasure
+						.contains(kind)
+						.then_some(SignalSource::AccountErasure)
 				}),
 			_ => None,
 		}
@@ -212,6 +232,7 @@ impl SignalRules {
 				.iter()
 				.map(|(name, _, _)| name.as_str())
 				.chain(self.account_reactivation.iter().map(EventType::as_str))
+				.chain(self.account_erasure.iter().map(EventType::as_str))
 				.collect(),
 			_ => Vec::new(),
 		};
@@ -345,7 +366,11 @@ mod tests {
 		assert_eq!(
 			types,
 			[
+				"account_deleted",
+				"account_deletion_canceled",
+				"account_reactivated",
 				"backup_codes_generated",
+				"password_changed",
 				"password_reset",
 				"second_factor_confirmed",
 				"second_factor_enrolled"

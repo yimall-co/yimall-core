@@ -27,7 +27,7 @@ use crate::authentication::application::ports::{
 	SecondFactorGateway, SessionQueries, SessionView, TotpEnrollment, UnitOfWork,
 };
 use crate::authentication::application::{
-	LoginFlow, LoginFlowPorts, QueryAuthnAuditEvents, RecoveryFlow, RecoveryPorts,
+	EmailDeliveries, LoginFlow, LoginFlowPorts, QueryAuthnAuditEvents, RecoveryFlow, RecoveryPorts,
 	SecondFactorFlow, SecondFactorPorts, SecurityNotices,
 };
 use crate::authentication::domain::{
@@ -68,6 +68,8 @@ pub struct AuthenticationAdapters {
 	/// Address lookup for the password recovery through the ACL; closed by
 	/// default.
 	pub recovery_directory: Arc<dyn RecoveryDirectory>,
+	/// Recovery emails that go out after the answer.
+	pub email_deliveries: EmailDeliveries,
 	/// New-password setting for the recovery through the ACL; closed by
 	/// default.
 	pub password_setter: Arc<dyn PasswordSetter>,
@@ -135,6 +137,7 @@ impl AuthenticationAdapters {
 			account_directory: Arc::new(ClosedIdentity),
 			second_factors: Arc::new(ClosedIdentity),
 			recovery_directory: Arc::new(ClosedIdentity),
+			email_deliveries: EmailDeliveries::default(),
 			password_setter: Arc::new(ClosedIdentity),
 			leaked_password_probe: Arc::new(ClosedProbe),
 			code_hasher: Arc::new(Argon2idCodeHasher::new()),
@@ -228,6 +231,7 @@ impl AuthenticationAdapters {
 			mailer: Arc::clone(&self.email_sender),
 			hasher: Arc::clone(&self.code_hasher),
 		})
+		.with_deliveries(self.email_deliveries.clone())
 	}
 
 	pub fn with_code_hasher(mut self, hasher: Arc<dyn CodeHasher>) -> Self {

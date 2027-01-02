@@ -1,12 +1,12 @@
-//! API de administración de cuentas: consulta de la auditoría (US-022,
-//! decisión 14 del ODD). Autentica al administrador **antes** de validar los
+//! API de administración de cuentas: el rol `admin` (US-018) y la consulta de
+//! la auditoría (US-022, decisión 14 del ODD). Autentica al administrador **antes** de validar los
 //! filtros y de leer; la consulta queda auditada y, si no puede auditarse, no
 //! devuelve datos (503).
 
 use std::net::SocketAddr;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, Query, State};
+use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -18,12 +18,22 @@ use super::user_agent_of;
 use crate::identity_and_accounts::application::instant::format_rfc3339;
 use crate::identity_and_accounts::application::ports::AUDIT_PAGE_SIZE;
 use crate::identity_and_accounts::application::{
-	AuditQueryError, QueriedAuditEvents, RawAuditFilters,
+	AccountAdministrationError, AccountLifecycle, AdminRoleChange, AuditQueryError,
+	LifecycleAction, QueriedAuditEvents, RawAuditFilters,
 };
 use crate::identity_and_accounts::domain::{AccountAuditEvent, RequestContext, SourceIp};
 
 /// Ruta de la consulta de la auditoría de cuentas (decisión 14).
 pub const AUDIT_EVENTS_PATH: &str = "/admin/accounts/audit-events";
+
+/// Ruta del rol `admin` de una cuenta (US-018).
+pub const ADMIN_ROLE_PATH: &str = "/admin/accounts/{sub}/admin-role";
+
+/// Una cuenta (US-021).
+pub const ACCOUNT_PATH: &str = "/admin/accounts/{sub}";
+pub const DEACTIVATE_PATH: &str = "/admin/accounts/{sub}/deactivate";
+pub const REACTIVATE_PATH: &str = "/admin/accounts/{sub}/reactivate";
+pub const CANCEL_DELETION_PATH: &str = "/admin/accounts/{sub}/cancel-deletion";
 
 /// Valor crudo de `Authorization`; un valor que no es texto cuenta como
 /// credencial inválida (cadena vacía).
@@ -98,6 +108,128 @@ pub(super) async fn list_audit_events(
 		),
 		Err(AuditQueryError::Unavailable(error)) => internal_error_response(&error.to_string()),
 	}
+}
+
+/// `PUT /admin/accounts/{sub}/admin-role` → 204 (FR-066).
+pub(super) async fn grant_admin_role(
+	State(state): State<IdentityHttpState>,
+	Path(sub): Path<String>,
+	parts: Parts,
+) -> Response {
+	change_admin_role(&state, &sub, AdminRoleChange::Grant, &parts).await
+}
+
+/// `DELETE /admin/accounts/{sub}/admin-role` → 204 (FR-066).
+pub(super) async fn revoke_admin_role(
+	State(state): State<IdentityHttpState>,
+	Path(sub): Path<String>,
+	parts: Parts,
+) -> Response {
+	change_admin_role(&state, &sub, AdminRoleChange::Revoke, &parts).await
+}
+
+async fn change_admin_role(
+	state: &IdentityHttpState,
+	sub: &str,
+	change: AdminRoleChange,
+	parts: &Parts,
+) -> Response {
+	let authorization = raw_authorization(&parts.headers);
+	let outcome = state
+		.manage_admin_role
+		.execute(
+			authorization.as_deref(),
+			sub,
+			change,
+			&request_context(parts),
+		)
+		.await;
+	match outcome {
+		Ok(()) => StatusCode::NO_CONTENT.into_response(),
+		Err(error) => administration_error_response(&error),
+	}
+}
+
+/// `POST /admin/accounts/{sub}/deactivate` → 200 (FR-075).
+pub(super) async fn deactivate(
+	State(state): State<IdentityHttpState>,
+	Path(sub): Path<String>,
+	parts: Parts,
+) -> Response {
+	change_lifecycle(&state, &sub, LifecycleAction::Deactivate, &parts).await
+}
+
+/// `POST /admin/accounts/{sub}/reactivate` → 200 (FR-076).
+pub(super) async fn reactivate(
+	State(state): State<IdentityHttpState>,
+	Path(sub): Path<String>,
+	parts: Parts,
+) -> Response {
+	change_lifecycle(&state, &sub, LifecycleAction::Reactivate, &parts).await
+}
+
+/// `DELETE /admin/accounts/{sub}` → 200 (FR-077, FR-094).
+pub(super) async fn delete_account(
+	State(state): State<IdentityHttpState>,
+	Path(sub): Path<String>,
+	parts: Parts,
+) -> Response {
+	change_lifecycle(&state, &sub, LifecycleAction::Delete, &parts).await
+}
+
+/// `POST /admin/accounts/{sub}/cancel-deletion` → 200 (FR-078).
+pub(super) async fn cancel_deletion(
+	State(state): State<IdentityHttpState>,
+	Path(sub): Path<String>,
+	parts: Parts,
+) -> Response {
+	change_lifecycle(&state, &sub, LifecycleAction::CancelDeletion, &parts).await
+}
+
+/// 200 `{"sub", "state", "deletion_due_at"}`.
+async fn change_lifecycle(
+	state: &IdentityHttpState,
+	sub: &str,
+	action: LifecycleAction,
+	parts: &Parts,
+) -> Response {
+	let authorization = raw_authorization(&parts.headers);
+	let outcome = state
+		.manage_account_lifecycle
+		.execute(
+			authorization.as_deref(),
+			sub,
+			action,
+			&request_context(parts),
+		)
+		.await;
+	match outcome {
+		Ok(AccountLifecycle {
+			sub,
+			state,
+			deletion_due_at,
+		}) => Json(json!({
+			"sub": sub.as_str(),
+			"state": state.as_str(),
+			"deletion_due_at": deletion_due_at.map(|at| at.epoch_secs()),
+		}))
+		.into_response(),
+		Err(error) => administration_error_response(&error),
+	}
+}
+
+/// BR-030.
+fn administration_error_response(error: &AccountAdministrationError) -> Response {
+	use AccountAdministrationError as Refused;
+	let (status, code) = match error {
+		Refused::Authentication(error) => return admin_auth_error_response(*error),
+		Refused::Unavailable(error) => return internal_error_response(&error.to_string()),
+		Refused::InvalidAccount => (StatusCode::BAD_REQUEST, "invalid_request"),
+		Refused::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+		Refused::InvalidTransition => (StatusCode::CONFLICT, "invalid_state_transition"),
+		Refused::OwnAccount | Refused::LastAdministrator => (StatusCode::CONFLICT, "conflict"),
+	};
+	json_error(status, code, &error.to_string())
 }
 
 /// Un evento: tipo, `sub` afectado, quien actúa, IP, navegador e instante

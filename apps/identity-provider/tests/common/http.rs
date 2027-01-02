@@ -41,6 +41,7 @@ pub fn app_config(max_body_bytes: usize) -> AppConfig {
 		admin_token: None,
 		max_body_bytes,
 		database_url: None,
+		context_databases: Default::default(),
 	}
 }
 
@@ -90,6 +91,7 @@ impl HttpFixture {
 				algorithm_catalog: Arc::new(InProcessAlgorithmCatalog::default()),
 				outbox: Arc::new(store.outbox()),
 				subscribers: SubscriberRegistry::new(),
+				storage_probe: Arc::new(identity_provider::app::InMemoryProbe),
 			},
 		);
 		Self {

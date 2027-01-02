@@ -1,11 +1,15 @@
 //! Configuración del proceso, leída del entorno (D-19, D-22, D-16).
 
+mod database;
+
 use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use thiserror::Error;
 use url::Url;
+
+pub use database::{ContextDatabases, DatabaseContext};
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8443";
 /// Tamaño máximo de cuerpo por defecto: 64 KiB (D-16).
@@ -45,6 +49,9 @@ pub struct AppConfig {
 	/// Es secreta (lleva la contraseña). Sin ella el almacenamiento es en
 	/// memoria y se pierde al reiniciar: solo para desarrollo (D-2).
 	pub database_url: Option<String>,
+	/// URL del rol dedicado de cada contexto (ADR-002) y tamaño del pool.
+	/// Un contexto sin la suya usa `database_url`.
+	pub context_databases: ContextDatabases,
 }
 
 impl AppConfig {
@@ -84,9 +91,19 @@ impl AppConfig {
 			admin_token: get("IDP_ADMIN_TOKEN"),
 			max_body_bytes,
 			database_url: get("IDP_DATABASE_URL")
-				.map(validate_database_url)
+				.map(|raw| validate_database_url("IDP_DATABASE_URL", raw))
 				.transpose()?,
+			context_databases: ContextDatabases::from_lookup(&lookup)?,
 		})
+	}
+}
+
+impl AppConfig {
+	/// La URL con la que se conecta un contexto: la de su rol o la general.
+	pub fn database_url_of(&self, context: DatabaseContext) -> Option<&str> {
+		self.context_databases
+			.url_of(context)
+			.or(self.database_url.as_deref())
 	}
 }
 
@@ -109,12 +126,12 @@ fn validate_endpoint(raw: String) -> Result<String, ConfigError> {
 
 /// Solo se admite la forma de URL `postgres://` o `postgresql://`. El error
 /// no repite el valor: puede llevar la contraseña (NFR-003).
-fn validate_database_url(raw: String) -> Result<String, ConfigError> {
+fn validate_database_url(variable: &'static str, raw: String) -> Result<String, ConfigError> {
 	if raw.starts_with("postgres://") || raw.starts_with("postgresql://") {
 		Ok(raw)
 	} else {
 		Err(ConfigError::Invalid {
-			variable: "IDP_DATABASE_URL",
+			variable,
 			reason: "debe ser una URL postgres:// o postgresql://",
 		})
 	}

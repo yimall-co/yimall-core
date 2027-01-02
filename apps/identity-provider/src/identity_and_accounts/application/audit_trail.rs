@@ -12,8 +12,9 @@
 //! que lee `sub` e `ip` y guarda el resto tal cual): `event_type`, `sub`,
 //! `actor` (`{kind, id?}`), `occurred_at` (segundos Unix) y, si se conocen,
 //! `ip` y `user_agent`. Nunca datos del perfil, contraseñas, códigos, secretos
-//! ni tokens. No lleva `client_ids`, `account_state` ni `correlation_id`:
-//! ningún evento de este corte los necesita.
+//! ni tokens. `account_deletion_canceled` lleva además `account_state`: el estado
+//! al que volvió la cuenta, `activa` o `desactivada` (FR-107). No lleva
+//! `client_ids` ni `correlation_id`: ningún evento los necesita.
 
 use std::sync::Arc;
 
@@ -31,7 +32,8 @@ pub const IDENTITY_EVENT_SCHEMA_VERSION: u16 = 1;
 pub const ACCOUNT_AGGREGATE_TYPE: &str = "account";
 
 /// El evento del *outbox* de un evento de auditoría, o `None` si no se
-/// publica (solo `audit_queried` queda en local) o no tiene `sub`.
+/// publica (`audit_queried`, `account_notice_failed` y `profile_updated`
+/// quedan en local) o no tiene `sub`.
 pub fn outbox_message(event: &AccountAuditEvent) -> Option<NewOutboxMessage> {
 	if !event.kind().is_published() {
 		return None;
@@ -70,8 +72,20 @@ pub(super) async fn record(
 	tx: &mut dyn Transaction,
 	event: AccountAuditEvent,
 ) -> Result<(), DomainError> {
+	record_with_state(tx, event, None).await
+}
+
+/// Como [`record`]; el evento publicado lleva además el estado de la cuenta.
+pub(super) async fn record_with_state(
+	tx: &mut dyn Transaction,
+	event: AccountAuditEvent,
+	account_state: Option<&'static str>,
+) -> Result<(), DomainError> {
 	let event = match outbox_message(&event) {
-		Some(message) => {
+		Some(mut message) => {
+			if let Some(state) = account_state {
+				message.payload["account_state"] = state.into();
+			}
 			let id = tx.outbox().enqueue(message).await?;
 			event.with_source_event_id(id.as_str())
 		}
@@ -99,7 +113,7 @@ pub(super) async fn record_best_effort(
 	event: AccountAuditEvent,
 ) {
 	if record_alone(unit_of_work, event).await.is_err() {
-		eprintln!("identity-and-accounts: no se pudo auditar un hecho de la cuenta");
+		tracing::warn!("no se pudo auditar un hecho de la cuenta");
 	}
 }
 
@@ -176,14 +190,19 @@ mod tests {
 		);
 	}
 
-	// Solo `audit_queried` queda en local; el resto se publica
+	// La consulta y el fallo de un aviso quedan en local; el resto se publica
 	#[test]
 	fn only_the_published_kinds_have_a_message() {
 		for kind in AuditKind::ALL {
 			let e = event(kind, &RequestContext::none());
 			assert_eq!(
 				outbox_message(&e).is_some(),
-				kind != AuditKind::AuditQueried,
+				!matches!(
+					kind,
+					AuditKind::AuditQueried
+						| AuditKind::AccountNoticeFailed
+						| AuditKind::ProfileUpdated
+				),
 				"{kind:?}"
 			);
 		}

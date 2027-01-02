@@ -10,6 +10,8 @@ use super::alias::Alias;
 use super::audit_event::AccountAuditEvent;
 use super::backup_code::BackupCodeSet;
 use super::email::Email;
+use super::email_change::EmailChange;
+use super::erased_account::ErasedAccount;
 use super::rate_limit::WindowUsage;
 use super::registration_verification::RegistrationVerification;
 use super::second_factor::{FactorKind, SecondFactor};
@@ -31,6 +33,20 @@ pub trait AccountRepository: Send {
 	/// **primero**.
 	async fn lock_email(&mut self, email: &Email) -> Result<(), DomainError>;
 
+	/// Candado consultivo del conjunto de administradores: serializa todo lo
+	/// que pueda cambiar cuántos hay activos (FR-067). Se toma **antes** que
+	/// el del correo.
+	async fn lock_administrators(&mut self) -> Result<(), DomainError>;
+
+	/// ¿Alguna cuenta tiene el rol `admin`, en cualquier estado (FR-065)?
+	async fn has_administrator(&mut self) -> Result<bool, DomainError>;
+
+	/// ¿Hay otra cuenta `activa` con el rol `admin` (FR-067, FR-104)?
+	async fn has_active_administrator_other_than(
+		&mut self,
+		id: &AccountId,
+	) -> Result<bool, DomainError>;
+
 	async fn find_by_email(&mut self, email: &Email) -> Result<Option<Account>, DomainError>;
 
 	/// La cuenta con ese `sub`, en cualquier estado.
@@ -48,6 +64,33 @@ pub trait AccountRepository: Send {
 	/// Inserta o actualiza por `sub`. Un alias ya ocupado por otra cuenta es
 	/// `DomainError::Conflict` con [`ALIAS_CONFLICT`].
 	async fn save(&mut self, account: &Account) -> Result<(), DomainError>;
+
+	/// Elimina la cuenta con sus factores, códigos de respaldo,
+	/// verificaciones y envíos contados, y guarda solo `erased` (FR-034). Su
+	/// correo y su alias quedan libres (FR-087). Se llama con el candado del
+	/// correo ya tomado.
+	async fn erase(&mut self, account: &Account, erased: &ErasedAccount)
+	-> Result<(), DomainError>;
+
+	/// La cuenta `en borrado` cuyo enlace de cancelación es `link` (FR-032).
+	async fn find_by_cancel_link(
+		&mut self,
+		link: &TokenHash,
+	) -> Result<Option<Account>, DomainError>;
+
+	/// Lo que queda de una cuenta `borrada`.
+	async fn find_erased(&mut self, id: &AccountId) -> Result<Option<ErasedAccount>, DomainError>;
+}
+
+/// Cambios de correo pendientes de verificar: uno por cuenta (FR-024).
+#[async_trait]
+pub trait EmailChangeRepository: Send {
+	async fn find(&mut self, account: &AccountId) -> Result<Option<EmailChange>, DomainError>;
+
+	/// Inserta o sustituye el de la cuenta: el código anterior deja de valer.
+	async fn save(&mut self, change: &EmailChange) -> Result<(), DomainError>;
+
+	async fn delete(&mut self, account: &AccountId) -> Result<(), DomainError>;
 }
 
 #[async_trait]

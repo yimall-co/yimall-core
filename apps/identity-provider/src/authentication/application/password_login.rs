@@ -8,6 +8,7 @@
 //! 3). The lockout that follows the tenth failure and the successful login are
 //! audited and published (FR-085, FR-106).
 
+use super::account_removal::NotKept;
 use super::audit_trail::fact_event;
 use super::flow::{LoginFlow, RequestError, Who};
 use super::lockout::record_failure;
@@ -21,6 +22,7 @@ use crate::authentication::domain::{
 	NewPendingLogin, PendingLogin, PendingLoginHandle, PendingStep, RequestContext, SecretText,
 	SessionCookie, SessionId, SessionSlot, SlotCookie, Subject,
 };
+use crate::shared_kernel::Timestamp;
 
 /// What the user submitted (FR-022).
 #[derive(Debug, Clone)]
@@ -193,15 +195,15 @@ impl LoginFlow {
 		};
 		if has_factor {
 			return self
-				.begin_pending(command, sub, PendingStep::SecondFactor)
+				.begin_pending(command, sub, PendingStep::SecondFactor, now)
 				.await;
 		}
 		if request.acr_values.contains(&Acr::Mfa) {
 			return self
-				.begin_pending(command, sub, PendingStep::Enrollment)
+				.begin_pending(command, sub, PendingStep::Enrollment, now)
 				.await;
 		}
-		self.authenticate_with_password(command, sub, request.client_id.as_deref())
+		self.authenticate_with_password(command, sub, request.client_id.as_deref(), now)
 			.await
 	}
 
@@ -214,6 +216,7 @@ impl LoginFlow {
 		command: &LoginCommand,
 		sub: Subject,
 		step: PendingStep,
+		password_at: Timestamp,
 	) -> Result<LoginOutcome, LoginError> {
 		let presented = self.presented(&command.session_cookies).await?;
 		let now = self.clock.now();
@@ -251,7 +254,8 @@ impl LoginFlow {
 				step,
 				step_up: None,
 			},
-			now,
+			// When the password was checked: a change after that discards it.
+			password_at,
 		);
 		tx.pending_logins()
 			.save(&pending)
@@ -271,6 +275,7 @@ impl LoginFlow {
 		command: &LoginCommand,
 		sub: Subject,
 		client_id: Option<&str>,
+		password_at: Timestamp,
 	) -> Result<LoginOutcome, LoginError> {
 		let presented = self.presented(&command.session_cookies).await?;
 		let now = self.clock.now();
@@ -310,6 +315,13 @@ impl LoginFlow {
 			}
 		};
 		tx.commit().await.map_err(|_| LoginError::Unavailable)?;
+		self.keep_if_active(&session, Some(password_at))
+			.await
+			.map_err(|refusal| match refusal {
+				NotKept::AccountRemoved => LoginError::AccountDisabled,
+				NotKept::PasswordChanged => LoginError::InvalidCredentials,
+				NotKept::Unavailable => LoginError::Unavailable,
+			})?;
 		self.deliver(
 			&command.request_id,
 			AuthenticationOutcome::Authenticated(AuthenticationResult {

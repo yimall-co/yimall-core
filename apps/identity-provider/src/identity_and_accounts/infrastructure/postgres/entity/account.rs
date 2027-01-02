@@ -21,6 +21,10 @@ pub struct Model {
 	pub password_hash: String,
 	pub terms_version: String,
 	pub terms_accepted_at: DateTimeUtc,
+	pub deletion_due_at: Option<DateTimeUtc>,
+	pub state_before_deletion: Option<String>,
+	pub cancel_link_hash: Option<String>,
+	pub password_changed_at: Option<DateTimeUtc>,
 	pub created_at: DateTimeUtc,
 	pub updated_at: DateTimeUtc,
 }
@@ -49,6 +53,7 @@ pub struct ClaimsRow {
 	pub birth_date: Date,
 	pub alias: Option<String>,
 	pub updated_at: DateTimeUtc,
+	pub password_changed_at: Option<DateTimeUtc>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

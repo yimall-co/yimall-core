@@ -79,6 +79,7 @@ struct FakeAccount {
 	backups: Vec<(String, bool)>,
 	totp_pending: bool,
 	backup_generated: bool,
+	password_changed_at: Option<Timestamp>,
 }
 
 /// `identity-and-accounts` as the flow sees it.
@@ -104,6 +105,10 @@ pub struct FakeIdentity {
 	local_leaked: Mutex<Vec<String>>,
 	/// Every call to the fake `SetPassword`, with the password it got.
 	set_calls: Mutex<Vec<String>>,
+	/// See [`FakeIdentity::deactivate_after_next_read`].
+	leaving: Mutex<Option<String>>,
+	/// See [`FakeIdentity::change_password_after_next_read`].
+	changing: Mutex<Option<(String, Timestamp)>>,
 	/// The fake `SetPassword` waits this long before answering (ms).
 	set_delay_millis: std::sync::atomic::AtomicU64,
 	/// The fake `SetPassword` answers `Unavailable` without changing anything.
@@ -144,6 +149,7 @@ impl FakeIdentity {
 				backups: Vec::new(),
 				totp_pending: false,
 				backup_generated: false,
+				password_changed_at: None,
 			},
 		);
 		sub
@@ -180,9 +186,47 @@ impl FakeIdentity {
 		self.factor_calls.load(Ordering::SeqCst)
 	}
 
+	/// The account is deactivated right after the next time it is read as
+	/// active, while whoever read it is still working.
+	pub fn deactivate_after_next_read(&self, email: &str) {
+		*self.leaving.lock().unwrap_or_else(PoisonError::into_inner) = Some(normalize(email));
+	}
+
+	/// The password changes right after the next answer about an account.
+	pub fn change_password_after_next_read(&self, email: &str, at: Timestamp) {
+		*self.changing.lock().unwrap_or_else(PoisonError::into_inner) =
+			Some((normalize(email), at));
+	}
+
+	fn leave(&self) {
+		let changing = self
+			.changing
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.take();
+		if let Some((email, at)) = changing {
+			self.password_changed(&email, at);
+		}
+		let leaving = self
+			.leaving
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.take();
+		if let Some(email) = leaving {
+			self.set_state(&email, FakeState::Inactive);
+		}
+	}
+
 	pub fn set_state(&self, email: &str, state: FakeState) {
 		if let Some(account) = self.lock().get_mut(&normalize(email)) {
 			account.state = state;
+		}
+	}
+
+	/// The owner knows of a password change whose notice did not arrive yet.
+	pub fn password_changed(&self, email: &str, at: Timestamp) {
+		if let Some(account) = self.lock().get_mut(&normalize(email)) {
+			account.password_changed_at = Some(at);
 		}
 	}
 
@@ -284,6 +328,7 @@ impl PasswordVerifier for FakeIdentity {
 			return PasswordVerification::Unavailable;
 		}
 		let found = self.lock().get(&normalize(identifier)).cloned();
+		self.leave();
 		match found {
 			Some(account)
 				if account.state != FakeState::Pending && account.password == password.expose() =>
@@ -309,7 +354,7 @@ impl AccountDirectory for FakeIdentity {
 		if self.down.load(Ordering::SeqCst) {
 			return Err(DirectoryUnavailable);
 		}
-		Ok(self
+		let found = self
 			.lock()
 			.values()
 			.find(|account| account.sub == *sub && account.state != FakeState::Pending)
@@ -321,7 +366,10 @@ impl AccountDirectory for FakeIdentity {
 				} else {
 					AccountStanding::Inactive
 				},
-			}))
+				password_changed_at: account.password_changed_at,
+			});
+		self.leave();
+		Ok(found)
 	}
 
 	async fn has_second_factor(&self, sub: &Subject) -> Result<bool, DirectoryUnavailable> {

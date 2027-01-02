@@ -1,7 +1,7 @@
 //! The whole authorization code flow until the code (US-006, US-007):
-//! `/authorize` → the sign-in screens of `authentication` → `/authorize/resume`
+//! `/authorize` → the sign-in API of `authentication` → `/authorize/resume`
 //! → redirect to the client, with the real adapters between both contexts, a
-//! client that behaves as a browser without JavaScript, and the attacks on the
+//! client that behaves as a browser with `identity-web`, and the attacks on the
 //! way back; and from the code to the tokens at `/token`, signed by
 //! `key-management`. In memory.
 
@@ -258,6 +258,7 @@ async fn system() -> System {
 		admin_token: None,
 		max_body_bytes: 64 * 1024,
 		database_url: None,
+		context_databases: Default::default(),
 	};
 	let audit = AuditSecurity::in_memory(
 		&config,
@@ -458,17 +459,6 @@ impl Page {
 			.map(|(_, value)| value.into_owned())
 	}
 
-	/// Where the `meta` refresh of the page goes.
-	fn refresh(&self) -> &str {
-		let tag = "<meta http-equiv=\"refresh\" content=\"0; url=";
-		let start = self
-			.body
-			.find(tag)
-			.unwrap_or_else(|| panic!("{}", self.body))
-			+ tag.len();
-		&self.body[start..start + self.body[start..].find('"').unwrap()]
-	}
-
 	fn assert_redirect_to_client(&self) {
 		assert_eq!(self.status, StatusCode::SEE_OTHER, "{}", self.body);
 		assert!(
@@ -508,6 +498,24 @@ impl<'a> Browser<'a> {
 	}
 
 	async fn send(&mut self, method: Method, uri: &str, form: Option<String>) -> Page {
+		let headers: &[(&str, &str)] = match form {
+			Some(_) => &[
+				("content-type", "application/x-www-form-urlencoded"),
+				("origin", ISSUER),
+			],
+			None => &[],
+		};
+		self.request(method, uri, headers, form.unwrap_or_default())
+			.await
+	}
+
+	async fn request(
+		&mut self,
+		method: Method,
+		uri: &str,
+		headers: &[(&str, &str)],
+		body: String,
+	) -> Page {
 		let mut builder = Request::builder().method(method).uri(uri);
 		if !self.cookies.is_empty() {
 			let line = self
@@ -518,12 +526,10 @@ impl<'a> Browser<'a> {
 				.join("; ");
 			builder = builder.header(header::COOKIE, line);
 		}
-		if form.is_some() {
-			builder = builder
-				.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-				.header(header::ORIGIN, ISSUER);
+		for (name, value) in headers {
+			builder = builder.header(*name, *value);
 		}
-		let mut request = builder.body(Body::from(form.unwrap_or_default())).unwrap();
+		let mut request = builder.body(Body::from(body)).unwrap();
 		request.extensions_mut().insert(ConnectInfo(
 			"203.0.113.5:44321".parse::<SocketAddr>().unwrap(),
 		));
@@ -575,36 +581,16 @@ impl<'a> Browser<'a> {
 			.to_owned()
 	}
 
-	/// Opens the sign-in of the request and posts the form ending in `action`.
-	async fn post_screen(&mut self, id: &str, action: &str, fields: &[(&str, &str)]) -> Page {
-		let page = self.get(&format!("/signin/requests/{id}")).await;
-		assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-		let csrf = "name=\"csrf_token\" value=\"";
-		let start = page.body.find(csrf).unwrap() + csrf.len();
-		let token = &page.body[start..start + page.body[start..].find('"').unwrap()];
-		let mut form = form_urlencoded::Serializer::new(String::new());
-		form.append_pair("csrf_token", token)
-			.extend_pairs(fields.iter().copied());
-		self.send(
-			Method::POST,
-			&format!("/signin/requests/{id}/{action}"),
-			Some(form.finish()),
-		)
-		.await
+	/// A call for the sign-in of a request.
+	async fn step(&mut self, id: &str, action: &str, body: Value) -> Value {
+		self.json(&format!("/authn/requests/{id}/{action}"), body)
+			.await
 	}
 
-	/// Signs in and returns the page that goes back to `authorization`.
-	async fn sign_in(&mut self, id: &str, email: &str) -> Page {
-		let page = self
-			.post_screen(
-				id,
-				"login",
-				&[("identifier", email), ("password", PASSWORD)],
-			)
-			.await;
-		assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-		assert_eq!(page.refresh(), format!("/authorize/resume/{id}"));
-		page
+	/// Signs in; the browser can go back to `authorization`.
+	async fn sign_in(&mut self, id: &str, email: &str) {
+		let body = json!({"identifier": email, "password": PASSWORD});
+		assert_eq!(self.step(id, "login", body).await, resumes(id));
 	}
 
 	async fn resume(&mut self, id: &str) -> Page {
@@ -619,13 +605,19 @@ impl<'a> Browser<'a> {
 		(id, answer)
 	}
 
-	/// A request answered by SSO: `/signin` redirects without a screen.
+	/// A request answered by SSO: it goes back without asking anything.
 	async fn silent(&mut self, id: &str) -> Page {
-		let page = self.get(&format!("/signin/requests/{id}")).await;
-		assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
-		assert_eq!(page.location(), format!("/authorize/resume/{id}"));
+		assert_eq!(self.step(id, "resolve", json!({})).await, resumes(id));
 		self.resume(id).await
 	}
+}
+
+/// The step that sends the browser back to `authorization`.
+fn resumes(id: &str) -> Value {
+	json!({
+		"action": "return_to_authorization",
+		"location": format!("/authorize/resume/{id}"),
+	})
 }
 
 // FR-032, FR-036, FR-043, FR-044, FR-045, US-007
@@ -704,8 +696,8 @@ async fn outcomes_without_user_go_back_to_the_client_as_errors() {
 	let system = system().await;
 	let mut browser = Browser::new(&system.router);
 	let id = browser.authorize(&[]).await;
-	let cancelled = browser.post_screen(&id, "cancel", &[]).await;
-	assert_eq!(cancelled.refresh(), format!("/authorize/resume/{id}"));
+	let cancelled = browser.step(&id, "cancel", json!({})).await;
+	assert_eq!(cancelled, resumes(&id));
 	// Only the browser that started the request gets the answer.
 	Browser::new(&system.router)
 		.resume(&id)
@@ -751,8 +743,8 @@ async fn a_stale_authentication_is_asked_again() {
 		}
 		let id = browser.authorize(&extra).await;
 		// `authentication` hands the session over while it is young enough…
-		let page = browser.get(&format!("/signin/requests/{id}")).await;
-		assert_eq!(page.location(), format!("/authorize/resume/{id}"));
+		let step = browser.step(&id, "resolve", json!({})).await;
+		assert_eq!(step, resumes(&id));
 		// …and it is too old when the browser comes back.
 		system.advance(300);
 		let answer = browser.resume(&id).await;
@@ -805,8 +797,8 @@ async fn an_expired_request_or_a_closed_session_issues_nothing() {
 	browser.resume(&id).await.assert_error_page();
 
 	let id = browser.authorize(&[]).await;
-	let page = browser.get(&format!("/signin/requests/{id}")).await;
-	assert_eq!(page.status, StatusCode::SEE_OTHER);
+	let step = browser.step(&id, "resolve", json!({})).await;
+	assert_eq!(step, resumes(&id));
 	// The session ends before the browser comes back.
 	let held = browser.cookies.clone();
 	system.advance(1);
@@ -920,7 +912,7 @@ async fn what_cannot_be_verified_issues_nothing() {
 
 	// The storage refuses the commit: nothing is issued.
 	let id = browser.authorize(&[]).await;
-	browser.get(&format!("/signin/requests/{id}")).await;
+	browser.step(&id, "resolve", json!({})).await;
 	system.store.fail_next_commit();
 	browser
 		.resume(&id)
@@ -930,7 +922,7 @@ async fn what_cannot_be_verified_issues_nothing() {
 
 	// FR-121, then FR-005.
 	let id = browser.authorize(&[]).await;
-	browser.get(&format!("/signin/requests/{id}")).await;
+	browser.step(&id, "resolve", json!({})).await;
 	system.clients.down.store(true, Ordering::SeqCst);
 	browser
 		.resume(&id)
@@ -1181,13 +1173,6 @@ fn logout_uri(pairs: &[(&str, &str)]) -> String {
 	format!("/logout?{query}")
 }
 
-/// The value of a hidden field of a screen.
-fn hidden<'a>(body: &'a str, name: &str) -> &'a str {
-	let tag = format!("name=\"{name}\" value=\"");
-	let start = body.find(&tag).unwrap_or_else(|| panic!("{name}: {body}")) + tag.len();
-	&body[start..start + body[start..].find('"').unwrap()]
-}
-
 impl Page {
 	/// The id of the logout this answer of `/logout` handed to `authentication`.
 	fn logout_id(&self) -> String {
@@ -1200,10 +1185,11 @@ impl Page {
 			.to_owned()
 	}
 
+	/// FR-104: `identity-web` tells that the session is closed.
 	fn assert_signed_out(&self) {
-		assert_eq!(self.status, StatusCode::OK, "{}", self.location());
-		assert_eq!(self.location(), "");
-		assert!(self.body.contains("Sesión cerrada"), "{}", self.body);
+		assert_eq!(self.status, StatusCode::SEE_OTHER, "{}", self.body);
+		assert_eq!(self.location(), "/signin/signed-out");
+		assert_eq!(self.headers[header::CACHE_CONTROL], "no-store");
 	}
 }
 
@@ -1212,20 +1198,17 @@ impl Browser<'_> {
 		self.get(&logout_uri(pairs)).await.logout_id()
 	}
 
-	/// Posts the form of the confirmation screen.
-	async fn answer_logout(&mut self, id: &str, action: &str) -> Page {
-		let page = self.get(&format!("/signin/logout?request={id}")).await;
-		assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-		let mut form = form_urlencoded::Serializer::new(String::new());
-		for name in ["csrf_token", "sid", "request"] {
-			form.append_pair(name, hidden(&page.body, name));
-		}
-		self.send(
-			Method::POST,
-			&format!("/signin/logout/{action}"),
-			Some(form.finish()),
-		)
-		.await
+	async fn resolve_logout(&mut self, id: &str) -> Value {
+		self.json("/authn/logout/resolve", json!({"request": id}))
+			.await
+	}
+
+	/// Answers the confirmation that the screen shows.
+	async fn answer_logout(&mut self, id: &str, action: &str) -> Value {
+		let asked = self.resolve_logout(id).await;
+		assert_eq!(asked["action"], "confirm_logout", "{asked}");
+		let body = json!({"sid": asked["session"]["sid"], "request": id});
+		self.json(&format!("/authn/logout/{action}"), body).await
 	}
 
 	async fn finish_logout(&mut self, id: &str) -> Page {
@@ -1234,9 +1217,8 @@ impl Browser<'_> {
 
 	/// Confirms and follows the way back.
 	async fn confirm_logout(&mut self, id: &str) -> Page {
-		let page = self.answer_logout(id, "confirm").await;
-		assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-		assert_eq!(page.refresh(), format!("/logout/resume/{id}"));
+		let done = self.answer_logout(id, "confirm").await;
+		assert_eq!(done["location"], format!("/logout/resume/{id}"), "{done}");
 		self.finish_logout(id).await
 	}
 
@@ -1311,7 +1293,7 @@ async fn a_logout_request_that_cannot_be_trusted_closes_nothing() {
 
 // FR-100, FR-104
 #[tokio::test(flavor = "multi_thread")]
-async fn what_cannot_be_redirected_ends_in_the_signed_out_page() {
+async fn what_cannot_be_redirected_ends_in_the_signed_out_screen() {
 	let system = system().await;
 	let mut browser = Browser::new(&system.router);
 	let unregistered = [("client_id", "app-web"), ("post_logout_redirect_uri", CB)];
@@ -1347,9 +1329,8 @@ async fn a_browser_without_the_session_goes_straight_back() {
 		("state", "st-1"),
 	];
 	let id = browser.start_logout(&pairs).await;
-	let page = browser.get(&format!("/signin/logout?request={id}")).await;
-	assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
-	assert_eq!(page.location(), format!("/logout/resume/{id}"));
+	let step = browser.resolve_logout(&id).await;
+	assert_eq!(step["location"], format!("/logout/resume/{id}"), "{step}");
 	let answer = browser.finish_logout(&id).await;
 	assert_eq!(answer.location(), format!("{BYE}?state=st-1"));
 
@@ -1360,8 +1341,8 @@ async fn a_browser_without_the_session_goes_straight_back() {
 	let id = other
 		.start_logout(&[("id_token_hint", ana.id_token())])
 		.await;
-	let page = other.get(&format!("/signin/logout?request={id}")).await;
-	assert_eq!(page.location(), format!("/logout/resume/{id}"));
+	let step = other.resolve_logout(&id).await;
+	assert_eq!(step["location"], format!("/logout/resume/{id}"), "{step}");
 	other.finish_logout(&id).await.assert_signed_out();
 	assert!(other.has_session().await);
 	assert_eq!(luis.cause(&system).await, None);
@@ -1379,8 +1360,7 @@ async fn the_return_needs_the_same_browser_and_a_confirmation() {
 	let id = browser.start_logout(&pairs).await;
 	browser.finish_logout(&id).await.assert_error_page();
 	let rejected = browser.answer_logout(&id, "reject").await;
-	assert!(rejected.body.contains("Tu sesión sigue abierta"));
-	assert_eq!(rejected.location(), "");
+	assert_eq!(rejected["action"], "logout_rejected", "{rejected}");
 	browser.finish_logout(&id).await.assert_error_page();
 	assert!(browser.has_session().await);
 
@@ -1402,8 +1382,8 @@ async fn the_return_needs_the_same_browser_and_a_confirmation() {
 	// It lasts ten minutes, and an unknown one is not a screen.
 	let id = browser.start_logout(&pairs).await;
 	system.advance(600);
-	let page = browser.get(&format!("/signin/logout?request={id}")).await;
-	assert_eq!(page.status, StatusCode::NOT_FOUND);
+	let step = browser.resolve_logout(&id).await;
+	assert_eq!(step["error"], "invalid_request", "{step}");
 	browser.finish_logout(&id).await.assert_error_page();
 }
 
@@ -1418,7 +1398,7 @@ async fn a_logout_cannot_start_without_the_registry() {
 	assert_eq!(page.location(), "");
 }
 
-// The JSON API of `authentication`, the same way back
+// The steps that `identity-web` shows, one by one
 #[tokio::test(flavor = "multi_thread")]
 async fn the_json_logout_hands_back_to_authorization() {
 	let system = system().await;
@@ -1456,34 +1436,15 @@ async fn the_json_logout_hands_back_to_authorization() {
 impl Browser<'_> {
 	/// A call of the JSON API of `authentication`, with its CSRF protection.
 	async fn json(&mut self, uri: &str, body: Value) -> Value {
-		self.get("/authn/csrf").await;
-		let csrf = self
-			.cookies
-			.iter()
-			.find(|(name, _)| name.contains("csrf"))
-			.expect("a csrf cookie")
-			.1
-			.clone();
-		let line = self
-			.cookies
-			.iter()
-			.map(|(name, value)| format!("{name}={value}"))
-			.collect::<Vec<_>>()
-			.join("; ");
-		let mut request = Request::builder()
-			.method(Method::POST)
-			.uri(uri)
-			.header(header::COOKIE, line)
-			.header(header::ORIGIN, ISSUER)
-			.header(header::CONTENT_TYPE, "application/json")
-			.header("x-csrf-token", csrf)
-			.body(Body::from(body.to_string()))
-			.unwrap();
-		request.extensions_mut().insert(ConnectInfo(
-			"203.0.113.5:44321".parse::<SocketAddr>().unwrap(),
-		));
-		let response = self.router.clone().oneshot(request).await.unwrap();
-		let bytes = response.into_body().collect().await.unwrap().to_bytes();
-		serde_json::from_slice(&bytes).unwrap()
+		let token: Value = serde_json::from_str(&self.get("/authn/csrf").await.body).unwrap();
+		let headers = [
+			("content-type", "application/json"),
+			("origin", ISSUER),
+			("x-csrf-token", token["csrf_token"].as_str().unwrap()),
+		];
+		let page = self
+			.request(Method::POST, uri, &headers, body.to_string())
+			.await;
+		serde_json::from_str(&page.body).unwrap()
 	}
 }

@@ -1,0 +1,86 @@
+# El proveedor de identidad en Render (ADR-007): Caddy con identity-web, el motor
+# y PostgreSQL. Los pasos están en apps/identity-provider/README.md, «Despliegue».
+#
+# Aquí no hay secretos. Los del motor se importan a mano desde el archivo que crea
+# scripts/prepare_render.py, y Render los conserva al sincronizar este archivo.
+
+databases:
+  - name: yimall-db
+    databaseName: yimall
+    plan: 0.1c-256mb
+    region: virginia
+    postgresMajorVersion: "19"
+    # El disco puede crecer, pero no reducirse.
+    diskSizeGB: 5
+    # Solo la red privada. Para prepararla desde tu equipo, agrega tu IP en el
+    # panel: la próxima sincronización la quita.
+    ipAllowList: []
+
+services:
+  # Lo único público: las pantallas y el paso hacia el motor.
+  - type: web
+    name: identity-gateway
+    runtime: docker
+    plan: 0.5c-512mb
+    region: virginia
+    # La raíz del repositorio: la imagen también necesita docker/caddy.
+    dockerContext: .
+    dockerfilePath: ./apps/identity-web/Dockerfile
+    healthCheckPath: /gateway-health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - apps/identity-web/**
+        - docker/caddy/**
+      ignoredPaths:
+        - "**/*.md"
+    domains:
+      - idp.yimall.co
+    envVars:
+      - key: IDP_HOST
+        fromService:
+          type: pserv
+          name: identity-provider
+          property: host
+      # El nombre del certificado interno, que no es el de la red privada.
+      - key: IDP_UPSTREAM_NAME
+        value: idp.internal
+      # Secret File: una copia de idp.pem.
+      - key: IDP_UPSTREAM_CA
+        value: /etc/secrets/idp.pem
+
+  # Sin acceso desde internet (ADR-006).
+  - type: pserv
+    name: identity-provider
+    runtime: docker
+    plan: 0.5c-512mb
+    region: virginia
+    rootDir: apps/identity-provider
+    # Espera a que pase .github/workflows/identity-provider.yml.
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/identity-provider/**
+      ignoredPaths:
+        - "**/*.md"
+    envVars:
+      - key: IDP_ISSUER
+        value: https://idp.yimall.co
+      - key: IDP_REGISTRATION_ENDPOINT
+        value: https://idp.yimall.co/register
+      - key: IDP_BIND_ADDR
+        value: 0.0.0.0:8443
+      # Secret Files: idp.pem e idp.key.
+      - key: IDP_TLS_CERT_PATH
+        value: /etc/secrets/idp.pem
+      - key: IDP_TLS_KEY_PATH
+        value: /etc/secrets/idp.key
+      # Por contexto: 35 conexiones por instancia y 70 durante un despliegue, de 100.
+      - key: IDP_DATABASE_POOL_SIZE
+        value: "5"
+      # Render no documenta el rango de su red privada: se confirma en el primer
+      # despliegue, con la IP que guarda la auditoría.
+      - key: IDP_TRUSTED_PROXIES
+        value: 10.0.0.0/8
+      - key: IDP_SMTP_FROM
+        value: Yimall <no-responder@yimall.co>

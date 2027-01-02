@@ -3,7 +3,7 @@
 Servidor de autorización / OpenID Provider de Yimall (Rust + Cargo). Este crate implementa por ahora estos bounded contexts:
 
 - **`client-registry`**: registro dinámico de clientes OAuth 2.0 / OIDC (RFC 7591, RFC 7592 y OIDC Dynamic Client Registration 1.0).
-- **`key-management`**: generación, custodia cifrada, publicación (JWKS y descubrimiento), rotación y revocación de las claves del Identity Provider (MVP salvo US-014 y US-015; ver "Estado frente al SPEC").
+- **`key-management`**: generación, custodia cifrada, publicación (JWKS y descubrimiento), rotación y revocación de las claves del Identity Provider (MVP salvo US-014; ver "Estado frente al SPEC").
 - **`audit-and-security`**: copia central, detecciones, alertas, bloqueo de IP y SSF.
 - **`identity-and-accounts`**: autorregistro de cuentas, credenciales, segundos factores y su auditoría local (ver su sección).
 - **`authentication`**: inicio de sesión, segundo factor, sesiones, cierre de sesión y recuperación de contraseña (primer corte; ver su sección).
@@ -54,29 +54,15 @@ Excepción documentada (D-1): el registro con token abre **una** transacción (`
 - **Lecturas sin bloqueo**: `ClientQueries` (listados, detalle, auditoría) ejecuta sentencias sueltas, sin transacción ni `FOR UPDATE`. Los repositorios de escritura (dentro de `UnitOfWork`) bloquean la fila con `SELECT … FOR UPDATE` solo cuando el caso de uso va a mutar.
 - **Errores**: un fallo de la base se convierte en `DomainError::Unavailable` con solo el SQLSTATE; nunca el SQL ni los valores (NFR-003).
 
-### Aprovisionamiento del rol dedicado (operación)
+### Aprovisionamiento de los roles (operación)
 
-Ejemplo de DDL a ejecutar **una vez, como administrador de la base** (no forma parte de las migraciones; ajusta nombres y gestiona la contraseña fuera del repositorio). El rol es dueño del esquema porque el mismo servicio aplica sus migraciones al arrancar; con el esquema ya creado no necesita `CREATE` sobre la base.
+Cada contexto tiene su rol SQL, dueño solo de su esquema (ADR-002). `scripts/provision_database.sql` crea los siete roles y esquemas en una base nueva; lo ejecuta el administrador de la base, **antes del primer arranque**, con las contraseñas en el entorno (la cabecera del script las enumera). Se puede repetir: actualiza las contraseñas.
 
-```sql
--- Rol de login del contexto, sin privilegios globales.
-CREATE ROLE idp_client_registry_app LOGIN PASSWORD '<definir-fuera-del-repositorio>'
-    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
-
--- Esquema propio, con el rol como dueño (puede crear/alterar sus tablas, índices,
--- funciones y triggers y la tabla seaql_migrations, y nada fuera del esquema).
-CREATE SCHEMA IF NOT EXISTS idp_client_registry AUTHORIZATION idp_client_registry_app;
-
--- Solo puede conectarse a la base del servicio y no usa `public`.
-REVOKE ALL ON DATABASE <base> FROM PUBLIC;
-GRANT CONNECT ON DATABASE <base> TO idp_client_registry_app;
-REVOKE ALL ON SCHEMA public FROM idp_client_registry_app;
-
--- Defensa adicional: también por rol/base (la aplicación ya fija el search_path por conexión).
-ALTER ROLE idp_client_registry_app IN DATABASE <base> SET search_path = idp_client_registry;
+```bash
+psql "<URL del administrador>" -f scripts/provision_database.sql
 ```
 
-`IDP_DATABASE_URL` debe usar ese rol: `postgres://idp_client_registry_app:<clave>@<host>:5432/<base>`. Si prefieres separar quién migra de quién opera, usa un rol propietario para las migraciones y otro con solo `USAGE` en el esquema y `SELECT, INSERT, UPDATE, DELETE` sobre las tablas (más `USAGE` sobre sus secuencias) para el tiempo de ejecución; el servicio hoy aplica las migraciones con el rol de `IDP_DATABASE_URL`.
+Después, cada contexto se conecta con su variable `IDP_DATABASE_URL_<CONTEXTO>` y el rol `idp_<contexto>_app`. El rol aplica las migraciones de su esquema al arrancar. El script no cambia el dueño de tablas que ya existan: en una base creada con un solo rol, como la de desarrollo, sigue valiendo `IDP_DATABASE_URL`, y el servicio avisa al arrancar de que los contextos comparten rol.
 
 ### `key-management`: esquema, migraciones y rol
 
@@ -85,26 +71,7 @@ Mismo patrón que `client-registry` (SeaORM, `search_path` fijo por conexión, m
 - **Esquema aislado `idp_key_management`**, con sus tablas (`keys`, `audit_events` append-only con triggers, `outbox`, `outbox_confirmations`, `outbox_failed_events`), sus índices y su propia tabla de migraciones `seaql_migrations`. Nada en `public` ni claves foráneas hacia otros esquemas.
 - **Concurrencia entre instancias**: índices únicos parciales `keys_one_active_per_alg` y `keys_one_next_per_alg` garantizan como mucho una clave activa y una siguiente por algoritmo.
 - **Migraciones** (`key_management/infrastructure/postgres/migration/`): `m20261209_000001` (claves), `…_000002` (auditoría), `…_000003` (outbox). Se aplican al arrancar.
-- **Misma `IDP_DATABASE_URL`**: hoy ambos contextos usan la misma URL, cada uno con su pool y su esquema. Si el esquema `idp_key_management` no existe, el servicio intenta crearlo (requiere `CREATE` sobre la base); con el esquema ya aprovisionado no lo necesita.
-
-#### Aprovisionamiento del rol dedicado de `key-management` (operación)
-
-DDL análogo al de `client-registry`, a ejecutar **una vez, como administrador de la base** (no forma parte de las migraciones):
-
-```sql
-CREATE ROLE idp_key_management_app LOGIN PASSWORD '<definir-fuera-del-repositorio>'
-    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
-
-CREATE SCHEMA IF NOT EXISTS idp_key_management AUTHORIZATION idp_key_management_app;
-
-REVOKE ALL ON DATABASE <base> FROM PUBLIC;
-GRANT CONNECT ON DATABASE <base> TO idp_key_management_app;
-REVOKE ALL ON SCHEMA public FROM idp_key_management_app;
-
-ALTER ROLE idp_key_management_app IN DATABASE <base> SET search_path = idp_key_management;
-```
-
-Como el servicio abre ambos esquemas con **una sola** `IDP_DATABASE_URL`, el rol de esa URL debe poder operar en los dos esquemas. Mientras no exista una URL por contexto, aprovisiona un único rol y hazlo dueño de ambos esquemas (`ALTER SCHEMA idp_client_registry OWNER TO <rol>; ALTER SCHEMA idp_key_management OWNER TO <rol>;`) o ejecuta los dos bloques de DDL con el mismo rol. El `search_path` de cada conexión lo fija la aplicación por contexto.
+- **Rol**: `idp_key_management_app` (ver «Aprovisionamiento de los roles»).
 
 ## Ejecutar
 
@@ -130,13 +97,117 @@ IDP_SMTP_FROM="Yimall <no-responder@yimall.localhost>"
 IDP_SMTP_ALLOW_PLAINTEXT=true
 ```
 
+Para enviar correos reales con Docker, define `IDP_SMTP_URL` e `IDP_SMTP_FROM` en `.env.local` y agrega el segundo archivo. Con la [retransmisión SMTP de Google Workspace](https://support.google.com/a/answer/2956491), autorizada por IP, no hay usuario ni clave; la ruta de la URL es el nombre con el que el motor se presenta (`EHLO`), que debe ser el dominio propio:
+
+```bash
+# IDP_SMTP_URL=smtp://smtp-relay.gmail.com:587/ejemplo.co?tls=required
+# IDP_SMTP_FROM="Yimall <persona@ejemplo.co>"
+docker compose -f docker-compose.yaml -f docker-compose.smtp.yaml up -d --wait server
+```
+
+En Render, las IP de salida se comparten entre todos los servicios de la región: autorizarlas dejaría enviar como el dominio a cualquiera de ellos. Hace falta una IP dedicada u otro modo de autenticarse.
+
 ### Probar OpenID Connect y OAuth 2.0 completos
 
-1. Con el IdP en marcha, `python scripts/register_dev_clients.py` registra un resource server y una aplicación web. Copia en `.env.local` las dos variables `IDP_AUTHZ_*` que imprime y recrea o reinicia el IdP (`docker compose up -d server`).
+1. Con el IdP en marcha, `python scripts/register_dev_clients.py` registra un resource server, una aplicación web y el cliente de «Mi cuenta». Copia en `.env.local` las variables `IDP_AUTHZ_*` e `IDP_ACCOUNT_PAGES_CLIENT_ID` que imprime y recrea o reinicia el IdP (`docker compose up -d server`). Si `authorization` ya está habilitado, el token estático se ignora: comenta antes las variables `IDP_AUTHZ_*`, recrea el IdP, registra los clientes y reemplázalas por las nuevas.
 2. `python scripts/oidc_flow.py --client-id <aplicación web>` recorre alta, código por correo, `authorize` con PKCE, inicio de sesión, segundo factor por correo, consentimiento, `token`, `userinfo`, refresh y revocación. Pide el secreto del cliente.
-3. Para hacerlo a mano en el navegador, `python scripts/oidc_flow.py` sin argumentos solo crea y verifica una cuenta (el autorregistro aún no tiene pantalla) e imprime sus credenciales; los códigos se leen en Mailpit.
+3. Para hacerlo a mano en el navegador, `python scripts/demo_app.py --client-id <aplicación web>` levanta una aplicación de prueba en <https://localhost:3000>: inicia sesión, pide el consentimiento, muestra los datos recibidos y cierra la sesión. Los códigos se leen en Mailpit. `python scripts/oidc_flow.py` sin argumentos crea una cuenta ya verificada.
 
 Un cliente de terceros solo recibe refresh token si pide `offline_access` con `prompt=consent`.
+
+Con `cargo run` contra el PostgreSQL local hace falta `IDP_DEV_MODE=true` en `.env.local`, porque esa base no ofrece TLS. El compose ya la define.
+
+### Despliegue
+
+Todo va en Render ([ADR-007](../../docs/adr/ADR-007-host-the-identity-stack-on-render.md)) y se describe en [`render.yaml`](../../render.yaml):
+
+| Recurso | Qué es |
+|---|---|
+| `identity-gateway` | *Web service*, lo único público: Caddy con las pantallas de `identity-web` y el paso hacia el motor ([`render.caddy`](../../docker/caddy/render.caddy)). |
+| `identity-provider` | *Private service*: este motor, sin acceso desde internet. |
+| `yimall-db` | PostgreSQL, solo en la red privada. |
+
+**Primera vez:**
+
+1. En Render, **New > Blueprint** con este repositorio. Crea los tres recursos. El primer despliegue de los dos servicios falla: todavía no tienen sus secretos.
+2. En `yimall-db`, agrega tu IP a **Access Control** y prepara la base y los secretos. Pide las URL externa e interna de la base y la del servidor de correo:
+
+   ```bash
+   python scripts/prepare_render.py
+   ```
+
+3. Con los archivos que deja en `~/.idp-render`, en **Environment** de cada servicio:
+
+   | Servicio | Import from .env | Secret Files |
+   |---|---|---|
+   | `identity-provider` | `idp.env` | `idp.pem`, `idp.key` |
+   | `identity-gateway` | — | `idp.pem` |
+
+   Guarda una copia de la carpeta en un gestor de secretos: sin `IDP_KEY_MASTER_KEY` e `IDP_ACCOUNTS_TOTP_KEY` no se recuperan las claves de firma ni los TOTP.
+4. Despliega `identity-provider` y, cuando esté en marcha, `identity-gateway`.
+5. Crea en el DNS el CNAME de `idp.yimall.co` que indica `identity-gateway`. Con el certificado emitido, desactiva su subdominio `onrender.com`.
+6. Registra los clientes, sin la aplicación de prueba. El token es el `IDP_ADMIN_TOKEN` de `idp.env`:
+
+   ```bash
+   python scripts/register_dev_clients.py --production --issuer https://idp.yimall.co \
+     --resource https://api.yimall.co --api-name "API de Yimall"
+   ```
+
+   Agrega a `identity-provider` las tres variables que imprime, borra `IDP_ADMIN_TOKEN` y despliega.
+7. Crea tu cuenta en `https://idp.yimall.co/account`, verifica el correo y nómbrala primer administrador. La URL es la externa, con el rol y la contraseña de `IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS`:
+
+   ```bash
+   docker build -t idp .
+   read -rs IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS && export IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS   # pega la URL
+   MSYS_NO_PATHCONV=1 docker run --rm -e IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS idp /bin/server grant-first-admin persona@ejemplo.co
+   ```
+
+8. Quita tu IP de **Access Control**.
+
+**Comprobar antes de abrir a usuarios:** que `idp_client_registry.registration_attempts` guarde tu IP pública, también en un `POST /register` con la cabecera falsa `CF-Connecting-IP: 203.0.113.7`: si guarda esa, cualquiera puede esquivar los límites. Render no documenta `CF-Connecting-IP`, de donde la toma Caddy, ni el rango de su red privada (`IDP_TRUSTED_PROXIES`). Si guarda una IP interna, todos los usuarios comparten límites y un solo bloqueo los deja fuera a todos.
+
+**Certificado interno.** Une a Caddy con el motor y vence a los 825 días. Para renovarlo, crea otro **fuera del repositorio**. Reemplaza `idp.pem` e `idp.key` en `identity-provider`, y solo `idp.pem` en `identity-gateway`: la clave nunca va en el servicio público. Despliega los dos; hay un corte breve.
+
+```bash
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
+  -keyout ~/.idp-render/idp.key -out ~/.idp-render/idp.pem -subj /CN=idp.internal -addext subjectAltName=DNS:idp.internal
+```
+
+**Salud.** `GET /health/live` responde 200 mientras el proceso atiende; `GET /health/ready`, 200 si la base contesta en 2 segundos y 503 si no. Render solo hace chequeos TCP a un servicio privado: el puerto se abre cuando las migraciones terminaron, así que una base caída se ve en los logs y en los errores 503, no en el estado del servicio. Caddy no publica `/health/*`; el suyo es `/gateway-health`. La imagen trae su `HEALTHCHECK`.
+
+**Apagado.** Con `SIGTERM` deja de aceptar conexiones, espera las peticiones en curso hasta 20 segundos y las tareas periódicas hasta 5. Cabe en los 30 segundos que Render da por defecto.
+
+**Base de datos.** La URL interna de Render admite `sslmode=require`, pero no `verify-ca` ni `verify-full`: cifra sin comprobar la identidad del servidor. Con 100 conexiones, `IDP_DATABASE_POOL_SIZE=5` deja lugar a dos instancias durante un despliegue (70).
+
+**Logs.** Una línea JSON por suceso en la salida estándar ([IDP-ADR-002](../../docs/adr/identity-provider/IDP-ADR-002-emit-structured-logs-with-tracing.md)). Cada respuesta lleva `X-Request-Id`: con ese valor se encuentran todas las líneas de la petición (`span.request_id`). El registro de una petición tiene `method`, `route` (la plantilla, no la ruta recibida), `status` y `duration_ms`; los errores 5xx salen como `WARN` y las rutas de salud solo en `debug`.
+
+**Comprobarlo antes de publicar:**
+
+```bash
+docker build -t idp:smoke . && bash scripts/smoke_test.sh idp:smoke
+```
+
+### Administración
+
+Con `authorization` habilitado, toda API `/admin/*` exige el access token de una cuenta con el rol `admin`, activa y con `acr=mfa`, dirigido a este Identity Provider (`openid`). El rol y el estado se comprueban en cada petición; `IDP_ADMIN_TOKEN` se ignora.
+
+Puesta en marcha:
+
+1. Sin `authorization` no puede haber access tokens: `IDP_ADMIN_TOKEN` sirve para registrar el resource server y las aplicaciones (`scripts/register_dev_clients.py`).
+2. Configura `IDP_AUTHZ_*`, reinicia y quita `IDP_ADMIN_TOKEN`.
+3. La persona crea su cuenta y verifica su correo.
+4. El operador la nombra primer administrador. Solo funciona si ninguna cuenta tiene el rol, y solo necesita `IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS` o `IDP_DATABASE_URL`, que también aquí debe exigir TLS fuera del modo de desarrollo:
+
+```bash
+cargo run -- grant-first-admin persona@ejemplo.co
+MSYS_NO_PATHCONV=1 docker compose run --rm server /bin/server grant-first-admin persona@ejemplo.co
+```
+
+5. Al iniciar sesión con `acr_values=mfa` inscribe su segundo factor. A los demás administradores los nombra con `PUT /admin/accounts/{sub}/admin-role`.
+
+### Mi cuenta
+
+«Mi cuenta» es un cliente OpenID Connect del propio IdP, cuyas pantallas son de `identity-web`: público, `propio`, con PKCE, `scope` `openid` y `redirect_uri` `<IDP_ISSUER>/account/callback`. `scripts/register_dev_clients.py` lo registra; su `client_id` va en `IDP_ACCOUNT_PAGES_CLIENT_ID`. Sin esa variable, o sin `authorization`, su API (`/accounts/me*`) no existe y las pantallas no pueden mostrar la cuenta.
 
 ### Variables de entorno
 
@@ -145,13 +216,21 @@ Un cliente de terceros solo recibe refresh token si pide `offline_access` con `p
 | `IDP_TLS_CERT_PATH`, `IDP_TLS_KEY_PATH` | sí | Certificado y clave PEM. Sin ellas el binario no arranca: solo se sirve con TLS (NFR-004). |
 | `IDP_REGISTRATION_ENDPOINT` | sí | URL pública `https` de `/register` (base de `registration_client_uri`). |
 | `IDP_BIND_ADDR` | no | Por defecto `0.0.0.0:8443`. |
-| `IDP_ADMIN_TOKEN` | no | Token estático **provisional** para `/admin/*`, salvo `/admin/tokens*`. Sin él, la administración deniega todo, excepto la de `client-registry` con `authorization` habilitado, que acepta además el access token de un administrador (ver «`client-registry`»). |
+| `IDP_TRUSTED_PROXIES` | detrás de un proxy | Direcciones IP o rangos, separados por comas, de los proxies de confianza. Solo de ellos se acepta la IP del cliente en `X-Forwarded-For`, que el proxy debe **sobrescribir** con una sola IP. Sin ella la cabecera se ignora; detrás de un proxy, todos los usuarios compartirían límites y bloqueos. |
+| `IDP_TERMS_URL`, `IDP_DATA_POLICY_URL` | no | URL `https` de los términos y de la política de datos. `GET /accounts/terms` las entrega al registro; sin ellas responde `null`. |
+| `IDP_ADMIN_TOKEN` | no | Token estático solo para la **puesta en marcha**, mientras `authorization` está deshabilitado. Con `authorization` habilitado se ignora (ver «Administración»). |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
-| `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |
-| `IDP_SMTP_URL` | no | Servidor de correo: `smtps://usuario:clave@host`, `smtp://usuario:clave@host:587?tls=required` (STARTTLS) o, solo en desarrollo, `smtp://host:1025`. Los caracteres especiales de la clave van codificados (`@` → `%40`). Si falta, los correos se quedan en memoria y no llegan a nadie, con aviso en stderr. |
+| `IDP_DATABASE_URL` | sí, salvo que todos los contextos tengan la suya | `postgres://…?sslmode=require`. La usan los contextos sin URL propia. Debe exigir TLS (`require`, `verify-ca` o `verify-full`); sin eso el binario no arranca. Solo en modo de desarrollo puede faltar (almacenamiento **en memoria**, se pierde al reiniciar) o ir sin TLS. |
+| `IDP_DATABASE_URL_CLIENT_REGISTRY`, `…_KEY_MANAGEMENT`, `…_AUDIT_AND_SECURITY`, `…_IDENTITY_AND_ACCOUNTS`, `…_AUTHENTICATION`, `…_AUTHORIZATION`, `…_CONSENT_AND_GRANTS` | en producción | URL del rol dedicado de cada contexto (ADR-002). |
+| `IDP_DATABASE_POOL_SIZE` | no | Conexiones máximas **por contexto**; 10 por defecto. El total por instancia es 7 veces este valor, y el doble durante un despliegue sin corte. |
+| `IDP_DEV_MODE` | no | `true` permite arrancar sin base de datos ni correo, y con una base sin TLS. Solo para desarrollo. |
+| `IDP_LOG_FORMAT` | no | `json` (por defecto) o `text`, más cómodo en desarrollo. |
+| `IDP_LOG_LEVEL` | no | `error`, `warn`, `info` (por defecto) o `debug`. De las bibliotecas de terceros solo se emiten avisos y errores. |
+| `IDP_SMTP_URL` | sí, salvo en modo de desarrollo | Servidor de correo: `smtps://usuario:clave@host`, `smtp://usuario:clave@host:587?tls=required` (STARTTLS) o, solo en desarrollo, `smtp://host:1025`. Los caracteres especiales de la clave van codificados (`@` → `%40`). Si falta, los correos se quedan en memoria y no llegan a nadie, con aviso en stderr. |
 | `IDP_SMTP_FROM` | con `IDP_SMTP_URL` | Remitente: `Yimall <no-responder@yimall.co>`. |
 | `IDP_SMTP_ALLOW_PLAINTEXT` | no | `true` admite un servidor sin TLS obligatorio. Solo para desarrollo: los códigos viajan en claro. |
 | `IDP_ISSUER` | sí | URL pública `https` del Identity Provider, sin consulta ni fragmento (p. ej. `https://idp.yimall.co`). Es el `issuer` del descubrimiento y de ella sale el `jwks_uri` (`<IDP_ISSUER>/jwks.json`). Ausente o inválida: el binario no arranca. |
+| `IDP_ACCOUNT_PAGES_CLIENT_ID` | no | `client_id` de «Mi cuenta» (ver «Mi cuenta»). Sin ella «Mi cuenta» no funciona. |
 | `IDP_KEY_MASTER_KEY` | no (ver modo degradado) | Clave maestra de 32 bytes en base64 (`openssl rand -base64 32`) con la que se cifra el material privado (AES-256-GCM). Ausente o inválida: **modo degradado** (ver abajo), no error de arranque. Nunca se imprime. |
 
 ```bash
@@ -164,10 +243,7 @@ TEST_DATABASE_URL=postgres://… cargo test   # incluye storage_contract contra 
 
 ### Administración (FR-070, FR-096, BR-022)
 
-`/admin/initial-access-tokens*`, `/admin/clients*` y `/admin/audit-events` aceptan dos credenciales `Bearer`:
-
-- el **access token** de una cuenta administradora activa con `acr=mfa`, dirigido a este Identity Provider (solo con `authorization` habilitado; el rol y el estado se comprueban en cada petición);
-- el token estático `IDP_ADMIN_TOKEN`, **provisional**: se conserva porque todavía no hay forma de crear la primera cuenta administradora.
+`/admin/initial-access-tokens*`, `/admin/clients*` y `/admin/audit-events`. Quién puede usarlas: ver «Administración».
 
 | Error | Estado | Cuándo |
 |---|---|---|
@@ -221,7 +297,7 @@ Cada contexto aporta sus campos mediante el puerto `DiscoveryContributor`; solo 
 
 ### API de administración
 
-Todas las rutas exigen `Authorization: Bearer <IDP_ADMIN_TOKEN>`, devuelven `Cache-Control: no-store` y las fechas van en segundos Unix. Los errores tienen el cuerpo `{"error", "error_description"}` común con `client-registry` (BR-014).
+Todas las rutas exigen un administrador (ver «Administración»), devuelven `Cache-Control: no-store` y las fechas van en segundos Unix. Los errores tienen el cuerpo `{"error", "error_description"}` común con `client-registry` (BR-014).
 
 | Ruta | Éxito | Rechazos |
 |---|---|---|
@@ -232,7 +308,7 @@ Todas las rutas exigen `Authorization: Bearer <IDP_ADMIN_TOKEN>`, devuelven `Cac
 
 Cualquier fallo interno responde 503 `temporarily_unavailable` con un mensaje genérico. El actor de toda la cadena de una revocación (descarte, generación y activación del reemplazo) es el administrador.
 
-**Autenticación provisional y desviación de FR-039.** Hasta que exista `identity-and-accounts`, el adaptador de autenticación admite solo el token estático `IDP_ADMIN_TOKEN` (actor `static-admin-token`). Por eso **no se cumple FR-039**: no hay `acr`/MFA real, nunca se responde 403 `forbidden` ni 401 `insufficient_user_authentication` (el puerto y la respuesta HTTP están modelados, listos para el adaptador definitivo). Desviación aceptada por el usuario (decisión 7) y registrada en la SPEC.
+**FR-039** se cumple con `authorization` habilitado. Durante la puesta en marcha, el actor de la auditoría es `static-admin-token`.
 
 ### Programador de rotación
 
@@ -260,7 +336,7 @@ Copia central inmutable de eventos (90 dias), detecciones y alertas, bloqueo de 
 
 | Ruta | Quien |
 | --- | --- |
-| `GET /admin/security-events`, `GET /admin/alerts`, `GET /admin/ip-blocks`, `POST /admin/ip-blocks/{ip}/unblock`, `/admin/streams/...` | administrador (`IDP_ADMIN_TOKEN`) |
+| `GET /admin/security-events`, `GET /admin/alerts`, `GET /admin/ip-blocks`, `POST /admin/ip-blocks/{ip}/unblock`, `/admin/streams/...` | administrador |
 | `GET /admin/security-audit-events` | administrador: auditoria propia (filtros `type`, `client_id`, `ip`, `from`, `to`; paginas de 100 con `?page=N` y `has_more`; cada consulta se audita) |
 | `/ssf/stream`, `/ssf/status`, `/ssf/verify`, `/ssf/poll` | cliente receptor (access token `ssf.manage`; `IDP_SSF_CLIENTS` solo sin `authorization`) |
 | `/.well-known/ssf-configuration` | publico (aporte al descubrimiento) |
@@ -281,7 +357,7 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 
 ### Desviaciones provisionales y pendientes
 
-- FR-008: autenticacion de administrador con token estatico, sin MFA. FR-037: clientes SSF por token estatico.
+- FR-037: clientes SSF por token estatico mientras `authorization` esta deshabilitado.
 - `reject_blocked_ip` se aplica a `POST /register` de `client-registry`, a `POST /accounts/register`, a los endpoints de inicio de sesion de `authentication` y a `POST /token` de `authorization` (ver sus secciones).
 - La copia central recibe los eventos de `client-registry`, `key-management`, `identity-and-accounts`, `authentication`, `authorization` y `consent-and-grants`.
 - «¿Qué clientes tienen relación con este usuario?» une los que tienen tokens activos (`authorization`) y los que tienen una concesión (`consent-and-grants`). Si uno de los dos no responde, la consulta falla y se reintenta.
@@ -289,41 +365,65 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 
 ## `identity-and-accounts`
 
-Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (7 migraciones: cuentas, verificaciones y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
+Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (12 migraciones: cuentas, verificaciones, cambios de correo y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
 
 ### Rutas (todas con `no-store` y las cabeceras comunes)
 
 | Ruta | Quién |
 | --- | --- |
 | `POST /accounts/register` (pasa por `reject_blocked_ip`: IP bloqueada → 429), `POST /accounts/verify-email`, `POST /accounts/resend-code` | público; la IP sale del socket |
-| `GET /admin/accounts/audit-events` | administrador (`IDP_ADMIN_TOKEN`): filtros `type`, `sub`, `ip`, `from`, `to`; más reciente primero; páginas de 100 con `?page=N` y `has_more`; cada consulta se audita (`audit_queried`) y, si no puede auditarse, responde 503 sin datos |
+| `PUT` y `DELETE /admin/accounts/{sub}/admin-role` | administrador: otorga o retira el rol `admin` a otra cuenta activa, 204. Cuenta no activa → 409 `invalid_state_transition`; a sí mismo o al último administrador activo → 409 `conflict` |
+| `POST /admin/accounts/{sub}/deactivate`, `/reactivate` y `/cancel-deletion`; `DELETE /admin/accounts/{sub}` | administrador: 200 con `sub`, `state` y `deletion_due_at` (segundos Unix o `null`). Borrar da 30 días de gracia; una cuenta pendiente se elimina al instante. Estado que no lo permite → 409 `invalid_state_transition`; desactivarse o borrarse a sí mismo, o al último administrador activo → 409 `conflict`; inexistente o borrada → 404 |
+| `GET /admin/accounts/audit-events` | administrador: filtros `type`, `sub`, `ip`, `from`, `to`; más reciente primero; páginas de 100 con `?page=N` y `has_more`; cada consulta se audita (`audit_queried`) y, si no puede auditarse, responde 503 sin datos |
+| `/accounts/me*`, `/accounts/sign-in`, `/accounts/cancel-deletion` | la persona, con su sesión o con el enlace del correo (ver [«API para `identity-web`»](#api-para-identity-web)) |
+| `GET /account/callback` | vuelta de `authorization`; si no puede terminar, lleva a `/account/sign-in-failed`, de la interfaz |
+
+La sesión de «Mi cuenta» es el access token, en la cookie `__Host-idp_account`: se comprueba en cada petición y dura 15 minutos; se renueva sin pedir credenciales mientras siga abierta la sesión de `authentication`. Pedir el cambio de correo, cambiar la contraseña y borrar la cuenta exigen una autenticación de 300 segundos o menos, con el segundo factor si la cuenta tiene uno.
 
 Los casos de uso de credenciales, consulta de cuentas y factores no tienen ruta HTTP: son puertos de entrada en proceso para `authentication` y `authorization` (`IdentityAdapters::verify_credentials()`, `query_account()`, `verify_totp()`…).
 
 ### Eventos publicados (ADR-004, FR-107)
 
-En la misma transacción que el hecho se escriben la auditoría local y el mensaje del `outbox` con estos literales: `account_registered`, `email_verified`, `registration_code_sent`, `registration_code_failed`, `second_factor_enrolled`, `second_factor_confirmed`, `backup_codes_generated`, `backup_code_used`, `totp_verified`, `totp_rejected`, `credentials_verified`, `credentials_rejected`, `account_queried`. La carga útil de primer nivel lleva `event_type`, `sub`, `actor`, `occurred_at` y, si se conocen, `ip` y `user_agent` (saneado, ≤ 256 caracteres); nunca perfil, credenciales, códigos ni secretos. El identificador único del evento es el `event_id` que asigna el `outbox` (se guarda también como `source_event_id` en la auditoría). `audit_queried` (consulta del administrador) es solo local: no se publica. Un relay propio entrega al suscriptor de copia central de `audit-and-security` (origen `identity-and-accounts`).
+En la misma transacción que el hecho se escriben la auditoría local y el mensaje del `outbox` con estos literales: `admin_role_granted`, `admin_role_revoked`, `account_deactivated`, `account_reactivated`, `account_deletion_requested`, `account_deletion_canceled`, `account_deleted`, `account_registered`, `email_verified`, `registration_code_sent`, `registration_code_failed`, `second_factor_enrolled`, `second_factor_confirmed`, `backup_codes_generated`, `backup_code_used`, `email_changed`, `password_changed`, `totp_verified`, `totp_rejected`, `credentials_verified`, `credentials_rejected`, `account_queried`. La carga útil de primer nivel lleva `event_type`, `sub`, `actor`, `occurred_at` y, si se conocen, `ip` y `user_agent` (saneado, ≤ 256 caracteres); nunca perfil, credenciales, códigos ni secretos. El identificador único del evento es el `event_id` que asigna el `outbox` (se guarda también como `source_event_id` en la auditoría). `audit_queried` (consulta del administrador) y `profile_updated` son solo locales: no se publican. Un relay propio entrega al suscriptor de copia central de `audit-and-security` (origen `identity-and-accounts`).
 
 Las lecturas y los rechazos (`credentials_*`, `totp_rejected`, `account_queried`) se auditan en una transacción mínima y, si eso falla, **no se niega el acceso** (se registra sin datos); las escrituras (alta, verificación, factores, código aceptado) fallan si no se puede dejar el evento.
 
 ### Variables
 
-`IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ACCOUNTS_TOTP_KEY` (opcional; sin ella el TOTP falla cerrado), `IDP_PASSWORD_ARGON2_MEMORY_KIB` / `_ITERATIONS` / `_PARALLELISM`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS`, `IDP_SMTP_*` (ver «Ejecutar»). Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
+`IDP_DATABASE_URL`, `IDP_ADMIN_TOKEN`, `IDP_ACCOUNTS_TOTP_KEY` (opcional; sin ella el TOTP falla cerrado), `IDP_PASSWORD_ARGON2_MEMORY_KIB` / `_ITERATIONS` / `_PARALLELISM`, `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS`, `IDP_ACCOUNT_PAGES_CLIENT_ID`, `IDP_SMTP_*` (ver «Ejecutar»). Un valor presente pero inválido impide el arranque y el error nombra solo la variable.
 
 ### Tareas periódicas
 
-Relay del `outbox` (una tarea por instancia) y limpieza periódica de intentos, envíos y verificaciones vencidos; ambas se apagan con el cierre ordenado del servidor.
+Relay del `outbox` (una tarea por instancia), limpieza de intentos, envíos, verificaciones y cambios de correo vencidos, y eliminación de los datos de las cuentas cuya gracia terminó (FR-034). Se apagan con el cierre ordenado del servidor. `IDP_ACCOUNTS_HOUSEKEEPING_INTERVAL_SECS` admite como máximo 43200 (12 horas), para eliminar los datos dentro de las 24 horas.
+
+Al eliminar los datos se borra la fila de `accounts` con sus factores y códigos; en `erased_accounts` quedan solo el `sub` y la aceptación de los términos.
+
+### Avisos de baja (FR-049, FR-050)
+
+Al desactivar, borrar o eliminar una cuenta, el relay avisa a `authorization` (revoca sus tokens), a `authentication` (cierra sus sesiones) y a `consent-and-grants` (elimina sus concesiones, solo con la cuenta eliminada). Reintenta solo a quien no confirmó, a 1 segundo y duplicando hasta 5 minutos; mientras tanto retiene los eventos posteriores de esa cuenta para todos.
+
+Al cambiar la contraseña, el mismo relay pide a `authentication` cerrar todas las sesiones de la cuenta, y `authentication` avisa a la persona por correo.
+
+### Contraseñas filtradas (FR-082)
+
+Una contraseña nueva se rechaza si está en la lista local o en la API de `IDP_AUTHN_HIBP_URL`, cuando está configurada; si la API no responde en 2 segundos, decide la lista local. Esa lista va dentro del binario y se genera en cada versión desde una lista pública ya descargada:
+
+```bash
+python scripts/build_leaked_passwords.py lista-publica.txt --source <URL>
+```
+
+La actual es provisional, escrita a mano.
 
 ### Desviaciones provisionales y pendientes
 
-- Administrador con `IDP_ADMIN_TOKEN` en lugar de rol de administrador + `acr` (FR-039/FR-090).
 - `second_factor_enrolled`/`second_factor_confirmed`/`backup_codes_generated` se señalan a SSF como cambio de credencial `totp` (`CredentialType` no distingue factor por correo ni códigos de respaldo); los `credentials_rejected` y `totp_rejected` alimentan la detección de «una IP, muchas cuentas»/«una cuenta, muchas IP», pero el selector de inicios fallidos admite un solo origen, así que los fallos de `authentication` no se cuentan junto con ellos.
 - Un código de respaldo rechazado no tiene literal en el catálogo y no se audita ni se cuenta.
+- La foto de perfil (US-005) no se guarda: espera un almacén de objetos ([IDP-ADR-001](../../docs/adr/identity-provider/IDP-ADR-001-store-profile-pictures-in-an-object-store.md), propuesto).
 - Sin probar: NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
 
 ## `authentication`
 
-Sesiones SSO, inicio de sesión con contraseña y segundo factor, inscripción de factor, cierre de sesión, recuperación de contraseña, avisos de seguridad y auditoría propia. Esquema PostgreSQL `idp_authentication` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/authentication/SPEC.md`; seguimiento: `odd/tasks/identity-provider-authentication.md`. Consume `identity-and-accounts` solo por sus ACL (casos de uso en proceso).
+Sesiones SSO, inicio de sesión con contraseña y segundo factor, inscripción de factor, cierre de sesión, recuperación de contraseña, avisos de seguridad y auditoría propia. Esquema PostgreSQL `idp_authentication` (usa `IDP_DATABASE_URL_AUTHENTICATION` o, sin ella, `IDP_DATABASE_URL`, y aplica sus migraciones al arrancar). Especificación: `docs/brain/identity-provider/authentication/SPEC.md`; seguimiento: `odd/tasks/identity-provider-authentication.md`. Consume `identity-and-accounts` solo por sus ACL (casos de uso en proceso).
 
 ### Sin `authorization` (adaptador provisional)
 
@@ -335,33 +435,13 @@ Con `authorization` habilitado (ver su sección) el contrato es el real: la soli
 | --- | --- |
 | `GET /authn/csrf`; `POST /authn/requests/{id}/resolve`, `/account`, `/cancel`, `/self-registration`, `/registration-return`; `POST /authn/logout/resolve`, `/confirm`, `/reject` | usuario final |
 | Inicio de sesión (pasan por `reject_blocked_ip`): `POST /authn/requests/{id}/login`; `…/second-factor` (GET, POST) y `…/second-factor/email-code`; `…/enrollment`, `…/enrollment/totp`, `…/enrollment/email-code`; `…/recovery`, `…/recovery/code`, `…/recovery/second-factor` (GET, POST), `…/recovery/second-factor/email-code`, `…/recovery/password` | usuario final |
-| `GET /admin/authn/audit-events` | administrador (`IDP_ADMIN_TOKEN`; sin él deniega todo) |
+| `GET /admin/authn/audit-events` | administrador |
 
-Toda petición que cambia estado exige `X-CSRF-Token` y un `Origin` igual al de `IDP_ISSUER`. Una IP bloqueada recibe 429 con `Retry-After` en los endpoints de inicio de sesión (JSON en la API, pantalla de bloqueo en las pantallas); si la consulta falla o tarda más de 2 s, la petición se atiende (FR-108).
+Toda petición que cambia estado exige `X-CSRF-Token` y un `Origin` igual al de `IDP_ISSUER`. Una IP bloqueada recibe 429 con `Retry-After` en los endpoints de inicio de sesión; si la consulta falla o tarda más de 2 s, la petición se atiende (FR-108).
 
-### Pantallas HTML (`/signin`, BR-021)
+### Pantallas (BR-021)
 
-Servidas por el propio servicio, en español y sin JavaScript. Usan los mismos casos de uso y cookies que la API JSON, que no cambia.
-
-| Ruta | Pantalla |
-| --- | --- |
-| `GET /signin/requests/{id}` | Entrada desde `authorization`: inicio de sesión, selección de cuenta, segundo factor o final |
-| `POST /signin/requests/{id}/account`, `/login`, `/cancel` | Selección de cuenta, inicio de sesión y cancelación |
-| `POST …/second-factor`, `…/second-factor/email-code` | Segundo factor (TOTP, código por correo o de respaldo) |
-| `POST …/enrollment`, `…/enrollment/totp`, `…/enrollment/email-code` | Inscripción (QR como SVG en línea y clave en texto) y códigos de respaldo |
-| `GET /signin/requests/{id}/recovery` | Recuperación: identificador (enlace «¿olvidaste tu contraseña?») |
-| `POST …/recovery`, `…/recovery/code` | Código por correo; la misma pantalla para cualquier identificador |
-| `POST …/recovery/second-factor`, `…/recovery/second-factor/email-code` | Segundo factor de la recuperación |
-| `POST …/recovery/password` | Nueva contraseña (reglas visibles, reglas incumplidas, contraseña filtrada) y final |
-| `GET /signin/logout?sid=&sub=&logout_hint=` | Confirmar el cierre, elegir la sesión o «no hay sesión» (parámetros opcionales y provisionales) |
-| `POST /signin/logout/confirm`, `/reject` | Cierre hecho o rechazado |
-| `GET /signin/style.css` | Única hoja de estilos |
-
-- Los formularios llevan el token CSRF en el campo `csrf_token` (misma cookie). `Referrer-Policy: no-referrer` hace que el navegador envíe `Origin: null`; solo se acepta junto con `Sec-Fetch-Site: same-origin`.
-- `Content-Security-Policy`: `default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`.
-- Las rutas de recuperación pasan por `reject_blocked_ip`; las de cierre de sesión, no.
-- La página de error (mensaje genérico e identificador de correlación) la usan todas las pantallas.
-- Pendiente: el enlace «crear cuenta» (el autorregistro no tiene pantalla a la que ir); el rechazo del cierre de sesión no se comunica a `authorization` (decisión D-07).
+Son de [`identity-web`](../identity-web/README.md) (ADR-006): este contexto entrega por su API el paso que sigue. Las rutas de recuperación pasan por `reject_blocked_ip`; las de cierre de sesión, no. El rechazo del cierre de sesión no se comunica a `authorization` (decisión D-07).
 
 ### Variables
 
@@ -377,12 +457,11 @@ Relay del `outbox` hacia la copia central y mantenimiento de sesiones (cierra la
 
 - La recuperación espera a que el servidor SMTP acepte el código (hasta 2 s) solo si la cuenta existe: el tiempo de respuesta puede revelarlo (NFR-006). Hay que resolverlo antes de producción.
 - Un envío que supere 2 s se da por fallido, aunque el correo pueda llegar.
-- Administrador con token estático, sin rol ni `acr`.
-- Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); las pantallas en un navegador real; NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
+- Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
 
 ## `authorization`
 
-Servidor de autorización OAuth 2.0 / OpenID Connect. Esquema PostgreSQL `idp_authorization` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella; si hay rol dedicado, necesita operar también en este esquema). Especificación: `docs/brain/identity-provider/authorization/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-authorization.md`.
+Servidor de autorización OAuth 2.0 / OpenID Connect. Esquema PostgreSQL `idp_authorization` (usa `IDP_DATABASE_URL_AUTHORIZATION` o, sin ella, `IDP_DATABASE_URL`, y aplica sus migraciones al arrancar). Especificación: `docs/brain/identity-provider/authorization/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-authorization.md`.
 
 **Habilitarlo:** `IDP_AUTHZ_RESOURCE_SERVERS` (`client_id=uri,…`) e `IDP_AUTHZ_DEFAULT_RESOURCE_SERVER`. Sin ambas no existe ninguna de sus rutas ni sus campos del descubrimiento. `IDP_AUTHZ_MAINTENANCE_INTERVAL_SECS` (por defecto 60).
 
@@ -412,25 +491,24 @@ Cada llamada de `authorization` a `client-registry`, `identity-and-accounts`, `k
 
 - **Sin medir ni verificar:** NFR-001 (rendimiento), NFR-002 (disponibilidad) y NFR-006 (conformidad OpenID; además, PKCE obligatorio probablemente haga fallar «Basic OP» y «Dynamic OP»).
 - **Solo por inspección:** NFR-005 (el binario solo sirve TLS) y NFR-007 (valores de 256 bits del generador del sistema).
-- **Parcial:** FR-039 (no se pide re-aceptar términos), FR-106 (por consulta y barrido), FR-107 y FR-136 (casos de uso sin emisor), FR-112 (no filtra por estado de la cuenta), FR-127 (el autorregistro no tiene pantalla), FR-137 (solo en proceso), FR-140 (si el aviso de sesión cerrada llega antes que el de baja, ningún evento lleva el estado), NFR-004 (los registros de operación no se examinan en pruebas).
+- **Parcial:** FR-039 (no se pide re-aceptar términos), FR-106 (por consulta y barrido), FR-112 (no filtra por estado de la cuenta), FR-137 (solo en proceso), FR-140 (si el aviso de sesión cerrada llega antes que el de baja, ningún evento lleva el estado), NFR-004 (los registros de operación no se examinan en pruebas).
 
 ### Pendiente
 
-- `authorization` no se suscribe a los avisos de `client-registry`: la suspensión de un cliente se aplica por consulta y barrido. `identity-and-accounts` no publica todavía los cambios de estado: ninguna baja de cuenta llega con su estado (sin señales RISC `account-*` por esa vía).
+- `authorization` no se suscribe a los avisos de `client-registry`: la suspensión de un cliente se aplica por consulta y barrido.
 
 ## `consent-and-grants`
 
-Pide el consentimiento del usuario para los clientes de terceros, guarda una concesión por usuario y cliente, y permite consultarla y revocarla. Esquema PostgreSQL `idp_consent_and_grants` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella; si hay rol dedicado, necesita operar también en este esquema). Especificación: `docs/brain/identity-provider/consent-and-grants/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-consent-and-grants.md`.
+Pide el consentimiento del usuario para los clientes de terceros, guarda una concesión por usuario y cliente, y permite consultarla y revocarla. Esquema PostgreSQL `idp_consent_and_grants` (usa `IDP_DATABASE_URL_CONSENT_AND_GRANTS` o, sin ella, `IDP_DATABASE_URL`, y aplica sus migraciones al arrancar). Especificación: `docs/brain/identity-provider/consent-and-grants/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-consent-and-grants.md`.
 
 **Habilitarlo:** se habilita junto con `authorization`; no tiene variables propias. Un cliente propio no pide consentimiento.
 
-### Rutas (todas con `no-store` y las cabeceras comunes, salvo la caché de la hoja de estilos)
+### Rutas (todas con `no-store` y las cabeceras comunes)
 
 | Ruta | Quién |
 | --- | --- |
-| `GET`/`POST /consent/requests/{id}` | navegador del usuario, con su sesión (`decision=accept` o `reject`, con token CSRF) |
-| `GET /consent/style.css` | pública |
-| `GET /consent/grants` (`?page=N`), `DELETE /consent/grants/{client_id}` | usuario final (access token dirigido a este Identity Provider) |
+| `GET`/`POST /consent/interactions/{id}` | navegador del usuario, con su sesión (`decision`: `accept` o `reject`, con token CSRF). La pantalla es `/consent/requests/{id}`, de `identity-web` |
+| `GET /consent/grants` (`?page=N`), `DELETE /consent/grants/{client_id}` | usuario final (access token dirigido a este Identity Provider y emitido para un cliente `propio`; otro → 403) |
 | `GET /admin/consent/grants` (`sub`, `client_id` o ambos; `?page=N`) | administrador (access token con `acr=mfa`; **no** `IDP_ADMIN_TOKEN`) |
 | `DELETE /admin/consent/grants/{sub}/{client_id}` | administrador, igual que arriba |
 | `GET /admin/consent/audit-events` | administrador, igual que arriba |
@@ -447,18 +525,17 @@ Las páginas son de 100 elementos e incluyen `has_more`.
 ### Pendiente
 
 - Flujo de dispositivo (FR-009, US-012): bloqueado por OQ-001.
-- `identity-and-accounts` no publica los cambios de estado de una cuenta: el caso de uso que elimina sus concesiones (FR-038, FR-039) está probado, pero nadie lo llama.
 - Sin verificar: disponibilidad (NFR-003) y una revisión manual de accesibilidad.
 
 ## Estado frente al SPEC
 
 - **Implementado y probado** (a nivel de caso de uso y HTTP): US-001…US-006, US-008…US-012, US-014…US-021 y US-023…US-025. Cada FR/BR/NFR con prueba se cita por ID en el nombre o comentario de la prueba; solo **FR-064, NFR-001, NFR-006 y NFR-008** no tienen referencia en el código (bloqueados u ocupan infraestructura de medición).
-- **`key-management`**: implementado el MVP salvo **US-014** y **US-015**; de esta última solo está FR-042 (outbox y relay), con la copia central de `audit-and-security` ya suscrita. El descubrimiento OpenID incluye los campos de `authorization` cuando está habilitado y el SSF los de `audit-and-security`.
+- **`key-management`**: implementado el MVP salvo **US-014**; la copia central de `audit-and-security` está suscrita a su outbox. El descubrimiento OpenID incluye los campos de `authorization` cuando está habilitado y el SSF los de `audit-and-security`.
 - **Parcial / bloqueado por preguntas abiertas:**
   - US-007: FR-045/FR-047 (OQ-003) y FR-049 (OQ-004) con política configurable (los conjuntos de cifrado salen del catálogo de `key-management`).
   - US-013 / FR-064 (OQ-007): no se expone la rotación del secreto por el cliente; el comportamiento de dominio existe y lo usa el administrador (US-019).
   - US-022 / NFR-001, NFR-006, NFR-008 (OQ-013, OQ-019): sin pruebas de carga ni suite de conformidad.
-- **Provisionales** (ver tabla D-xx del documento de feature): token estático de administración, formas JSON de administración (D-53), `Authorization` malformado en `POST /register` → 401 (D-51), `Retry-After` (D-9), expiración exacta de las 24 h (D-10), sin auditoría de operaciones rechazadas (D-13), etc. Cada una está aislada en un único lugar para cambiarla sin tocar el modelo.
+- **Provisionales** (ver tabla D-xx del documento de feature): formas JSON de administración (D-53), `Authorization` malformado en `POST /register` → 401 (D-51), `Retry-After` (D-9), expiración exacta de las 24 h (D-10), sin auditoría de operaciones rechazadas (D-13), etc. Cada una está aislada en un único lugar para cambiarla sin tocar el modelo.
 
 ## No verificado (importante)
 
@@ -471,4 +548,21 @@ Las páginas son de 100 elementos e incluyen `has_more`.
 
 - Secretos y tokens (`client_secret`, initial/registration access tokens) solo se guardan como hash SHA-256 (valores de 256 bits generados por el sistema), nunca en auditoría ni logs; los tipos en claro son opacos y su `Debug` está redactado.
 - `jwks_uri` del cliente se consulta solo tras autenticar el token y comprobar el límite, con defensa SSRF (solo `https`, sin redirecciones ni proxy, rechazo de IP privadas/loopback/link-local con un resolver propio, límites de tamaño y tiempo).
-- La IP del límite sale del socket; `X-Forwarded-For` se ignora (D-21). Detrás de un proxy inverso hay que revisarlo al desplegar.
+- La IP del límite sale del socket; `X-Forwarded-For` se ignora (D-21), salvo la de un proxy de `IDP_TRUSTED_PROXIES`, que resuelve una sola capa para toda la aplicación.
+
+## API para `identity-web`
+
+Todas las pantallas son de la interfaz separada (ADR-006); el único HTML de este servicio es la página de error de `authorization`. La interfaz usa estas rutas con la sesión del navegador. Las que cambian algo exigen el `Origin` de `IDP_ISSUER` y `X-CSRF-Token`.
+
+| Ruta | Uso |
+| --- | --- |
+| `/authn/*` | Pasos de acceso, recuperación y cierre de sesión. El token CSRF sale de `GET /authn/csrf` |
+| `GET`, `POST /consent/interactions/{id}` | Leer y decidir el consentimiento. El token CSRF viene en la lectura |
+| `GET /accounts/me` | Cuenta propia, aplicaciones con acceso y token CSRF |
+| `GET /accounts/me/sensitive` | Si ya se puede iniciar una operación sensible; si no, 401 `insufficient_user_authentication` |
+| `PUT /accounts/me/profile`, `PUT /accounts/me/password` | Guardar el perfil o la contraseña |
+| `POST /accounts/me/email`, `…/confirm`, `…/resend` | Cambio de correo |
+| `POST /accounts/me/deletion`, `POST /accounts/cancel-deletion` | Borrar la cuenta y cancelar el borrado con el código del enlace |
+| `DELETE /accounts/me/applications/{client_id}` | Retirar el acceso de una aplicación |
+| `GET /accounts/sign-in?target=/account/email[&recent=true]` | Navegación que inicia sesión y vuelve a una pantalla de cuenta |
+| `GET /accounts/terms` | Términos y política de datos vigentes |

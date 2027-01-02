@@ -66,8 +66,12 @@ impl KeyGenerator for FastGenerator {
 /// `mfa`; todo lo demás, sin autenticar.
 struct ScriptedAuth;
 
+#[async_trait::async_trait]
 impl AdminAuthenticator for ScriptedAuth {
-	fn authenticate(&self, authorization: Option<&str>) -> Result<AdminIdentity, AdminAuthError> {
+	async fn authenticate(
+		&self,
+		authorization: Option<&str>,
+	) -> Result<AdminIdentity, AdminAuthError> {
 		match authorization {
 			Some("Bearer admin") => Ok(AdminIdentity::new(
 				AdministratorId::parse("admin-42").expect("id"),

@@ -1,0 +1,10 @@
+*
+!apps/identity-web
+!docker/caddy
+apps/identity-web/node_modules
+apps/identity-web/dist
+apps/identity-web/tests
+apps/identity-web/e2e
+apps/identity-web/test-results
+apps/identity-web/playwright-report
+**/.env*

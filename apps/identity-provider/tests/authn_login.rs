@@ -63,6 +63,7 @@ macro_rules! flow_tests {
 }
 
 flow_tests!(
+	an_account_deactivated_during_the_login_keeps_no_session,
 	an_unknown_or_expired_request_is_an_error_and_authenticates_nobody,
 	an_authenticated_user_is_handed_back_to_authorization,
 	cancelling_hands_back_cancelled_without_authenticating,
@@ -188,6 +189,23 @@ async fn an_unknown_or_expired_request_is_an_error_and_authenticates_nobody(h: F
 }
 
 // FR-003, BR-005
+// FR-058, BR-014: the account leaves after its password was verified and the
+// notice may already have closed what there was: nothing survives to come back
+// if the account is reactivated.
+async fn an_account_deactivated_during_the_login_keeps_no_session(h: FlowHarness) {
+	let browser = browser();
+	let id = h.request("req-1", "");
+	h.identity.deactivate_after_next_read(ANA);
+	assert!(matches!(
+		h.login(&id, ANA, ANA_PASSWORD, &browser).await,
+		Err(LoginError::AccountDisabled)
+	));
+	assert!(h.delivered(&id).is_empty());
+	let mut tx = h.stores.uow.begin().await.unwrap();
+	let open = tx.sessions().open_of_subject(&h.sub(ANA)).await.unwrap();
+	assert!(open.is_empty());
+}
+
 async fn an_authenticated_user_is_handed_back_to_authorization(h: FlowHarness) {
 	let browser = browser();
 	let id = h.request("req-1", "");

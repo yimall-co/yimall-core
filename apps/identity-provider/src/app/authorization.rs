@@ -16,12 +16,14 @@ use super::consent::{ConsentAndGrants, Storage as ConsentStorage};
 use super::{Adapters, AuditSecurity, Authentication, IdentityAccounts, KeyManagement};
 use crate::audit_and_security::domain::OriginContext;
 use crate::audit_and_security::infrastructure::UnionClientMembership;
+use crate::audit_and_security::infrastructure::administrator_acl as audit_acl;
 use crate::audit_and_security::infrastructure::authorization_acl::{
 	AuthorizationClientMembership, IntrospectionClientAuthenticator,
 };
 use crate::audit_and_security::infrastructure::client_registry_acl::RegistryClientEligibility;
 use crate::audit_and_security::interface::http as audit_http;
 use crate::authentication::infrastructure::AuthorizationAcl;
+use crate::authentication::infrastructure::administrator_acl as authentication_acl;
 use crate::authorization::application::ports::{
 	AccountDirectory, AdministratorDirectory, ClientDirectory, Clock, CodeQueries, Entropy,
 	HousekeepingStore, InteractionEntry, IssuerKeys, PendingRequestQueries, TokenAttemptQueries,
@@ -62,8 +64,19 @@ use crate::authorization::interface::http::{
 };
 use crate::client_registry::application::ports::JwksFetcher;
 use crate::client_registry::application::{LookupClient, VerifyClientSecret};
-use crate::client_registry::infrastructure::authorization_acl::AccessTokenAdminAuthenticator;
+use crate::client_registry::infrastructure::authorization_acl as registry_acl;
+use crate::client_registry::infrastructure::config::{AppConfig, DatabaseContext};
+use crate::consent_and_grants::infrastructure::acl::AuthorizationAccess;
 use crate::consent_and_grants::infrastructure::postgres::StorageInitError as ConsentStorageInitError;
+use crate::identity_and_accounts::infrastructure::account_pages_acl::{
+	AuthorizationSignIn, ConsentApplications,
+};
+use crate::identity_and_accounts::infrastructure::administrator_acl as identity_acl;
+use crate::identity_and_accounts::interface::http::pages::{
+	AccountPagesPorts, AccountPagesState, CALLBACK_PATH, CANCEL_DELETION_PATH,
+	build_account_pages_router,
+};
+use crate::key_management::infrastructure::administrator_acl as key_acl;
 use crate::outbox::{OutboxRelay, OutboxStore, RelayHandle, SubscriberRegistry, spawn_relay};
 
 /// Seconds between two runs of the maintenance (suspension sweep and purge).
@@ -131,6 +144,9 @@ struct Services {
 	introspection: Arc<Introspection>,
 }
 
+/// The `client_id` of the account pages (BR-018 of `identity-and-accounts`).
+pub const ACCOUNT_PAGES_CLIENT_VAR: &str = "IDP_ACCOUNT_PAGES_CLIENT_ID";
+
 fn administrators(identity: &IdentityAccounts) -> Arc<dyn AdministratorDirectory> {
 	Arc::new(Deadline::new(Arc::new(IdentityAdministrators::new(
 		identity.adapters.check_administrator(),
@@ -147,6 +163,8 @@ pub struct Authorization {
 	entropy: Arc<dyn Entropy>,
 	relay: Arc<OutboxRelay>,
 	maintenance_interval: Duration,
+	/// The client of the account pages; without it they do not exist.
+	account_pages_client: Option<String>,
 	/// Enabled together with this context (its decision C-01).
 	consent: ConsentAndGrants,
 }
@@ -162,7 +180,7 @@ impl Authorization {
 	/// tokens, so it must be called **before** any subscriber of the central
 	/// copy is registered.
 	pub async fn from_config(
-		config: &crate::client_registry::infrastructure::config::AppConfig,
+		config: &AppConfig,
 		registry: &Adapters,
 		audit: &mut AuditSecurity,
 		lookup: impl Fn(&str) -> Option<String>,
@@ -170,35 +188,43 @@ impl Authorization {
 		let Some((catalog, interval)) = Self::settings(&lookup)? else {
 			return Ok(None);
 		};
-		let (storage, consent) = match config.database_url.as_deref() {
-			Some(url) => {
-				let pool = postgres::connect_pool_from_url(url, PoolSettings::default())
+		let (storage, consent) = match (
+			config.database_url_of(DatabaseContext::Authorization),
+			config.database_url_of(DatabaseContext::ConsentAndGrants),
+		) {
+			(Some(url), Some(consent_url)) => {
+				let max_size = config.context_databases.pool_size;
+				let settings = PoolSettings {
+					max_size,
+					..PoolSettings::default()
+				};
+				let pool = postgres::connect_pool_from_url(url, settings)
 					.await
 					.map_err(AuthorizationInitError::Storage)?;
 				postgres::migrate(&pool)
 					.await
 					.map_err(AuthorizationInitError::Storage)?;
-				let consent = ConsentStorage::postgres(url)
+				let consent = ConsentStorage::postgres(consent_url, max_size)
 					.await
 					.map_err(AuthorizationInitError::ConsentStorage)?;
 				(Storage::postgres(pool), consent)
 			}
-			None => {
-				eprintln!(
-					"identity-provider: authorization y consent-and-grants con \
+			_ => {
+				tracing::warn!(
+					"authorization y consent-and-grants con \
 					 almacenamiento volátil: solo desarrollo (sin IDP_DATABASE_URL los tokens, \
 					 las concesiones y su auditoría se pierden al reiniciar)"
 				);
 				(Storage::in_memory(), ConsentStorage::in_memory())
 			}
 		};
-		Ok(Some(Self::with_storage(
-			(storage, consent),
-			catalog,
-			interval,
-			registry,
-			audit,
-		)))
+		let enabled = Self::with_storage((storage, consent), catalog, interval, registry, audit);
+		Ok(Some(Self {
+			account_pages_client: lookup(ACCOUNT_PAGES_CLIENT_VAR)
+				.map(|raw| raw.trim().to_owned())
+				.filter(|client_id| !client_id.is_empty()),
+			..enabled
+		}))
 	}
 
 	/// Memory (tests and development); does not look at `IDP_DATABASE_URL`.
@@ -297,6 +323,7 @@ impl Authorization {
 			entropy: Arc::new(OsEntropy),
 			relay,
 			maintenance_interval,
+			account_pages_client: None,
 			consent,
 		}
 	}
@@ -304,6 +331,14 @@ impl Authorization {
 	/// `consent-and-grants`: its relay, its purge and its notices.
 	pub fn consent(&self) -> &ConsentAndGrants {
 		&self.consent
+	}
+
+	/// What other contexts notify and ends tokens (FR-107, FR-126, FR-136).
+	pub(super) fn revocation_notices(&self) -> Arc<RevocationNotices> {
+		Arc::new(RevocationNotices::new(
+			self.storage.uow.clone(),
+			self.clock.clone(),
+		))
 	}
 
 	/// Replaces the provisional contract of `authentication` by the real one:
@@ -315,10 +350,7 @@ impl Authorization {
 				self.storage.uow.clone(),
 				self.clock.clone(),
 			)),
-			Arc::new(RevocationNotices::new(
-				self.storage.uow.clone(),
-				self.clock.clone(),
-			)),
+			self.revocation_notices(),
 		));
 		authentication.adapters = authentication
 			.adapters
@@ -341,21 +373,38 @@ impl Authorization {
 		));
 	}
 
-	/// The administration API of `client-registry` also accepts an access
-	/// token of an administrator with `mfa` (FR-070 and FR-096 of that
-	/// context). Call it before building the router.
-	pub fn connect_client_registry(
+	/// Every administration API is operated by the access token of an active
+	/// administrator with `mfa` (BR-021 of `identity-and-accounts`);
+	/// `IDP_ADMIN_TOKEN` stops counting. Call it before building the router.
+	pub fn connect_administration(
 		&self,
 		registry: &mut Adapters,
-		key_management: &KeyManagement,
-		identity: &IdentityAccounts,
+		key_management: &mut KeyManagement,
+		audit: &mut AuditSecurity,
+		identity: &mut IdentityAccounts,
+		authentication: &mut Authentication,
 		issuer: &str,
 	) {
 		let services = self.services(key_management, identity, issuer);
-		registry.admin_authenticator = Arc::new(AccessTokenAdminAuthenticator::new(
-			registry.admin_authenticator.clone(),
-			AdministratorAuthentication::new(services.introspection, administrators(identity)),
+		let administrators = Arc::new(AdministratorAuthentication::new(
+			services.introspection,
+			administrators(identity),
 		));
+		registry.admin_authenticator = Arc::new(registry_acl::AccessTokenAdminAuthenticator::new(
+			administrators.clone(),
+		));
+		key_management.connect_administration(Arc::new(
+			key_acl::AccessTokenAdminAuthenticator::new(administrators.clone()),
+		));
+		audit.adapters.admin_authenticator = Arc::new(
+			audit_acl::AccessTokenAdminAuthenticator::new(administrators.clone()),
+		);
+		identity.adapters.admin_authenticator = Arc::new(
+			identity_acl::AccessTokenAdminAuthenticator::new(administrators.clone()),
+		);
+		authentication.adapters.admin_authenticator = Arc::new(
+			authentication_acl::AccessTokenAdminAuthenticator::new(administrators),
+		);
 	}
 
 	fn crypto(&self, jose: &Arc<RustCryptoClientJose>) -> ClientCrypto {
@@ -517,7 +566,7 @@ impl Authorization {
 			issuer: issuer.to_owned(),
 			token_endpoint: format!("{}{TOKEN_PATH}", issuer.trim_end_matches('/')),
 		}));
-		let token = TokenEndpoint::new(TokenEndpointPorts {
+		let token = Arc::new(TokenEndpoint::new(TokenEndpointPorts {
 			authenticator: authenticator.clone(),
 			attempts: attempts.clone(),
 			uow: uow.clone(),
@@ -526,6 +575,15 @@ impl Authorization {
 				.with(GrantType::AuthorizationCode, Arc::new(exchange))
 				.with(GrantType::RefreshToken, Arc::new(refresh))
 				.with(GrantType::ClientCredentials, Arc::new(client_credentials)),
+		}));
+		let account_pages = self.account_pages_client.as_ref().map(|client_id| {
+			self.account_pages(
+				client_id,
+				identity,
+				token.clone(),
+				introspection.clone(),
+				issuer,
+			)
 		});
 
 		let userinfo = UserInfo::new(UserInfoPorts {
@@ -571,15 +629,12 @@ impl Authorization {
 				logout: Arc::new(logout),
 				authorize,
 			}))
-			.merge(build_token_router(
-				TokenHttpState::new(Arc::new(token)),
-				|route| {
-					route.layer(axum::middleware::from_fn_with_state(
-						block_query,
-						audit_http::reject_blocked_ip,
-					))
-				},
-			))
+			.merge(build_token_router(TokenHttpState::new(token), |route| {
+				route.layer(axum::middleware::from_fn_with_state(
+					block_query,
+					audit_http::reject_blocked_ip,
+				))
+			}))
 			.merge(build_userinfo_router(UserInfoHttpState::new(Arc::new(
 				userinfo,
 			))))
@@ -593,6 +648,46 @@ impl Authorization {
 				Arc::new(administration),
 			)))
 			.merge(consent)
+			.merge(account_pages.unwrap_or_default())
+	}
+
+	/// `Mi cuenta` (BR-018 of `identity-and-accounts`): a first party client
+	/// that redeems its codes in process.
+	fn account_pages(
+		&self,
+		client_id: &str,
+		identity: &IdentityAccounts,
+		tokens: Arc<TokenEndpoint>,
+		introspection: Arc<Introspection>,
+		issuer: &str,
+	) -> Router {
+		let base = issuer.trim_end_matches('/');
+		let access = Arc::new(AuthorizationAccess::new(
+			introspection.clone(),
+			AdministratorAuthentication::new(introspection.clone(), administrators(identity)),
+		));
+		build_account_pages_router(AccountPagesState::new(
+			AccountPagesPorts {
+				my_account: identity
+					.adapters
+					.my_account(format!("{base}{CANCEL_DELETION_PATH}")),
+				sign_in: Arc::new(AuthorizationSignIn::new(
+					tokens,
+					introspection,
+					client_id.to_owned(),
+					format!("{base}{CALLBACK_PATH}"),
+				)),
+				applications: Arc::new(ConsentApplications::new(self.consent.user_grants(access))),
+				factors: identity.adapters.list_second_factors(),
+				clock: identity.adapters.clock.clone(),
+			},
+			issuer,
+		))
+	}
+
+	/// Are the account pages served?
+	pub fn has_account_pages(&self) -> bool {
+		self.account_pages_client.is_some()
 	}
 
 	/// The relay of its outbox (tests and manual polling).

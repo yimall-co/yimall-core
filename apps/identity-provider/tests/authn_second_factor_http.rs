@@ -489,6 +489,14 @@ async fn a_totp_enrollment_returns_the_secret_then_the_backup_codes_once() {
 		.await;
 	assert_eq!(begun.status, StatusCode::OK, "{}", begun.raw);
 	assert!(begun.body["secret"].is_string());
+	// US-021: the modules of the code, for `identity-web` to draw.
+	assert!(begun.body["qr"]["side"].as_u64().unwrap() > 20);
+	assert!(
+		begun.body["qr"]["path"]
+			.as_str()
+			.unwrap()
+			.starts_with("M4 4h1v1h-1z")
+	);
 	assert!(
 		begun.body["provisioning_uri"]
 			.as_str()

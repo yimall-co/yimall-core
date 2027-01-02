@@ -89,7 +89,7 @@ impl RevokeKey {
 		authorization: Option<&str>,
 		kid: &str,
 	) -> Result<RevokeOutcome, KeyAdminError> {
-		let identity = self.authenticator.authenticate(authorization)?;
+		let identity = self.authenticator.authenticate(authorization).await?;
 		let actor = Actor::Administrator(identity.id().clone());
 		let kid = Kid::parse(kid).map_err(|_| KeyAdminError::NotFound)?;
 		for _ in 0..MAX_ATTEMPTS {

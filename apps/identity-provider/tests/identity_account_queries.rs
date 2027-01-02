@@ -42,8 +42,10 @@ fn full_account(state: AccountState, alias: Option<&str>) -> Account {
 		password_hash: PasswordHash::restore("$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaGRlYW5h")
 			.unwrap(),
 		terms: TermsAcceptance::new("2026-12", Timestamp::from_epoch_secs(T0)),
+		deletion: None,
 		created_at: Timestamp::from_epoch_secs(T0),
 		updated_at: Timestamp::from_epoch_secs(T0 + 77),
+		password_changed_at: None,
 	})
 }
 
@@ -263,8 +265,10 @@ mod flows {
 			profile: account.profile().clone(),
 			password_hash: account.password_hash().clone(),
 			terms: account.terms().clone(),
+			deletion: None,
 			created_at: account.created_at(),
 			updated_at: account.updated_at(),
+			password_changed_at: None,
 		});
 		h.save(&revoked).await;
 		assert_eq!(

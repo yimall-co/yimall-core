@@ -265,7 +265,11 @@ impl BrowserSessions for FakeSessions {
 	}
 }
 
-/// The token of a user is `user:<sub>`; the one of an administrator, `admin`.
+/// The first party client of the account pages.
+const PAGES: &str = "paginas";
+
+/// The token of a user is `user:<sub>`, issued to the account pages, or
+/// `user:<sub>@<client>`; the one of an administrator, `admin`.
 #[derive(Default)]
 struct FakeAccess {
 	refuse: Mutex<Option<AccessError>>,
@@ -273,13 +277,16 @@ struct FakeAccess {
 
 #[async_trait]
 impl AccessControl for FakeAccess {
-	async fn user(&self, authorization: Option<&str>) -> Result<Subject, AccessError> {
+	async fn user(&self, authorization: Option<&str>) -> Result<(Subject, ClientId), AccessError> {
 		if let Some(error) = *self.refuse.lock().unwrap() {
 			return Err(error);
 		}
 		authorization
 			.and_then(|value| value.strip_prefix("user:"))
-			.and_then(|sub| Subject::parse(sub).ok())
+			.map(|sub| sub.split_once('@').unwrap_or((sub, PAGES)))
+			.and_then(|(sub, client)| {
+				Some((Subject::parse(sub).ok()?, ClientId::parse(client).ok()?))
+			})
 			.ok_or(AccessError::Unauthenticated)
 	}
 	async fn administrator(&self, authorization: Option<&str>) -> Result<Subject, AccessError> {
@@ -403,6 +410,11 @@ impl World {
 			let mut known = clients.clients.lock().unwrap();
 			known.insert(id.into(), third_party(id));
 		}
+		let pages = Client {
+			first_party: true,
+			..third_party(PAGES)
+		};
+		clients.clients.lock().unwrap().insert(PAGES.into(), pages);
 		let pending = Arc::new(FakePending::default());
 		*pending.clock.lock().unwrap() = Some(clock.clone());
 		let sessions = Arc::new(FakeSessions::default());
@@ -1143,6 +1155,26 @@ async fn a_user_revokes_only_their_grant(w: World) {
 	assert!(w.published().await.is_empty());
 }
 
+// FR-057, BR-012: only an application of Yimall operates the grants of a user
+async fn a_third_party_token_does_not_operate_the_grants(w: World) {
+	w.granted(ANA, APP, permissions("openid", "")).await;
+	for client in [APP, "unknown"] {
+		let token = format!("user:{ANA}@{client}");
+		let listed = w.user.list(Some(&token), None).await;
+		assert!(matches!(listed, Err(ApiError::NotFirstParty)), "{client}");
+		let retired = w.user.revoke(Some(&token), APP, &context()).await;
+		assert!(matches!(retired, Err(ApiError::NotFirstParty)), "{client}");
+	}
+	// Trust that is withdrawn stops working.
+	w.clients.change(PAGES, |c| c.first_party = false);
+	let own = format!("user:{ANA}");
+	let listed = w.user.list(Some(&own), None).await;
+	assert!(matches!(listed, Err(ApiError::NotFirstParty)));
+	w.clients.change(PAGES, |c| c.first_party = true);
+	let listed = w.user.list(Some(&own), None).await.unwrap();
+	assert_eq!(listed.grants.len(), 1);
+}
+
 // FR-027, FR-034, FR-047: refused before anything else
 async fn nothing_is_done_for_a_caller_that_is_not_allowed(w: World) {
 	w.granted(ANA, APP, permissions("openid", "")).await;
@@ -1634,6 +1666,7 @@ macro_rules! on_every_storage {
 on_every_storage! {
 	a_first_party_client_is_granted_everything_without_a_grant,
 	a_third_party_client_needs_a_grant_that_covers_what_it_asks,
+	a_third_party_token_does_not_operate_the_grants,
 	a_decision_reads_the_client_each_time_and_changes_nothing,
 	the_screen_shows_what_is_missing_or_everything_with_prompt_consent,
 	the_error_page_is_shown_and_nothing_is_saved,

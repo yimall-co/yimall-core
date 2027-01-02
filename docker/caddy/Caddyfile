@@ -1,0 +1,17 @@
+# One origin for the engine and its interface (ADR-006).
+# Local environment: docker-compose.yaml. The one on Render is render.caddy.
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+import identity.caddy
+
+{$IDP_PUBLIC_ADDRESS:https://localhost:8443} {
+	tls {$IDP_TLS_CERT:/certs/cert.pem} {$IDP_TLS_KEY:/certs/key.pem}
+
+	import identity
+}

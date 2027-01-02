@@ -1,8 +1,11 @@
-//! Autenticación **provisional** del administrador de `key-management`
-//! (decisión 7), hasta que exista `identity-and-accounts`.
+//! Autenticación del administrador de `key-management` con el token
+//! estático, solo para la puesta en marcha: con
+//! `authorization` habilitado lo sustituye el access token de un administrador
+//! con `mfa` (`administrator_acl`).
 
 use std::fmt;
 
+use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
 use crate::key_management::application::ports::{
@@ -21,8 +24,8 @@ pub const STATIC_ADMIN_ID: &str = "static-admin-token";
 /// **Desviación documentada de FR-039.** Un token estático no lleva `acr` ni
 /// MFA real: este adaptador nunca produce `InsufficientUserAuthentication`
 /// (aunque el puerto lo modela) ni `Forbidden`: todo fallo es
-/// `Unauthenticated`. FR-039 queda sin cumplir hasta que
-/// `identity-and-accounts` autentique con `acr=mfa`.
+/// `Unauthenticated`. Por eso no se usa
+/// con `authorization` habilitado.
 ///
 /// Compara el SHA-256 del token presentado con el del configurado en tiempo
 /// constante. **Sin token configurado deniega todo.**
@@ -45,8 +48,12 @@ impl StaticTokenAdminAuthenticator {
 	}
 }
 
+#[async_trait]
 impl AdminAuthenticator for StaticTokenAdminAuthenticator {
-	fn authenticate(&self, authorization: Option<&str>) -> Result<AdminIdentity, AdminAuthError> {
+	async fn authenticate(
+		&self,
+		authorization: Option<&str>,
+	) -> Result<AdminIdentity, AdminAuthError> {
 		let denied = AdminAuthError::Unauthenticated;
 		let expected = self.expected.as_deref().ok_or(denied)?;
 		let presented = authorization.and_then(bearer_token).ok_or(denied)?;
@@ -78,8 +85,8 @@ mod tests {
 	}
 
 	// Sin token configurado se deniega todo, también una credencial plausible
-	#[test]
-	fn without_a_configured_token_everything_is_denied() {
+	#[tokio::test]
+	async fn without_a_configured_token_everything_is_denied() {
 		for configured in [None, Some("")] {
 			let acl = StaticTokenAdminAuthenticator::new(configured);
 			for header in [
@@ -89,7 +96,7 @@ mod tests {
 				Some(&*format!("Bearer {TOKEN}")),
 			] {
 				assert_eq!(
-					acl.authenticate(header),
+					acl.authenticate(header).await,
 					Err(AdminAuthError::Unauthenticated)
 				);
 			}
@@ -98,12 +105,13 @@ mod tests {
 
 	// FR-036: el token configurado autentica (esquema insensible a mayúsculas)
 	// y aporta el identificador estático como actor
-	#[test]
-	fn the_configured_token_authenticates_as_the_static_administrator() {
+	#[tokio::test]
+	async fn the_configured_token_authenticates_as_the_static_administrator() {
 		let acl = authenticator();
 		for scheme in ["Bearer", "bearer", "BEARER"] {
 			let identity = acl
 				.authenticate(Some(&format!("{scheme} {TOKEN}")))
+				.await
 				.unwrap();
 			assert_eq!(identity.id().as_str(), STATIC_ADMIN_ID, "{scheme}");
 		}
@@ -111,8 +119,8 @@ mod tests {
 
 	// FR-036 / FR-039 (desviación): todo lo demás es `Unauthenticated`; nunca
 	// `Forbidden` ni `InsufficientUserAuthentication`
-	#[test]
-	fn anything_else_is_unauthenticated_and_never_forbidden_or_mfa() {
+	#[tokio::test]
+	async fn anything_else_is_unauthenticated_and_never_forbidden_or_mfa() {
 		let acl = authenticator();
 		for header in [
 			None,
@@ -126,7 +134,7 @@ mod tests {
 			Some(&*format!("Bearer {TOKEN} extra")),
 		] {
 			assert_eq!(
-				acl.authenticate(header),
+				acl.authenticate(header).await,
 				Err(AdminAuthError::Unauthenticated),
 				"{header:?}"
 			);

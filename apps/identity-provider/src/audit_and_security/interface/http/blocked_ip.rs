@@ -46,16 +46,14 @@ pub async fn reject_blocked_ip(
 
 async fn blocked_for(query: &dyn IpBlockQuery, peer: std::net::IpAddr) -> Option<u64> {
 	let Ok(ip) = ClientIp::parse(&peer.to_string()) else {
-		eprintln!("audit-and-security: IP de origen ilegible; se atiende sin bloqueo");
+		tracing::warn!("IP de origen ilegible; se atiende sin bloqueo");
 		return None;
 	};
 	match tokio::time::timeout(BLOCK_QUERY_TIMEOUT, query.is_blocked(&ip)).await {
 		Ok(Ok(BlockStatus::Blocked { retry_after_secs })) => Some(retry_after_secs.max(1)),
 		Ok(Ok(BlockStatus::NotBlocked)) => None,
 		Ok(Err(_)) | Err(_) => {
-			eprintln!(
-				"audit-and-security: falló la consulta «¿IP bloqueada?»; se atiende sin bloqueo"
-			);
+			tracing::warn!("falló la consulta «¿IP bloqueada?»; se atiende sin bloqueo");
 			None
 		}
 	}

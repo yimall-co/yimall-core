@@ -20,10 +20,11 @@ use harness::{Harness, OTHER_PASSWORD, PASSWORD};
 use http_body_util::BodyExt;
 use identity_provider::app::{
 	Adapters, AuditSecurity, Authentication, IdentityAccounts, KeyManagement,
-	KeyManagementAdapters, build_app_with_authentication,
+	KeyManagementAdapters, behind_trusted_proxies, build_app_with_authentication,
 };
 use identity_provider::audit_and_security::domain::{
 	Alert, AlertId, AlertSubject, ClientIp, DetectionType, IpBlock, IpBlockId, OriginContext,
+	TrustedProxies,
 };
 use identity_provider::audit_and_security::infrastructure::config::AuditConfig;
 use identity_provider::authentication::application::ports::{
@@ -83,6 +84,7 @@ fn app_config(admin_token: Option<&str>) -> AppConfig {
 		admin_token: admin_token.map(str::to_owned),
 		max_body_bytes: 64 * 1024,
 		database_url: None,
+		context_databases: Default::default(),
 	}
 }
 
@@ -390,40 +392,6 @@ async fn an_unconfigured_administrator_is_denied() {
 			app.get(AUDIT_EVENTS_PATH, token).await.status,
 			StatusCode::UNAUTHORIZED
 		);
-	}
-}
-
-// FR-107 on the HTML screens: the real «is this IP blocked?» guard answers
-// them with the block screen, without processing the request
-#[tokio::test(flavor = "multi_thread")]
-async fn a_blocked_ip_sees_the_block_screen_on_the_html_sign_in_routes() {
-	let app = full().await;
-	app.block_the_ip().await;
-	for path in [
-		"login",
-		"second-factor",
-		"second-factor/email-code",
-		"enrollment",
-		"enrollment/totp",
-		"enrollment/email-code",
-	] {
-		let reply = app
-			.send(
-				Method::POST,
-				&format!("/signin/requests/r1/{path}"),
-				&[("content-type", "application/x-www-form-urlencoded")],
-				"",
-			)
-			.await;
-		assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS, "{path}");
-		assert_eq!(
-			reply.headers[header::CONTENT_TYPE],
-			"text/html; charset=utf-8",
-			"{path}"
-		);
-		assert!(reply.headers.contains_key(header::RETRY_AFTER), "{path}");
-		assert!(reply.text.contains("Acceso bloqueado temporalmente"));
-		assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
 	}
 }
 
@@ -768,33 +736,43 @@ async fn an_unreachable_database_fails_the_start() {
 	assert!(!format!("{error} {error:?}").contains("hunter2pw"));
 }
 
-// FR-107: the recovery screens refuse a blocked IP like the JSON routes; the
-// logout screens do not
-#[tokio::test]
-async fn a_blocked_ip_gets_the_block_screen_on_the_recovery_screens_only() {
-	let full = full().await;
-	full.pending("req-1");
-	full.block_the_ip().await;
-	for (method, tail) in [
-		(Method::GET, "recovery"),
-		(Method::POST, "recovery"),
-		(Method::POST, "recovery/code"),
-		(Method::POST, "recovery/second-factor"),
-		(Method::POST, "recovery/second-factor/email-code"),
-		(Method::POST, "recovery/password"),
-	] {
-		let uri = format!("/signin/requests/req-1/{tail}");
-		let reply = full.send(method.clone(), &uri, &[], "").await;
+// US-024 (FR-088, FR-090): behind the proxy of ADR-006 a block stops only its
+// own address, and a request without one is never charged to the proxy
+#[tokio::test(flavor = "multi_thread")]
+async fn behind_the_proxy_a_block_stops_only_the_blocked_address() {
+	let mut app = full().await;
+	app.block_the_ip().await;
+	app.router = behind_trusted_proxies(
+		app.router.clone(),
+		TrustedProxies::parse("10.0.0.2").unwrap(),
+	);
+	let call = async |path: &str, forwarded: Option<&str>| {
+		let mut builder = Request::builder()
+			.method(Method::POST)
+			.uri(path)
+			.header("content-type", "application/json");
+		if let Some(ip) = forwarded {
+			builder = builder.header("x-forwarded-for", ip);
+		}
+		let mut request = builder.body(Body::from("{}")).unwrap();
+		request
+			.extensions_mut()
+			.insert(ConnectInfo("10.0.0.2:5000".parse::<SocketAddr>().unwrap()));
+		app.router.clone().oneshot(request).await.unwrap().status()
+	};
+	let login = "/authn/requests/r1/login";
+	assert_eq!(call(login, Some(IP)).await, StatusCode::TOO_MANY_REQUESTS);
+	// It passes the block and reaches the CSRF check.
+	assert_eq!(
+		call(login, Some("198.51.100.4")).await,
+		StatusCode::FORBIDDEN
+	);
+	// The limits by address fail closed without one.
+	for path in ["/accounts/register", "/register"] {
 		assert_eq!(
-			reply.status,
-			StatusCode::TOO_MANY_REQUESTS,
-			"{method} {uri}"
-		);
-		assert!(
-			reply.text.contains("Acceso bloqueado temporalmente"),
-			"{uri}"
+			call(path, None).await,
+			StatusCode::SERVICE_UNAVAILABLE,
+			"{path}"
 		);
 	}
-	let logout = full.send(Method::GET, "/signin/logout", &[], "").await;
-	assert_eq!(logout.status, StatusCode::OK, "{}", logout.text);
 }

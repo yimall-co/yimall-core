@@ -29,7 +29,7 @@ impl AuthnBackground {
 	pub async fn shutdown(self) {
 		let _ = self.stop.send(true);
 		if self.task.await.is_err() {
-			eprintln!("authentication: the session maintenance ended with an error");
+			tracing::error!("the session maintenance ended with an error");
 		}
 	}
 }
@@ -44,10 +44,10 @@ pub fn spawn_session_maintenance(flow: LoginFlow, interval: Duration) -> AuthnBa
 				break;
 			}
 			if flow.clean_up_sessions(CLEANUP_BATCH).await.is_err() {
-				eprintln!("authentication: the session maintenance failed; it will retry");
+				tracing::warn!("the session maintenance failed; it will retry");
 			}
 			if flow.purge_expired_state(CLEANUP_BATCH).await.is_err() {
-				eprintln!("authentication: the purge of expired state failed; it will retry");
+				tracing::warn!("the purge of expired state failed; it will retry");
 			}
 			tokio::select! {
 				_ = stopped.changed() => break,

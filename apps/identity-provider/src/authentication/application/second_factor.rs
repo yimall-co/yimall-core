@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 
+use super::account_removal::NotKept;
 use super::audit_trail::{fact_event, login_event, record, record_alone};
 use super::email_codes::{EmailCodes, IssueError};
 use super::flow::{LoginFlow, RequestError, Who};
@@ -404,6 +405,11 @@ impl SecondFactorFlow {
 		if account.standing != AccountStanding::Active {
 			return Err(StepError::AccountDisabled);
 		}
+		// The password it passed is not the one of the account any more: no code
+		// is spent on it, even if the notice of the change did not arrive.
+		if account.password_changed_since(pending.created_at()) {
+			return Err(StepError::PendingInvalid);
+		}
 		Ok(Loaded {
 			pending,
 			account,
@@ -552,6 +558,14 @@ impl SecondFactorFlow {
 		};
 		tx.commit().await.map_err(storage)?;
 		self.base
+			.keep_if_active(&session, Some(pending.created_at()))
+			.await
+			.map_err(|refusal| match refusal {
+				NotKept::AccountRemoved => StepError::AccountDisabled,
+				NotKept::PasswordChanged => StepError::PendingInvalid,
+				NotKept::Unavailable => StepError::Unavailable,
+			})?;
+		self.base
 			.deliver(
 				&ctx.request_id,
 				AuthenticationOutcome::Authenticated(AuthenticationResult {
@@ -597,10 +611,8 @@ impl SecondFactorFlow {
 	) -> Result<Completed, StepError> {
 		let now = self.base.clock.now();
 		let mut tx = self.base.unit_of_work.begin().await.map_err(storage)?;
-		tx.sessions()
-			.lock_browser(pending.browser())
-			.await
-			.map_err(storage)?;
+		// The pending login before the browser, like every closing: in the other
+		// order the two would wait for each other.
 		if !tx
 			.pending_logins()
 			.delete(pending.hash())
@@ -609,6 +621,10 @@ impl SecondFactorFlow {
 		{
 			return Err(StepError::PendingInvalid);
 		}
+		tx.sessions()
+			.lock_browser(pending.browser())
+			.await
+			.map_err(storage)?;
 		let mut session = tx
 			.sessions()
 			.find_by_id(sid)

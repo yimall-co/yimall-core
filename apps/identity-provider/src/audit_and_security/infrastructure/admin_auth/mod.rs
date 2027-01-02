@@ -1,5 +1,7 @@
-//! Autenticación **provisional** del administrador de `audit-and-security`
-//! (decisión 3), hasta que exista `identity-and-accounts`.
+//! Autenticación del administrador de `audit-and-security` con el token
+//! estático, solo para la puesta en marcha: con
+//! `authorization` habilitado lo sustituye el access token de un administrador
+//! con `mfa` (`administrator_acl`).
 
 use std::fmt;
 
@@ -23,8 +25,8 @@ pub const STATIC_ADMIN_ID: &str = "static-admin-token";
 /// **Desviación documentada de FR-008.** Un token estático no lleva `acr` ni
 /// MFA real ni distingue cuentas: este adaptador nunca produce
 /// `InsufficientUserAuthentication`, `Forbidden` ni `Unavailable` (aunque el
-/// puerto los modela); todo fallo es `Unauthenticated`. FR-008 y FR-083 quedan
-/// sin cumplir hasta que `identity-and-accounts` autentique con `acr=mfa`.
+/// puerto los modela); todo fallo es `Unauthenticated`. Por eso no se usa
+/// con `authorization` habilitado.
 ///
 /// Compara el SHA-256 del token presentado con el del configurado en tiempo
 /// constante. **Sin token configurado deniega todo.**

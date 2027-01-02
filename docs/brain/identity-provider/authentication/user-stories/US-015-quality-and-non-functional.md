@@ -2,20 +2,20 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, BR-012, BR-020, BR-021, BR-028 |
+| Requisitos cubiertos | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-009, NFR-010, NFR-011, BR-012, BR-020, BR-021, BR-028 |
 | Depende de | [US-001](US-001-authorization-contract.md) a [US-011](US-011-security-notifications.md), [US-013](US-013-audit-trail-and-admin-query.md), [US-014](US-014-fail-closed-dependencies.md) |
 
 ## Historia
 
 **Como** usuario final
-**quiero** que el inicio de sesión sea rápido, esté disponible, sea accesible en español, funcione sin JavaScript y proteja mis secretos
+**quiero** que el inicio de sesión sea rápido, esté disponible, esté en español y proteja mis secretos
 **para** poder entrar en las aplicaciones de Yimall en cualquier momento y con cualquier navegador sin exponer mi cuenta.
 
 ## Contexto
 
-Historia transversal que agrupa los requisitos no funcionales de la sección 14 del SPEC. Se verifica sobre las pantallas y flujos de las demás historias. Las pantallas son HTML servido por el Identity Provider, solo en español y sin JavaScript (BR-021). NFR-006 usa la medida de BR-028: diferencia de p95 ≤ 50 ms en 1.000 intentos de cada caso. La página de verificación de dispositivo ([US-012](US-012-device-verification-page.md)) queda incluida en NFR-008, NFR-009 y NFR-011 cuando deje de estar bloqueada por OQ-005.
+Historia transversal que agrupa los requisitos no funcionales de la sección 14 del SPEC. Se verifica sobre las pantallas y flujos de las demás historias. Las pantallas son de `identity-web` (BR-021); su accesibilidad y su CSP se verifican en [US-014](../../../identity-web/user-stories/US-014-appearance-and-accessibility.md) y [US-015](../../../identity-web/user-stories/US-015-protect-credentials-in-browser.md) de esa aplicación. NFR-006 usa la medida de BR-028: diferencia de p95 ≤ 50 ms en 1.000 intentos de cada caso. La página de verificación de dispositivo ([US-012](US-012-device-verification-page.md)) queda incluida en NFR-009 y NFR-011 cuando deje de estar bloqueada por OQ-005.
 
 ## Criterios de aceptación
 
@@ -63,14 +63,9 @@ Característica: Calidad del servicio de autenticación
 		Cuando se buscan contraseñas, códigos, secretos TOTP, códigos de respaldo y valores de cookie en logs y auditoría
 		Entonces hay 0 apariciones
 
-	@NFR-008
-	Escenario: Accesibilidad WCAG 2.2 AA
-		Cuando se revisan todas las pantallas manualmente y con una herramienta automática
-		Entonces hay 0 incumplimientos de nivel AA
-
 	@NFR-009 @BR-021
-	Escenario: Pantallas en español
-		Cuando se inspeccionan los textos de todas las pantallas
+	Escenario: Textos en español
+		Cuando se inspeccionan los textos que entrega la API
 		Entonces el 100 % está en español
 
 	@NFR-010 @BR-020
@@ -79,20 +74,17 @@ Característica: Calidad del servicio de autenticación
 		Entonces no existe ninguna política de expiración
 		Y 0 eventos se pueden borrar o modificar
 
-	@NFR-011 @BR-021
-	Escenario: CSRF, CSP y funcionamiento sin JavaScript
-		Dado un navegador con JavaScript desactivado
-		Cuando se completan el inicio de sesión, el segundo factor, la inscripción, la recuperación y el cierre de sesión
-		Entonces todos los flujos terminan correctamente
-		Y el 100 % de los formularios tiene protección CSRF
-		Y la Content Security Policy no permite scripts en línea
+	@NFR-011
+	Escenario: Protección CSRF
+		Cuando llega a la API una petición que cambia estado sin el "Origin" del emisor o sin un token CSRF válido
+		Entonces se rechaza sin cambiar nada
 ```
 
 ## Reglas de negocio aplicadas
 
 - BR-012 y BR-028: tiempo equivalente medido como diferencia de p95 ≤ 50 ms en 1.000 intentos.
 - BR-020: la auditoría se conserva indefinidamente.
-- BR-021: HTML servido por el Identity Provider, solo en español y sin JavaScript.
+- BR-021: pantallas de `identity-web`, solo en español; este contexto entrega los pasos por su API.
 
 ## Notas de UX/UI
 

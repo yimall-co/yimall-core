@@ -58,7 +58,7 @@ impl RotateAlgorithm {
 		authorization: Option<&str>,
 		algorithm: &str,
 	) -> Result<KeyView, KeyAdminError> {
-		let identity = self.authenticator.authenticate(authorization)?;
+		let identity = self.authenticator.authenticate(authorization).await?;
 		let actor = Actor::Administrator(identity.id().clone());
 		let algorithm =
 			Algorithm::parse(algorithm).map_err(|_| KeyAdminError::UnsupportedAlgorithm)?;

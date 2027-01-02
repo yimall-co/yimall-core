@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+/* Tokens of docs/brand/DESIGN.md. No color, radius or duration is written anywhere else (IDW-ADR-003). */
+@font-face {
+	font-family: Montserrat;
+	src: url("./montserrat-latin-wght.woff2") format("woff2");
+	font-weight: 100 900;
+	font-display: swap;
+}
+/* The chosen theme, or the one of the system if none was chosen (FR-076). */
+@custom-variant dark {
+	:root[data-theme="dark"] & {
+		@slot;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme]) & {
+			@slot;
+		}
+	}
+}
+/* Where the frame of the steps has two columns. */
+@theme {
+	--breakpoint-desk: 54rem;
+	--color-*: initial;
+	--color-primary: #1c0832;
+	--color-secondary: #402d63;
+	--color-tertiary: #ffb23e;
+	--color-neutral: #f5f1eb;
+	--color-raised: #ffffff;
+	--color-on-primary-muted: #c4b5e0;
+	--color-outline: #6f56a0;
+	--color-outline-subtle: #ddd4ec;
+	--color-success: #1b6b3a;
+	--color-error: #b3261e;
+
+	--font-sans: Montserrat, system-ui, sans-serif;
+	--font-mono: ui-monospace, monospace;
+
+	--radius-*: initial;
+	--radius-sm: 8px;
+	--radius-md: 12px;
+	--radius-lg: 20px;
+	--radius-xl: 32px;
+	--radius-full: 9999px;
+
+	--shadow-*: initial;
+	--shadow-soft: 0 4px 16px rgb(28 8 50 / 0.12);
+
+	--ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
+	--animate-forward: forward 240ms cubic-bezier(0.22, 1, 0.36, 1);
+	--animate-back: back 240ms cubic-bezier(0.22, 1, 0.36, 1);
+
+	@keyframes forward {
+		from {
+			opacity: 0;
+			transform: translateX(var(--shift, 24px));
+		}
+	}
+	@keyframes back {
+		from {
+			opacity: 0;
+			transform: translateX(calc(var(--shift, 24px) * -1));
+		}
+	}
+}
+
+/* Only the page flips with the theme: what is typed stays on a white card. */
+:root,
+.scope-dark {
+	--duration-feedback: 120ms;
+	--duration-transition: 240ms;
+	--duration-converge: 900ms;
+}
+:root {
+	--canvas: light-dark(var(--color-neutral), var(--color-primary));
+	--ink: light-dark(var(--color-primary), var(--color-neutral));
+	--glow: light-dark(var(--color-raised), color-mix(in srgb, var(--color-outline) 90%, transparent));
+	--shade: light-dark(var(--color-outline-subtle), var(--color-secondary));
+	--glass: light-dark(rgb(255 255 255 / 0.5), rgb(245 241 235 / 0.1));
+	--glass-line: light-dark(rgb(255 255 255 / 0.85), rgb(245 241 235 / 0.3));
+	--glass-solid: light-dark(var(--color-outline-subtle), var(--color-secondary));
+	color-scheme: light dark;
+	&[data-theme="light"] {
+		color-scheme: light;
+	}
+	&[data-theme="dark"] {
+		color-scheme: dark;
+	}
+}
+.scope-dark {
+	--canvas: var(--color-primary);
+	--ink: var(--color-neutral);
+	--glow: color-mix(in srgb, var(--color-outline) 80%, transparent);
+	--shade: var(--color-secondary);
+}
+@theme inline {
+	--color-canvas: var(--canvas);
+	--color-ink: var(--ink);
+}
+
+@layer base {
+	html {
+		-webkit-tap-highlight-color: transparent;
+		-webkit-text-size-adjust: 100%;
+	}
+	body {
+		@apply bg-canvas font-sans text-ink antialiased;
+		line-height: 1.5;
+	}
+	a,
+	button,
+	select {
+		touch-action: manipulation;
+	}
+	button:not(:disabled),
+	select {
+		cursor: pointer;
+	}
+	:focus-visible {
+		outline: 2px solid currentColor;
+		outline-offset: 2px;
+	}
+}
+
+/* Materials of the portal (WEB-ADR-013). Never glass on glass. */
+@utility mesh {
+	position: relative;
+	isolation: isolate;
+	background:
+		radial-gradient(60% 70% at 88% 12%, var(--glow), transparent 70%),
+		radial-gradient(50% 60% at 60% 95%, var(--shade), transparent 72%),
+		radial-gradient(45% 50% at 5% 60%, color-mix(in srgb, var(--shade) 75%, transparent), transparent 70%), var(--canvas);
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: url("../assets/grain.svg");
+		opacity: 0.1;
+		pointer-events: none;
+	}
+}
+@utility glass {
+	background-color: var(--glass);
+	border: 1px solid var(--glass-line);
+	box-shadow:
+		inset 0 1px 0 var(--glass-line),
+		var(--shadow-soft);
+	-webkit-backdrop-filter: blur(20px) saturate(170%);
+	backdrop-filter: blur(20px) saturate(170%);
+	/* Refraction at the edge, only where `useLiquid` could draw it. */
+	&[data-liquid] {
+		backdrop-filter: var(--liquid) blur(6px) saturate(160%);
+	}
+	@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+		background-color: var(--glass-solid);
+	}
+	/* FR-073 */
+	@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+		&,
+		&[data-liquid] {
+			background-color: var(--glass-solid);
+			border-color: var(--ink);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+		}
+	}
+}
+/* On phones the frame of the steps is the page itself. */
+@utility frameless {
+	@media (width < 54rem) {
+		&,
+		&[data-liquid] {
+			border: 0;
+			border-radius: 0;
+			background: none;
+			box-shadow: none;
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+		}
+	}
+}
+
+/* FR-057: no movement; a short fade keeps the change of step legible. */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+	--shift: 0px;
+		transition-duration: 0s !important;
+	}
+}

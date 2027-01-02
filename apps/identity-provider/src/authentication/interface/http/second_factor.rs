@@ -28,6 +28,7 @@ use super::login::{
 	bad, guard, read_object, request_context, request_id, return_to_authorization, text_field,
 	with_cookies,
 };
+use super::qr::symbol;
 use super::state::AuthnHttpState;
 use crate::authentication::application::ports::FactorKind;
 use crate::authentication::application::{Completed, SecondFactorKind, StepContext, StepError};
@@ -201,14 +202,20 @@ pub(super) async fn begin_totp(
 		Err(response) => return *response,
 	};
 	match state.second_factor.begin_totp(&ctx).await {
-		Ok(enrollment) => (
-			StatusCode::OK,
-			Json(json!({
-				"secret": enrollment.secret.expose(),
-				"provisioning_uri": enrollment.provisioning_uri.expose(),
-			})),
-		)
-			.into_response(),
+		Ok(enrollment) => {
+			let uri = enrollment.provisioning_uri.expose();
+			// `identity-web` draws it: no library and no third party sees it.
+			let qr = symbol(uri).map(|qr| json!({"side": qr.side, "path": qr.path}));
+			(
+				StatusCode::OK,
+				Json(json!({
+					"secret": enrollment.secret.expose(),
+					"provisioning_uri": uri,
+					"qr": qr,
+				})),
+			)
+				.into_response()
+		}
 		Err(error) => step_error_response(error),
 	}
 }

@@ -1,4 +1,6 @@
-//! Autenticación provisional del administrador (D-19).
+//! Autenticación del administrador con el token estático (D-19), solo para la puesta en marcha: con
+//! `authorization` habilitado lo sustituye el access token de un administrador
+//! con `mfa` (`authorization_acl`).
 
 use std::fmt;
 
@@ -8,8 +10,8 @@ use sha2::{Digest, Sha256};
 use crate::client_registry::application::ports::{AdminAuthError, AdminAuthenticator};
 use crate::shared_kernel::{bearer_token, constant_time_eq};
 
-/// Adaptador provisional del puerto ACL `AdminAuthenticator` hasta que exista
-/// `identity-and-accounts` (FR-070, D-19, OQ-006).
+/// Adaptador provisional del puerto ACL `AdminAuthenticator` para la
+/// puesta en marcha (FR-070, D-19, OQ-006).
 ///
 /// Compara el SHA-256 del token presentado con el del token configurado en
 /// tiempo constante (así la comparación no depende de la longitud del token

@@ -120,6 +120,14 @@ impl Profile {
 		}
 	}
 
+	/// El mismo perfil con otro correo, ya verificado.
+	pub fn with_email(&self, email: Email) -> Self {
+		Self {
+			email,
+			..self.clone()
+		}
+	}
+
 	pub fn email(&self) -> &Email {
 		&self.email
 	}

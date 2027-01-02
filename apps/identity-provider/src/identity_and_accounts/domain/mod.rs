@@ -15,7 +15,9 @@ mod backup_code;
 mod base32;
 mod birth_date;
 mod email;
+mod email_change;
 mod encrypted_secret;
+mod erased_account;
 mod error;
 mod password;
 mod person_name;
@@ -33,8 +35,8 @@ mod totp;
 mod verification_code;
 
 pub use account::{
-	Account, AccountError, AccountEvent, AccountOrigin, AccountState, RestoredAccount,
-	TermsAcceptance,
+	Account, AccountError, AccountEvent, AccountOrigin, AccountState, DELETION_GRACE_SECS,
+	RestoredAccount, ScheduledDeletion, StateChange, TermsAcceptance,
 };
 pub use account_id::{AccountId, InvalidAccountId};
 pub use admin_role::AdminRole;
@@ -52,10 +54,12 @@ pub use backup_code::{
 };
 pub use birth_date::{BirthDate, CalendarDate, MINIMUM_AGE_YEARS};
 pub use email::{Email, MAX_EMAIL_CHARS};
+pub use email_change::{EmailChange, RestoredEmailChange};
 pub use encrypted_secret::{
 	EncryptedSecret, InvalidEncryptedSecret, MIN_ENCRYPTED_LEN, NONCE_LEN, SECRET_FORMAT_VERSION,
 	TAG_LEN,
 };
+pub use erased_account::ErasedAccount;
 pub use error::{
 	FieldIssue, FieldRule, PasswordRejection, PasswordRule, ProfileField, ProfileValidationError,
 };
@@ -75,8 +79,8 @@ pub use registration_verification::{
 };
 pub use repositories::{
 	ALIAS_CONFLICT, AccountAuditRepository, AccountRepository, BackupCodeRepository,
-	RegistrationAttemptRepository, SecondFactorRepository, SendReservation, VerificationRepository,
-	VerificationSendRepository,
+	EmailChangeRepository, RegistrationAttemptRepository, SecondFactorRepository, SendReservation,
+	VerificationRepository, VerificationSendRepository,
 };
 pub use request_context::{MAX_USER_AGENT_CHARS, RequestContext, UserAgent};
 pub use second_factor::{

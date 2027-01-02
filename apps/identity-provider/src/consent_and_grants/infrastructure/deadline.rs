@@ -39,7 +39,7 @@ impl<T: ?Sized> Deadline<T> {
 	async fn wait<R>(&self, call: impl Future<Output = R>) -> Option<R> {
 		let answer = tokio::time::timeout(self.limit, call).await.ok();
 		if answer.is_none() {
-			eprintln!("identity-provider: consent-and-grants: a dependency did not answer in time");
+			tracing::warn!("a dependency did not answer in time");
 		}
 		answer
 	}
@@ -109,7 +109,7 @@ impl<T: TokenRevocation + ?Sized> TokenRevocation for Deadline<T> {
 
 #[async_trait]
 impl<T: AccessControl + ?Sized> AccessControl for Deadline<T> {
-	async fn user(&self, authorization: Option<&str>) -> Result<Subject, AccessError> {
+	async fn user(&self, authorization: Option<&str>) -> Result<(Subject, ClientId), AccessError> {
 		self.wait(self.inner.user(authorization))
 			.await
 			.unwrap_or(Err(AccessError::Unavailable))
@@ -170,7 +170,7 @@ mod tests {
 
 	#[async_trait]
 	impl AccessControl for Hung {
-		async fn user(&self, _: Option<&str>) -> Result<Subject, AccessError> {
+		async fn user(&self, _: Option<&str>) -> Result<(Subject, ClientId), AccessError> {
 			std::future::pending().await
 		}
 		async fn administrator(&self, _: Option<&str>) -> Result<Subject, AccessError> {

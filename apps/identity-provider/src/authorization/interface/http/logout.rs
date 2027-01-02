@@ -15,7 +15,6 @@ use axum::routing::get;
 
 use super::authorize::{form_pairs, page, pairs, see_other};
 use super::cookies::{authorization_cookie, set_authorization_cookie};
-use super::error_page::signed_out_page;
 use super::security_headers::{apply_common_headers, no_store};
 use super::state::AuthorizeHttpState;
 use crate::authorization::application::{Logout, LogoutEnd, LogoutStart, PageRefusal};
@@ -101,7 +100,7 @@ async fn returning(
 	{
 		LogoutEnd::Refused(refusal) => refused(&state, refusal),
 		LogoutEnd::Redirect(redirect) => see_other(&state.authorize, redirect.location()),
-		LogoutEnd::SignedOut => signed_out_page(),
+		LogoutEnd::SignedOut(location) => see_other(&state.authorize, &location),
 	}
 }
 

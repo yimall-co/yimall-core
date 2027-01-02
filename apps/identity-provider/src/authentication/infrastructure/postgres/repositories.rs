@@ -455,6 +455,20 @@ impl PendingLoginRepository for PgPendingLogins {
 		Ok(result.rows_affected > 0)
 	}
 
+	async fn delete_of_account(
+		&mut self,
+		sub: &Subject,
+		until: Option<Timestamp>,
+	) -> Result<(), DomainError> {
+		use pending_login::Column;
+		let mut delete = pending_login::Entity::delete_many().filter(Column::Sub.eq(sub.as_str()));
+		if let Some(until) = until {
+			delete = delete.filter(Column::CreatedAt.lte(to_datetime(until)?));
+		}
+		self.session.track(delete.exec(self.session.txn()).await)?;
+		Ok(())
+	}
+
 	async fn purge_expired(&mut self, now: Timestamp, limit: usize) -> Result<u64, DomainError> {
 		delete_batch(
 			&self.session,

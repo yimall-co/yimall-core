@@ -24,9 +24,9 @@ use identity_provider::identity_and_accounts::application::{
 };
 use identity_provider::identity_and_accounts::domain::{
 	AccountAuditEvent, AccountAuditRepository, AccountId, AccountRepository, AccountState,
-	AdminRole, AuditActor, BackupCodeRepository, CandidatePassword, Email, PasswordRule,
-	RegistrationAttemptRepository, RequestContext, SecondFactorRepository, SecretText, SourceIp,
-	VerificationRepository, VerificationSendRepository,
+	AdminRole, AuditActor, BackupCodeRepository, CandidatePassword, Email, EmailChangeRepository,
+	PasswordRule, RegistrationAttemptRepository, RequestContext, SecondFactorRepository,
+	SecretText, SourceIp, VerificationRepository, VerificationSendRepository,
 };
 use identity_provider::identity_and_accounts::infrastructure::LocalLeakedPasswords;
 use identity_provider::outbox::{EventId, NewOutboxMessage, OutboxWriter, PendingMessage};
@@ -162,6 +162,9 @@ impl UnitOfWork for Faulty {
 impl Transaction for FaultyTx<'_> {
 	fn accounts(&mut self) -> &mut dyn AccountRepository {
 		self.inner.accounts()
+	}
+	fn email_changes(&mut self) -> &mut dyn EmailChangeRepository {
+		self.inner.email_changes()
 	}
 	fn verifications(&mut self) -> &mut dyn VerificationRepository {
 		self.inner.verifications()

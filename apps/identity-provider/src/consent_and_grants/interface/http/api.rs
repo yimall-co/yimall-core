@@ -232,6 +232,12 @@ fn refused(error: ApiError) -> Response {
 			"the account is not an administrator".to_owned(),
 			None,
 		),
+		ApiError::NotFirstParty => (
+			StatusCode::FORBIDDEN,
+			"forbidden",
+			"the token was not issued to a first party client".to_owned(),
+			None,
+		),
 		ApiError::InvalidRequest(parameter) => (
 			StatusCode::BAD_REQUEST,
 			"invalid_request",

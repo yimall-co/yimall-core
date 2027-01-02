@@ -1,0 +1,13 @@
+{
+	"title": "{{name}} quiere acceder a tu cuenta",
+	"help": "Es una aplicación de terceros: no es de Yimall. Si lo permites, tendrá:",
+	"note": "Puedes retirar este acceso cuando quieras desde «Mi cuenta».",
+	"logo": "Logo de {{name}}",
+	"allow": "Permitir",
+	"newTab": "(se abre en otra pestaña)",
+	"links": {
+		"client": "Página de la aplicación",
+		"policy": "Política de privacidad",
+		"terms": "Condiciones del servicio"
+	}
+}

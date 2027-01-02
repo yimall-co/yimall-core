@@ -34,7 +34,7 @@ pub enum LogoutEnd {
 	/// Back to the client (FR-103).
 	Redirect(ClientRedirect),
 	/// The signed-out page (FR-104).
-	SignedOut,
+	SignedOut(String),
 }
 
 pub struct LogoutPorts {
@@ -164,7 +164,7 @@ impl Logout {
 		};
 		let data = request.data();
 		let (Some(client_id), Some(uri)) = (&data.client_id, &data.redirect_uri) else {
-			return LogoutEnd::SignedOut;
+			return self.signed_out();
 		};
 		// Read again: the client may have changed. The session is closed by
 		// now, so any doubt ends in the signed-out page.
@@ -177,8 +177,12 @@ impl Logout {
 				let state = data.state.as_ref().map(State::as_str);
 				LogoutEnd::Redirect(ClientRedirect::logout(uri, state))
 			}
-			_ => LogoutEnd::SignedOut,
+			_ => self.signed_out(),
 		}
+	}
+
+	fn signed_out(&self) -> LogoutEnd {
+		LogoutEnd::SignedOut(self.ports.interaction.signed_out_location())
 	}
 
 	async fn complete(

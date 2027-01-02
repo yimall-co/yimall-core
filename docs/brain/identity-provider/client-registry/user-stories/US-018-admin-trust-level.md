@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (era `ready`; BR-021 modificada el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-070, FR-078, FR-080, FR-081, FR-082, BR-001, BR-021, BR-022, FR-096 |
 | Depende de | US-001, US-005 (scopes registrados, para FR-082) |
@@ -140,7 +140,7 @@ N/A — el MVP solo ofrece la API de administración; la consola web es [PROP-00
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto (2026-12-06).
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (OQ-016 respondida el 2026-12-08; pendiente de aprobación del usuario) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-040, FR-041, FR-042, FR-043, BR-015, BR-016, BR-017 |
 | Depende de | [US-001](US-001-key-inventory-and-bootstrap.md), [US-003](US-003-publish-discovery-document.md), [US-004](US-004-sign-for-authorization.md) |
@@ -129,7 +129,7 @@ N/A — interfaces entre contextos y documentos públicos.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

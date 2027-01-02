@@ -26,7 +26,7 @@ mod handlers;
 mod logout;
 mod markup;
 mod pages;
-mod qr;
+pub(super) mod qr;
 mod recovery;
 
 use axum::Router;

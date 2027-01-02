@@ -606,6 +606,20 @@ async fn resolve_cancel_and_account_choice_answer_the_next_step() {
 		cancel.body,
 		json!({"action": "return_to_authorization", "location": "/authorize/resume/req-1"})
 	);
+	// US-021: nothing of the abandoned attempt stays in the browser.
+	for name in ["__Host-idp_login", "__Host-idp_recovery"] {
+		assert!(
+			cancel
+				.headers
+				.get_all(header::SET_COOKIE)
+				.iter()
+				.any(|cookie| cookie
+					.to_str()
+					.unwrap()
+					.starts_with(&format!("{name}=; Path=/; Max-Age=0"))),
+			"{name}"
+		);
+	}
 
 	let other = api
 		.send(

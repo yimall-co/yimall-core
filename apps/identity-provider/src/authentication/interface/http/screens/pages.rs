@@ -565,10 +565,7 @@ pub(super) fn error_page(status: StatusCode) -> Response {
 		Ok(()) => bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
 		Err(_) => "no disponible".to_owned(),
 	};
-	eprintln!(
-		"identity-provider: authentication: página de error {} ({correlation})",
-		status.as_u16()
-	);
+	tracing::warn!("página de error {} ({correlation})", status.as_u16());
 	page(
 		status,
 		"Algo salió mal",

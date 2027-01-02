@@ -8,4 +8,7 @@ pub trait InteractionEntry: Send + Sync {
 	fn authentication_location(&self, id: &PendingRequestId) -> String;
 	/// `authentication` confirms and closes the session (FR-100, FR-101).
 	fn logout_location(&self, id: &PendingRequestId) -> String;
+	/// Where a logout ends when there is nowhere registered to go back to
+	/// (FR-104).
+	fn signed_out_location(&self) -> String;
 }

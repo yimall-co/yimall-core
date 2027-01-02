@@ -1,6 +1,6 @@
-# Entorno local: el identity-provider, su PostgreSQL y un buzón de correo.
+# Entorno local: el identity-provider, su interfaz, PostgreSQL y un buzón de correo.
 #
-#   docker compose up -d --build --wait     # todo
+#   docker compose up -d --build --wait     # todo, en https://localhost:8443
 #   docker compose up -d --wait postgres mailpit   # base y buzón, para usar `cargo run`
 #   docker compose up -d --wait postgres-test   # base desechable para `cargo test`
 #
@@ -14,13 +14,15 @@ services:
       context: ./apps/identity-provider
       target: final
     restart: unless-stopped
+    # El apagado ordenado tarda hasta 25 s; Docker corta a los 10 s por defecto.
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
       mailpit:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:8443:8443"
+    # Sin puerto publicado: solo se llega por `gateway` (ADR-006).
+    networks: [default, edge]
     env_file:
       - ./apps/identity-provider/.env.local
     environment:
@@ -29,11 +31,38 @@ services:
       IDP_TLS_CERT_PATH: /certs/cert.pem
       IDP_TLS_KEY_PATH: /certs/key.pem
       IDP_DATABASE_URL: postgres://idp_app:${IDP_DB_PASSWORD:-idp_local}@postgres:5432/yimall
+      # El PostgreSQL local no ofrece TLS.
+      IDP_DEV_MODE: "true"
       # El buzón local no ofrece TLS.
       IDP_SMTP_URL: smtp://mailpit:1025
       IDP_SMTP_FROM: Yimall <no-responder@yimall.localhost>
       IDP_SMTP_ALLOW_PLAINTEXT: "true"
+      # Solo `gateway` puede decir cuál es la IP del cliente.
+      IDP_TRUSTED_PROXIES: 172.30.53.2
     volumes:
+      - ${IDP_CERTS_DIR:-~/.idp-dev-certs}:/certs:ro
+
+  # Un solo origen para el motor e identity-web (ADR-006): las pantallas son de
+  # la interfaz y todo lo demás, del motor.
+  gateway:
+    build:
+      context: .
+      dockerfile: apps/identity-web/Dockerfile
+    # La imagen arranca por defecto con la configuración de Render.
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "127.0.0.1:8443:8443"
+    networks:
+      edge:
+        ipv4_address: 172.30.53.2
+    environment:
+      # Un nombre del certificado de desarrollo.
+      IDP_UPSTREAM_NAME: ${IDP_CERT_NAME:-localhost}
+    volumes:
+      - ./docker/caddy:/etc/caddy:ro
       - ${IDP_CERTS_DIR:-~/.idp-dev-certs}:/certs:ro
 
   # PostgreSQL general (ADR-002): una base, un esquema por contexto. Solo escucha
@@ -90,3 +119,12 @@ services:
       interval: 5s
       timeout: 10s
       retries: 12
+
+networks:
+  # Dirección fija: el motor solo confía en la de `gateway`.
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.53.0/24
+          # Las demás direcciones salen de aquí: ninguna ocupa la de `gateway`.
+          ip_range: 172.30.53.128/25

@@ -46,7 +46,7 @@ impl<T: ?Sized> Deadline<T> {
 	async fn wait<R>(&self, call: impl Future<Output = R>) -> Option<R> {
 		let answer = tokio::time::timeout(self.limit, call).await.ok();
 		if answer.is_none() {
-			eprintln!("identity-provider: authorization: a dependency did not answer in time");
+			tracing::warn!("a dependency did not answer in time");
 		}
 		answer
 	}

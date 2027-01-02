@@ -13,6 +13,9 @@ pub enum ApiError {
 	MfaRequired,
 	#[error("forbidden")]
 	Forbidden,
+	/// The token was issued to a third party client (FR-057).
+	#[error("forbidden")]
+	NotFirstParty,
 	/// It names the parameter, never its value.
 	#[error("invalid_request: {0}")]
 	InvalidRequest(&'static str),

@@ -20,9 +20,9 @@ use crate::consent_and_grants::application::{
 	ScreenCall, ScreenOutcome, ScreenRefusal, UserDecision,
 };
 
-/// The error page, with its reason in the operation log only.
-fn refused(state: &ConsentHttpState, status: StatusCode, reason: &str) -> Response {
-	let correlation_id = random::<16>(state.entropy.as_ref()).map_or_else(
+/// Ties an error the user sees to its entry in the operation log.
+pub(super) fn correlation(state: &ConsentHttpState) -> String {
+	random::<16>(state.entropy.as_ref()).map_or_else(
 		|_| "no disponible".to_owned(),
 		|bytes| {
 			bytes.iter().fold(String::new(), |mut hex, byte| {
@@ -30,7 +30,12 @@ fn refused(state: &ConsentHttpState, status: StatusCode, reason: &str) -> Respon
 				hex
 			})
 		},
-	);
+	)
+}
+
+/// The error page, with its reason in the operation log only.
+fn refused(state: &ConsentHttpState, status: StatusCode, reason: &str) -> Response {
+	let correlation_id = correlation(state);
 	state.log.error_page(&correlation_id, reason);
 	pages::error(status, &correlation_id)
 }
@@ -47,7 +52,7 @@ fn refusal(state: &ConsentHttpState, refusal: ScreenRefusal) -> Response {
 }
 
 /// An identifier that cannot be read is one that does not exist.
-fn call(id: Result<Path<String>, PathRejection>, parts: &Parts) -> ScreenCall {
+pub(super) fn call(id: Result<Path<String>, PathRejection>, parts: &Parts) -> ScreenCall {
 	ScreenCall {
 		id: id.map(|Path(id)| id).unwrap_or_default(),
 		cookies: cookies(&parts.headers),

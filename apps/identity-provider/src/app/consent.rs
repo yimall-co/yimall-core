@@ -20,6 +20,7 @@ use crate::authorization::infrastructure::Deadline as AuthorizationDeadline;
 use crate::authorization::infrastructure::acl::ConsentAndGrants as ConsentAcl;
 use crate::client_registry::application::{ConsentNoticeSubscriber, LookupClient};
 use crate::client_registry::infrastructure::consent_acl::ConsentLifecycleNotices;
+use crate::consent_and_grants::application::ports::AccessControl;
 use crate::consent_and_grants::application::ports::{
 	AuditQueries, ClientDirectory, Clock, ConsentRecordQueries, GrantQueries, HousekeepingStore,
 	PendingRequests, UnitOfWork,
@@ -68,8 +69,12 @@ impl Storage {
 	}
 
 	/// Opens its pool on `idp_consent_and_grants` and applies its migrations.
-	pub(super) async fn postgres(url: &str) -> Result<Self, StorageInitError> {
-		let pool: PgPool = postgres::connect_pool_from_url(url, PoolSettings::default()).await?;
+	pub(super) async fn postgres(url: &str, max_size: u32) -> Result<Self, StorageInitError> {
+		let settings = PoolSettings {
+			max_size,
+			..PoolSettings::default()
+		};
+		let pool: PgPool = postgres::connect_pool_from_url(url, settings).await?;
 		postgres::migrate(&pool).await?;
 		let queries = PostgresQueries::new(pool.clone());
 		Ok(Self {
@@ -146,15 +151,18 @@ impl ConsentAndGrants {
 		registry: SubscriberRegistry,
 	) -> SubscriberRegistry {
 		ConsentNoticeSubscriber::register(
-			Arc::new(ConsentLifecycleNotices::new(Arc::new(
-				LifecycleNotices::new(
-					self.clients.clone(),
-					self.storage.uow.clone(),
-					self.clock.clone(),
-				),
-			))),
+			Arc::new(ConsentLifecycleNotices::new(self.lifecycle_notices())),
 			registry,
 		)
+	}
+
+	/// What clients and accounts notify (FR-038 to FR-043).
+	pub(super) fn lifecycle_notices(&self) -> Arc<LifecycleNotices> {
+		Arc::new(LifecycleNotices::new(
+			self.clients.clone(),
+			self.storage.uow.clone(),
+			self.clock.clone(),
+		))
 	}
 
 	/// What `authorization` asks before it issues a code.
@@ -167,6 +175,18 @@ impl ConsentAndGrants {
 				self.clock.clone(),
 			),
 		))))
+	}
+
+	/// The API of the user, also for the account pages (FR-133 of
+	/// `identity-and-accounts`).
+	pub(super) fn user_grants(&self, access: Arc<dyn AccessControl>) -> UserGrants {
+		UserGrants::new(UserGrantsPorts {
+			access,
+			clients: self.clients.clone(),
+			grants: self.storage.grants.clone(),
+			uow: self.storage.uow.clone(),
+			clock: self.clock.clone(),
+		})
 	}
 
 	/// The screen and the APIs.
@@ -201,13 +221,7 @@ impl ConsentAndGrants {
 				uow: uow.clone(),
 				clock: clock.clone(),
 			}),
-			UserGrants::new(UserGrantsPorts {
-				access: access.clone(),
-				clients: clients.clone(),
-				grants: grants.clone(),
-				uow: uow.clone(),
-				clock: clock.clone(),
-			}),
+			self.user_grants(access.clone()),
 			AdminGrants::new(AdminGrantsPorts {
 				access,
 				clients: clients.clone(),

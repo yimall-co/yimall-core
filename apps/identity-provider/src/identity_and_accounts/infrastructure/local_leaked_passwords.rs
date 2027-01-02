@@ -10,9 +10,9 @@ use crate::identity_and_accounts::application::ports::{
 };
 use crate::identity_and_accounts::domain::CandidatePassword;
 
-/// Lista embebida en el binario (`leaked_passwords.txt`): un respaldo mínimo
-/// y documentado, no una lista exhaustiva (OQ-002 de `authentication`
-/// sigue abierta).
+/// Lista embebida en el binario (`leaked_passwords.txt`): las más comunes de
+/// una lista pública que cumplen la política (OQ-002 de `authentication`). Se
+/// genera con `scripts/build_leaked_passwords.py` en cada versión.
 const EMBEDDED_LIST: &str = include_str!("leaked_passwords.txt");
 
 /// `LeakedPasswordCheck` contra un conjunto en memoria. Nunca falla.

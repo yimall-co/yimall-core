@@ -332,6 +332,17 @@ impl PendingLoginRepository for MemPendingLogins {
 		Ok(state.pending_logins.len() != before)
 	}
 
+	async fn delete_of_account(
+		&mut self,
+		sub: &Subject,
+		until: Option<Timestamp>,
+	) -> Result<(), DomainError> {
+		lock_state(&self.0)?.pending_logins.retain(|stored| {
+			stored.sub() != sub || until.is_some_and(|until| until.is_before(stored.created_at()))
+		});
+		Ok(())
+	}
+
 	async fn purge_expired(&mut self, now: Timestamp, limit: usize) -> Result<u64, DomainError> {
 		let mut state = lock_state(&self.0)?;
 		Ok(remove_at_most(&mut state.pending_logins, limit, |stored| {

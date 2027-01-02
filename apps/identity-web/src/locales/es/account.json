@@ -1,0 +1,88 @@
+{
+	"title": "Mi cuenta",
+	"hello": "Hola, {{name}}",
+	"profile": {
+		"name": "Nombre",
+		"alias": "Alias",
+		"noAlias": "Sin alias",
+		"birth": "Nacimiento",
+		"phone": "Teléfono",
+		"noPhone": "Sin teléfono",
+		"edit": "Editar mis datos",
+		"title": "Edita tus datos",
+		"save": "Guardar",
+		"saved": "Guardamos tus datos.",
+		"phoneField": "Teléfono con indicativo (opcional)",
+		"birthMissing": "Elige tu fecha de nacimiento."
+	},
+	"email": {
+		"name": "Correo",
+		"pending": "Falta confirmar {{email}}",
+		"change": "Cambiar el correo",
+		"continue": "Continuar el cambio de correo",
+		"title": "Cambia tu correo",
+		"help": "Ahora usas {{email}}. Seguirá activo hasta que confirmes el nuevo.",
+		"new": "Correo nuevo",
+		"confirmTitle": "Confirma tu correo nuevo",
+		"confirmHelp": "Enviamos un código a {{pending}}. Seguirás entrando con {{email}} hasta que lo confirmes.",
+		"other": "Usar otro correo",
+		"changed": "Cambiamos el correo de tu cuenta.",
+		"conflict": "No se pudo cambiar el correo; inténtalo con otro."
+	},
+	"password": {
+		"name": "Contraseña",
+		"text": "Al cambiarla se cierran todas tus sesiones.",
+		"change": "Cambiar la contraseña",
+		"title": "Cambia tu contraseña",
+		"help": "Se cerrarán todas tus sesiones, también esta.",
+		"submit": "Cambiar contraseña",
+		"doneTitle": "Cambiaste tu contraseña",
+		"done": "Estamos cerrando todas tus sesiones. Entra otra vez con la nueva.",
+		"signIn": "Iniciar sesión"
+	},
+	"applications": {
+		"name": "Aplicaciones con acceso",
+		"unavailable": "No podemos consultarlas ahora. Inténtalo más tarde.",
+		"some": "Pueden ver los datos que les permitiste.",
+		"none": "Ninguna aplicación tiene acceso a tu cuenta.",
+		"since": "Desde el {{date}}",
+		"permissions": "Qué puede ver",
+		"remove": "Retirar",
+		"removeOf": "Retirar el acceso de {{application}}",
+		"more": "Se muestran las 100 más recientes.",
+		"title": "¿Retirar el acceso de {{application}}?",
+		"help": "Dejará de ver tus datos. Podrás volver a permitirlo cuando la uses.",
+		"submit": "Retirar acceso",
+		"removed": "{{application}} ya no tiene acceso a tu cuenta."
+	},
+	"deletion": {
+		"name": "Borrar la cuenta",
+		"text": "Tendrás 30 días para arrepentirte.",
+		"open": "Borrar mi cuenta",
+		"title": "¿Borrar tu cuenta?",
+		"help": "Desde hoy no podrás entrar en las aplicaciones de Yimall. Hasta el {{date}} puedes recuperarla con el enlace que te enviaremos por correo. Después se eliminan tus datos.",
+		"conflict": "Un administrador no puede borrar su propia cuenta.",
+		"doneTitle": "Tu cuenta se borrará",
+		"done": "Hasta el {{date}} puedes recuperarla con el enlace que te enviamos por correo."
+	},
+	"cancelDeletion": {
+		"title": "¿Recuperar tu cuenta?",
+		"help": "Cancelaremos el borrado y podrás volver a entrar como antes.",
+		"submit": "Recuperar mi cuenta",
+		"doneTitle": "Recuperaste tu cuenta",
+		"done": "Ya puedes volver a entrar."
+	},
+	"session": {
+		"wait": "Un momento",
+		"confirm": "Te pediremos que confirmes que eres tú.",
+		"checking": "Comprobamos tu sesión.",
+		"expired": "Tu sesión venció y el cambio no se guardó.",
+		"stale": "Pasó demasiado tiempo y el cambio no se guardó. Confirma que eres tú.",
+		"signInAgain": "Volver a entrar"
+	},
+	"signInFailed": {
+		"title": "No pudimos iniciar tu sesión",
+		"help": "Inténtalo de nuevo. Si vuelve a pasar, espera unos minutos.",
+		"retry": "Intentar de nuevo"
+	}
+}

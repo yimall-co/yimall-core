@@ -1,0 +1,169 @@
+/* Yimall tokens (docs/brand/DESIGN.md). Served as a file: no inline styles. */
+:root {
+	--primary: #1c0832;
+	--secondary: #402d63;
+	--surface: #f5f1eb;
+	--raised: #ffffff;
+	--error: #b3261e;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	padding: 24px 16px;
+	background: var(--surface);
+	color: var(--primary);
+	font: 400 1rem/1.5 Montserrat, system-ui, sans-serif;
+}
+
+main {
+	max-width: 26rem;
+	margin: 0 auto;
+	padding: 24px;
+	background: var(--raised);
+	border-radius: 12px;
+	overflow-wrap: anywhere;
+}
+
+.brand {
+	max-width: 26rem;
+	margin: 0 auto 24px;
+}
+
+.brand svg {
+	display: block;
+}
+
+h1 {
+	font-size: 1.75rem;
+	line-height: 1.2;
+	margin: 0 0 16px;
+}
+
+h2 {
+	font-size: 1.25rem;
+	margin: 24px 0 8px;
+}
+
+label {
+	display: block;
+	font-weight: 600;
+	margin: 16px 0 4px;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"] {
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 12px;
+	border: 1px solid var(--secondary);
+	border-radius: 8px;
+	background: var(--raised);
+	color: var(--primary);
+	font: inherit;
+}
+
+input[aria-invalid="true"] {
+	border: 2px solid var(--error);
+}
+
+fieldset {
+	border: 1px solid var(--secondary);
+	border-radius: 8px;
+	margin: 16px 0 0;
+}
+
+.choice {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	font-weight: 400;
+}
+
+.choice input {
+	width: 24px;
+	height: 24px;
+	accent-color: var(--primary);
+}
+
+button {
+	width: 100%;
+	min-height: 44px;
+	margin-top: 16px;
+	padding: 8px 16px;
+	border: 1px solid var(--primary);
+	border-radius: 9999px;
+	background: var(--primary);
+	color: var(--surface);
+	font: 600 1rem/1.2 Montserrat, system-ui, sans-serif;
+	cursor: pointer;
+}
+
+button:hover {
+	background: var(--secondary);
+}
+
+button.secondary {
+	background: var(--raised);
+	color: var(--primary);
+}
+
+button.secondary:hover {
+	background: var(--surface);
+}
+
+a {
+	color: var(--secondary);
+}
+
+:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 2px;
+}
+
+.error {
+	color: var(--error);
+	font-weight: 600;
+}
+
+.qr {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin: 16px auto;
+}
+
+.key,
+.codes {
+	font-family: ui-monospace, monospace;
+	font-size: 1.125rem;
+}
+
+ul.codes {
+	columns: 2;
+}
+
+input[type="email"],
+input[type="tel"],
+input[type="date"] {
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 12px;
+	border: 1px solid var(--secondary);
+	border-radius: 8px;
+	background: var(--raised);
+	color: var(--primary);
+	font: inherit;
+}
+
+section {
+	margin-top: 32px;
+}
+
+.done {
+	font-weight: 600;
+}

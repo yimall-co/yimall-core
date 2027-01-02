@@ -43,10 +43,10 @@ cp "./target/release/$APP_NAME" /bin/server
 # stage.
 #
 # The example below uses the alpine image as the foundation for running the app.
-# By specifying the "3.18" tag, it will use version 3.18 of alpine. If
+# By specifying the "3.25" tag, it will use version 3.25 of alpine. If
 # reproducibility is important, consider using a digest
 # (e.g., alpine@sha256:664888ac9cfd28068e062c991ebcff4b4c7307dc8dd4df9e728bedde5c449d91).
-FROM alpine:3.18 AS final
+FROM alpine:3.25 AS final
 
 # Create a non-privileged user that the app will run under.
 # See https://docs.docker.com/go/dockerfile-user-best-practices/
@@ -59,6 +59,8 @@ RUN adduser \
     --no-create-home \
     --uid "${UID}" \
     appuser
+# Render only lets the group 1000 read the secret files (/etc/secrets).
+RUN addgroup -g 1000 render-secrets && addgroup appuser render-secrets
 USER appuser
 
 # Copy the executable from the "build" stage.
@@ -66,6 +68,11 @@ COPY --from=build /bin/server /bin/
 
 # Expose the port that the application listens on.
 EXPOSE 8443
+
+# Ready when the database answers. The certificate is for the public name, not for
+# localhost, so it is not checked here.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --start-interval=1s \
+    CMD wget -q -O /dev/null --no-check-certificate https://127.0.0.1:8443/health/ready
 
 # What the container should run when it is started.
 CMD ["/bin/server"]

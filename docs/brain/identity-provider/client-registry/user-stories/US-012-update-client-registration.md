@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (era `ready`; BR-002 modificada el 2026-12-07 por el SPEC de `audit-and-security` v0.2.0, pendiente de re-aprobación) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-040, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061, FR-062, FR-063, FR-092, BR-002, BR-008 |
 | Depende de | US-001; reutiliza las validaciones de US-002, US-003, US-004, US-005, US-006 y US-007 (FR-058) |
@@ -183,7 +183,7 @@ N/A — API sin interfaz gráfica.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

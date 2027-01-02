@@ -150,6 +150,14 @@ pub trait PendingLoginRepository: Send {
 	/// (a handle is single use).
 	async fn delete(&mut self, hash: &PendingLoginHash) -> Result<bool, DomainError>;
 
+	/// Deletes the ones of the account; with `until`, only what began at that
+	/// instant or before.
+	async fn delete_of_account(
+		&mut self,
+		sub: &Subject,
+		until: Option<Timestamp>,
+	) -> Result<(), DomainError>;
+
 	/// Deletes at most `limit` whose lifetime elapsed by `now`; returns how
 	/// many.
 	async fn purge_expired(&mut self, now: Timestamp, limit: usize) -> Result<u64, DomainError>;

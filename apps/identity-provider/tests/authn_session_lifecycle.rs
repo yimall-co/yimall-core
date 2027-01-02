@@ -72,7 +72,11 @@ fn browser() -> BrowserId {
 
 async fn stored(h: &FlowHarness, sid: &SessionId) -> Option<Session> {
 	let mut tx = h.stores.uow.begin().await.expect("begin");
-	tx.sessions().find_by_id(sid).await.expect("find")
+	let found = tx.sessions().find_by_id(sid).await.expect("find");
+	// The read locks the row, and dropping the transaction releases it a moment
+	// later: a cleanup right after would skip it.
+	tx.commit().await.expect("commit");
+	found
 }
 
 /// Does the browser still get SSO from its session? (A session is used, and

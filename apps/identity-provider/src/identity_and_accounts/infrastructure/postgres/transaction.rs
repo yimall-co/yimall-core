@@ -8,12 +8,13 @@ use super::audit::PgAudit;
 use super::factor_repositories::{PgBackupCodes, PgSecondFactors};
 use super::outbox::PgOutboxWriter;
 use super::pool::PgPool;
-use super::repositories::{PgAccounts, PgAttempts, PgSends, PgVerifications};
+use super::repositories::{PgAccounts, PgAttempts, PgEmailChanges, PgSends, PgVerifications};
 use super::session::Session;
 use crate::identity_and_accounts::application::ports::{Transaction, UnitOfWork};
 use crate::identity_and_accounts::domain::{
-	AccountAuditRepository, AccountRepository, BackupCodeRepository, RegistrationAttemptRepository,
-	SecondFactorRepository, VerificationRepository, VerificationSendRepository,
+	AccountAuditRepository, AccountRepository, BackupCodeRepository, EmailChangeRepository,
+	RegistrationAttemptRepository, SecondFactorRepository, VerificationRepository,
+	VerificationSendRepository,
 };
 use crate::outbox::OutboxWriter;
 use crate::shared_kernel::DomainError;
@@ -39,6 +40,7 @@ impl UnitOfWork for PostgresUnitOfWork {
 		let session = Arc::new(Session::begin(&self.pool).await?);
 		Ok(Box::new(PostgresTransaction {
 			accounts: PgAccounts::new(Arc::clone(&session)),
+			email_changes: PgEmailChanges::new(Arc::clone(&session)),
 			verifications: PgVerifications::new(Arc::clone(&session)),
 			sends: PgSends::new(Arc::clone(&session)),
 			attempts: PgAttempts::new(Arc::clone(&session)),
@@ -56,6 +58,7 @@ impl UnitOfWork for PostgresUnitOfWork {
 /// pool.
 struct PostgresTransaction {
 	accounts: PgAccounts,
+	email_changes: PgEmailChanges,
 	verifications: PgVerifications,
 	sends: PgSends,
 	attempts: PgAttempts,
@@ -70,6 +73,10 @@ struct PostgresTransaction {
 impl Transaction for PostgresTransaction {
 	fn accounts(&mut self) -> &mut dyn AccountRepository {
 		&mut self.accounts
+	}
+
+	fn email_changes(&mut self) -> &mut dyn EmailChangeRepository {
+		&mut self.email_changes
 	}
 
 	fn verifications(&mut self) -> &mut dyn VerificationRepository {
@@ -103,6 +110,7 @@ impl Transaction for PostgresTransaction {
 	async fn commit(self: Box<Self>) -> Result<(), DomainError> {
 		let Self {
 			accounts,
+			email_changes,
 			verifications,
 			sends,
 			attempts,
@@ -116,6 +124,7 @@ impl Transaction for PostgresTransaction {
 		// confirmar para quedarse con la única referencia.
 		drop((
 			accounts,
+			email_changes,
 			verifications,
 			sends,
 			attempts,

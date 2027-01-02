@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `draft` (era `ready`; actualizada el 2026-12-06 con el caso de `consent-and-grants`, pendiente de re-aprobación) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-120, FR-121, BR-027 |
 | Depende de | US-001, US-008 |
@@ -115,7 +115,7 @@ En el endpoint de autorización, la página de error de BR-020 cuando no se pued
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto (2026-11-24). Pendiente de re-aprobación por el escenario de `consent-and-grants` (2026-12-06).
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

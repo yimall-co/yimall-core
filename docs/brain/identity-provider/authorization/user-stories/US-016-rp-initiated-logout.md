@@ -119,7 +119,7 @@ Característica: Cierre de sesión iniciado por el cliente
 
 ## Notas de UX/UI
 
-Este contexto muestra la confirmación de cierre (FR-100), la página de sesión cerrada (FR-104) y la página de error (BR-020). La pantalla de confirmación la muestra `authentication` cuando el servidor se lo pide (FR-054 y FR-055 de `authentication`).
+Este contexto muestra la página de error (BR-020). La página de sesión cerrada (FR-104) la muestra `identity-web`, adonde redirige el servidor. La pantalla de confirmación la muestra `authentication` cuando el servidor se lo pide (FR-054 y FR-055 de `authentication`).
 
 ## Datos e interfaces
 

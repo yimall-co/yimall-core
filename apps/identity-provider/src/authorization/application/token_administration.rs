@@ -64,7 +64,7 @@ pub enum AdminError {
 impl From<DomainError> for AdminError {
 	fn from(_: DomainError) -> Self {
 		// Without the detail: it could carry data of a dependency.
-		eprintln!("identity-provider: authorization: token administration unavailable");
+		tracing::warn!("token administration unavailable");
 		Self::Unavailable
 	}
 }

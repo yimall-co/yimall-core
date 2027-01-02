@@ -2,20 +2,20 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010 |
+| Requisitos cubiertos | NFR-001, NFR-002, NFR-003, NFR-004, NFR-006, NFR-007, NFR-009, NFR-010 |
 | Depende de | US-001, US-004 |
 
 ## Historia
 
 **Como** usuario final
-**quiero** que la decisión y la pantalla de consentimiento sean rápidas, seguras, accesibles y en español, y que mis datos sensibles no queden en registros
-**para** autorizar aplicaciones sin esperas, sin riesgo de engaño y sin barreras de accesibilidad.
+**quiero** que la decisión y la pantalla de consentimiento sean rápidas, seguras y en español, y que mis datos sensibles no queden en registros
+**para** autorizar aplicaciones sin esperas, sin riesgo de engaño.
 
 ## Contexto
 
-Requisitos transversales de la sección 14 del SPEC, en la línea de `authentication`. Afectan a la decisión (US-001), a la pantalla (US-004 y US-005), a las API (US-006, US-007, US-010) y a la auditoría (US-010). Las pantallas se sirven en español, WCAG 2.2 AA, sin depender de JavaScript y sin poder embeberse en marcos (sección 9 del SPEC). La disponibilidad se verifica por análisis y la accesibilidad, los textos y la auditoría por inspección.
+Requisitos transversales de la sección 14 del SPEC, en la línea de `authentication`. Afectan a la decisión (US-001), a la pantalla (US-004 y US-005), a las API (US-006, US-007, US-010) y a la auditoría (US-010). La pantalla es de `identity-web`, donde se verifican su accesibilidad, su CSP y que no se embeba en marcos. La disponibilidad se verifica por análisis y los textos y la auditoría por inspección.
 
 ## Criterios de aceptación
 
@@ -52,33 +52,15 @@ Característica: Calidad y requisitos no funcionales
 		Entonces no se atiende la petición
 		Y hay 0 respuestas por HTTP sin TLS
 
-	@NFR-005
-	Escenario: Accesibilidad WCAG 2.2 AA
-		Cuando se revisan la pantalla de consentimiento y la página de error con una herramienta automática y de forma manual
-		Entonces hay 0 incumplimientos de nivel AA
-
 	@NFR-006
 	Escenario: Textos en español
-		Cuando se inspeccionan las pantallas y las descripciones de scopes y claims
+		Cuando se inspeccionan los textos de la API y las descripciones de scopes y claims
 		Entonces el 100 % de los textos está en español
 
 	@NFR-007
-	Escenario: Protección CSRF y funcionamiento sin JavaScript
-		Dado un navegador con JavaScript desactivado
-		Cuando el usuario completa el flujo de la solicitud pendiente "req-1" y pulsa «Permitir»
-		Entonces el flujo se completa
-		Y el formulario lleva protección CSRF
-		Y la respuesta lleva una Content Security Policy que no permite scripts en línea
-
-	@NFR-007
 	Escenario: Decisión sin token CSRF válido
-		Cuando llega una decisión para "req-1" sin protección CSRF válida
+		Cuando llega una decisión para "req-1" sin el "Origin" del emisor o sin un token CSRF válido
 		Entonces la decisión no se acepta
-
-	@NFR-008
-	Escenario: Las pantallas no se pueden embeber en marcos
-		Cuando se pide la pantalla de consentimiento o la página de error
-		Entonces la respuesta HTML lleva "Content-Security-Policy: frame-ancestors 'none'"
 
 	@NFR-009
 	Escenario: Auditoría indefinida e inmutable
@@ -99,7 +81,7 @@ Característica: Calidad y requisitos no funcionales
 
 ## Notas de UX/UI
 
-- Pantallas en español, WCAG 2.2 AA, sin depender de JavaScript, con protección CSRF, CSP sin scripts en línea y `frame-ancestors 'none'`.
+N/A — la pantalla es de `identity-web`.
 
 ## Datos e interfaces
 

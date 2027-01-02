@@ -1,5 +1,6 @@
 //! The HTTP adapter over the use cases, with the other contexts faked: the
-//! screen (US-003 to US-006, US-011) and both APIs (US-008, US-009).
+//! consent that `identity-web` shows (US-003 to US-006, US-011, US-014) and both
+//! APIs of the grants (US-008, US-009).
 
 use axum::Router;
 use axum::body::Body;
@@ -17,7 +18,7 @@ use tower::ServiceExt;
 use super::*;
 
 const ORIGIN: &str = "https://idp.yimall.co";
-const FORM: &str = "application/x-www-form-urlencoded";
+const JSON: &str = "application/json";
 
 #[derive(Default)]
 struct Log(Mutex<Vec<(String, String)>>);
@@ -56,15 +57,9 @@ impl Reply {
 		self.text.contains(text)
 	}
 
-	fn hidden(&self, name: &str) -> &str {
-		let tag = format!("name=\"{name}\" value=\"");
-		let start = self.text.find(&tag).expect("the field") + tag.len();
-		let value = &self.text[start..];
-		&value[..value.find('"').unwrap()]
-	}
-
-	fn token(&self) -> &str {
-		self.hidden("csrf_token")
+	/// A text field of the JSON body.
+	fn field(&self, name: &str) -> String {
+		self.json()[name].as_str().expect("the field").to_owned()
 	}
 }
 
@@ -122,26 +117,22 @@ impl Site {
 		}
 	}
 
-	async fn screen(&self, name: &str) -> Reply {
+	async fn interaction(&self, name: &str) -> Reply {
 		self.send(Method::GET, &path(name), &[], "").await
 	}
 
-	async fn post(&self, name: &str, decision: &str) -> Reply {
-		let screen = self.screen(name).await;
-		let token = screen.token();
+	async fn answer(&self, name: &str, csrf: &str, body: Value) -> Reply {
 		self.send(
 			Method::POST,
 			&path(name),
 			&[
 				("origin", ORIGIN),
-				("content-type", FORM),
-				("cookie", &format!("{CSRF_COOKIE}={token}")),
+				("content-type", JSON),
+				("cookie", &format!("{CSRF_COOKIE}={csrf}")),
+				("x-csrf-token", csrf),
 				("user-agent", "Firefox"),
 			],
-			&format!(
-				"csrf_token={token}&shown_to={}&decision={decision}",
-				screen.hidden("shown_to")
-			),
+			&body.to_string(),
 		)
 		.await
 	}
@@ -153,94 +144,40 @@ impl Site {
 }
 
 fn path(name: &str) -> String {
-	format!("/consent/requests/{}", request_id(name))
-}
-
-// FR-013, FR-014, FR-016, FR-017, NFR-005 to NFR-008
-#[tokio::test]
-async fn the_screen_shows_the_application_and_everything_it_asks() {
-	let s = site();
-	s.w.clients.change(APP, |c| {
-		c.client_uri = Some("https://app.example/".into());
-		c.policy_uri = Some("https://app.example/privacidad".into());
-		c.tos_uri = Some("https://app.example/condiciones".into());
-	});
-	let asked = permissions("openid profile offline_access", "birthdate raro");
-	s.w.request("one", ANA, APP, asked, true);
-	let page = s.screen("one").await;
-	assert_eq!(page.status, StatusCode::OK);
-	for expected in [
-		"<html lang=\"es\">",
-		"<h1><bdi>App app-a</bdi> quiere acceder a tu cuenta</h1>",
-		"<li>identificación con tu cuenta de Yimall</li>",
-		"<li>acceso cuando no estás presente</li>",
-		"<li>acceso a tu fecha de nacimiento</li>",
-		"<li>permiso «<bdi>raro</bdi>», sin descripción disponible</li>",
-		"src=\"https://app.example/logo.png\" alt=\"\"",
-		"href=\"https://app.example/\"",
-		"href=\"https://app.example/privacidad\"",
-		"href=\"https://app.example/condiciones\"",
-		"value=\"accept\">Permitir</button>",
-		"class=\"secondary\">Cancelar</button>",
-	] {
-		assert!(page.has(expected), "{expected}: {}", page.text);
-	}
-	assert_eq!(page.text.matches("<button").count(), 2);
-	assert_eq!(page.text.matches("<h1").count(), 1);
-	assert_eq!(page.text.matches("<form").count(), 1);
-	for forbidden in ["<script", " style=", "<style", "onclick"] {
-		assert!(!page.has(forbidden), "{forbidden}");
-	}
-	assert_eq!(
-		page.header(header::CONTENT_SECURITY_POLICY),
-		"default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; \
-		 img-src https://app.example; frame-ancestors 'none'"
-	);
-	assert_eq!(page.header(header::CACHE_CONTROL), "no-store");
-	let cookie = page.header(header::SET_COOKIE);
-	assert!(cookie.starts_with(&format!("{CSRF_COOKIE}={};", page.token())));
-	assert!(cookie.ends_with("Path=/; HttpOnly; Secure; SameSite=Lax"));
-	// FR-008-like: looking changes nothing.
-	assert!(s.w.audit().await.is_empty());
-	assert_eq!(s.w.result("one").await, ConsentStatus::Undecided);
-	let style = s.send(Method::GET, "/consent/style.css", &[], "").await;
-	assert_eq!(
-		style.header(header::CONTENT_TYPE),
-		"text/css; charset=utf-8"
-	);
+	format!("/consent/interactions/{}", request_id(name))
 }
 
 // What the client registered is hostile until proven otherwise
 #[tokio::test]
-async fn the_metadata_of_the_client_cannot_inject_anything() {
+async fn the_metadata_of_the_client_gives_no_address_that_is_not_a_link() {
 	let s = site();
 	s.w.clients.change(APP, |c| {
-		c.name = Some("<script>alert(1)</script>\"'&".into());
+		c.name = Some("<script>".into());
 		c.logo_uri = Some("http://app.example/logo.png".into());
 		c.client_uri = Some("javascript:alert(1)".into());
 		c.policy_uri = Some("data:text/html,x".into());
 		c.tos_uri = Some("https://app.example/\"><img src=x>".into());
 	});
 	s.w.request("one", ANA, APP, permissions("openid", "<b>x</b>"), false);
-	let page = s.screen("one").await;
-	assert!(page.has("&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&amp;"));
-	assert!(page.has("&lt;b&gt;x&lt;/b&gt;"));
-	for forbidden in ["<script", "javascript:", "data:", "<img", "<b>"] {
-		assert!(!page.has(forbidden), "{forbidden}: {}", page.text);
+	let view = s.interaction("one").await.json();
+	let client = &view["client"];
+	for absent in ["logo_uri", "client_uri", "policy_uri"] {
+		assert!(client[absent].is_null(), "{absent}: {client}");
 	}
-	assert!(
-		!page
-			.header(header::CONTENT_SECURITY_POLICY)
-			.contains("img-src")
+	assert_eq!(
+		client["tos_uri"],
+		"https://app.example/%22%3E%3Cimg%20src=x%3E"
 	);
-	// Without a name, its identifier; without links, no section.
-	s.w.clients.change(APP, |c| {
-		c.name = Some("  ".into());
-		c.tos_uri = None;
-	});
-	let page = s.screen("one").await;
-	assert!(page.has("<bdi>app-a</bdi>"));
-	assert!(!page.has("Sobre la aplicación"));
+	// As text: the interface never renders it as HTML.
+	assert_eq!(client["name"], "<script>");
+	assert_eq!(
+		view["permissions"][1],
+		"permiso «<b>x</b>», sin descripción disponible"
+	);
+	// Without a name, its identifier.
+	s.w.clients.change(APP, |c| c.name = Some("  ".into()));
+	let view = s.interaction("one").await.json();
+	assert_eq!(view["client"]["name"], "app-a");
 }
 
 // SPEC, section 16
@@ -269,175 +206,103 @@ fn every_scope_of_the_catalog_and_every_standard_claim_is_described() {
 	}
 }
 
-// FR-019, FR-020, FR-023, decision C-04
-#[tokio::test]
-async fn a_decision_sends_the_browser_back() {
-	let s = site();
-	s.w.request("yes", ANA, APP, permissions("openid", ""), false);
-	s.w.request("no", ANA, "app-b", permissions("openid", ""), false);
-	for (name, decision, expected) in [
-		(
-			"yes",
-			"accept",
-			ConsentStatus::Accepted(permissions("openid", "")),
-		),
-		("no", "reject", ConsentStatus::Rejected),
-	] {
-		let reply = s.post(name, decision).await;
-		assert_eq!(reply.status, StatusCode::OK);
-		let refresh = format!("content=\"0; url=/back/{}\"", request_id(name));
-		assert!(reply.has(&refresh), "{}", reply.text);
-		assert!(reply.has(&format!("<a href=\"/back/{}\">", request_id(name))));
-		assert_eq!(s.w.result(name).await, expected);
-		// Arriving again by navigation: straight back.
-		let again = s.screen(name).await;
-		assert_eq!(again.status, StatusCode::SEE_OTHER);
-		assert_eq!(
-			again.header(header::LOCATION),
-			format!("/back/{}", request_id(name))
-		);
-	}
-	let audit = s.w.audit().await;
-	assert_eq!(audit[0].data().context, context());
-}
-
 // NFR-007
 #[tokio::test]
-async fn a_forged_form_decides_nothing() {
+async fn a_forged_decision_decides_nothing() {
 	let s = site();
 	s.w.request("one", ANA, APP, permissions("openid", ""), false);
-	let page = s.screen("one").await;
-	let token = page.token().to_owned();
-	let other = s.screen("one").await.token().to_owned();
+	let view = s.interaction("one").await;
+	let token = view.field("csrf_token");
+	let other = s.interaction("one").await.field("csrf_token");
 	assert_ne!(token, other);
 	let cookie = format!("{CSRF_COOKIE}={token}");
-	let shown_to = page.hidden("shown_to");
-	let good = format!("csrf_token={token}&shown_to={shown_to}&decision=accept");
-	let site_header = ("sec-fetch-site", "cross-site");
-	for (headers, body, status, reason) in [
-		(vec![("cookie", &*cookie)], good.clone(), 403, "csrf"),
-		(
-			vec![("cookie", &*cookie), ("origin", "https://evil.example")],
-			good.clone(),
-			403,
-			"csrf",
-		),
-		(
-			vec![("cookie", &*cookie), ("origin", "null"), site_header],
-			good.clone(),
-			403,
-			"csrf",
-		),
-		(vec![("origin", ORIGIN)], good.clone(), 403, "csrf"),
-		(
-			vec![("cookie", &*cookie), ("origin", ORIGIN)],
-			format!("csrf_token={other}&decision=accept"),
-			403,
-			"csrf",
-		),
-		(
-			vec![("cookie", &*cookie), ("origin", ORIGIN)],
-			"decision=accept".to_owned(),
-			403,
-			"csrf",
-		),
-		(
-			vec![("cookie", &*cookie), ("origin", ORIGIN)],
-			format!("csrf_token={token}"),
-			400,
-			"malformed_form",
-		),
-		(
-			vec![("cookie", &*cookie), ("origin", ORIGIN)],
-			format!("csrf_token={token}&decision=maybe"),
-			400,
-			"malformed_form",
-		),
-		(
-			vec![("cookie", &*cookie), ("origin", ORIGIN)],
-			format!("{good}&decision=reject"),
-			400,
-			"malformed_form",
-		),
-		(
-			vec![("cookie", &*cookie), ("origin", ORIGIN)],
-			format!("csrf_token={token}&decision=accept"),
-			400,
-			"other_user",
-		),
-		(
-			vec![("cookie", &*cookie), ("origin", ORIGIN)],
-			format!("{good}&x={}", "x".repeat(5_000)),
-			400,
-			"malformed_form",
-		),
+	let accept = json!({"decision": "accept", "shown_to": view.field("shown_to")});
+	let good = accept.to_string();
+	let own = [
+		("cookie", &*cookie),
+		("origin", ORIGIN),
+		("x-csrf-token", &*token),
+	];
+	for headers in [
+		vec![own[0], own[2]],
+		vec![own[0], own[2], ("origin", "https://evil.example")],
+		vec![
+			own[0],
+			own[2],
+			("origin", "null"),
+			("sec-fetch-site", "cross-site"),
+		],
+		vec![own[1], own[2]],
+		vec![own[0], own[1]],
+		vec![own[0], own[1], ("x-csrf-token", &*other)],
 	] {
 		let mut headers = headers;
-		headers.push(("content-type", FORM));
-		let reply = s.send(Method::POST, &path("one"), &headers, &body).await;
-		assert_eq!(reply.status.as_u16(), status, "{body}");
-		assert_eq!(s.log.0.lock().unwrap().last().unwrap().1, reason);
+		headers.push(("content-type", JSON));
+		let reply = s.send(Method::POST, &path("one"), &headers, &good).await;
+		assert_eq!(reply.status, StatusCode::FORBIDDEN, "{headers:?}");
+		assert_eq!(reply.json()["error"], "csrf_invalid");
+		assert_eq!(s.log.0.lock().unwrap().last().unwrap().1, "csrf");
 	}
-	let json = s
-		.send(
-			Method::POST,
-			&path("one"),
-			&[
-				("cookie", &cookie),
-				("origin", ORIGIN),
-				("content-type", "text/plain"),
-			],
-			&good,
-		)
-		.await;
-	assert_eq!(json.status, StatusCode::BAD_REQUEST);
+	let long = json!({"decision": "accept", "shown_to": "x".repeat(5_000)});
+	for (kind, body) in [
+		(JSON, "{}".to_owned()),
+		(JSON, "not json".to_owned()),
+		(
+			JSON,
+			json!({"decision": "maybe", "shown_to": "x"}).to_string(),
+		),
+		(JSON, json!({"decision": "accept"}).to_string()),
+		(JSON, long.to_string()),
+		("text/plain", good.clone()),
+		("application/x-www-form-urlencoded", good.clone()),
+	] {
+		let mut headers = own.to_vec();
+		headers.push(("content-type", kind));
+		let reply = s.send(Method::POST, &path("one"), &headers, &body).await;
+		assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{kind} {body}");
+		let logged = s.log.0.lock().unwrap().last().unwrap().1.clone();
+		assert_eq!(logged, "malformed_decision");
+	}
 	assert_eq!(s.w.result("one").await, ConsentStatus::Undecided);
-	// The browser keeps its token among tabs, and the good form passes.
+	// The browser keeps its token among tabs, and the good decision passes.
 	let kept = s
 		.send(Method::GET, &path("one"), &[("cookie", &cookie)], "")
 		.await;
-	assert_eq!(kept.token(), token);
+	assert_eq!(kept.field("csrf_token"), token);
 	assert!(kept.headers.get(header::SET_COOKIE).is_none());
-	let headers = [
-		("cookie", &*cookie),
-		("origin", "null"),
-		("sec-fetch-site", "same-origin"),
-		("content-type", FORM),
-	];
-	let accepted = s.send(Method::POST, &path("one"), &headers, &good).await;
+	let accepted = s.answer("one", &token, accept).await;
 	assert_eq!(accepted.status, StatusCode::OK, "{}", accepted.text);
 	assert!(s.w.grant(ANA, APP).await.is_some());
 }
 
 // FR-011, FR-012, FR-022, FR-045, NFR-010
 #[tokio::test]
-async fn the_error_page_tells_nothing_but_its_correlation_identifier() {
+async fn a_refusal_tells_nothing_but_its_correlation_identifier() {
 	let s = site();
 	s.w.request("other", LUIS, APP, permissions("openid", ""), false);
 	s.w.request("client", ANA, "app-b", permissions("openid", ""), false);
 	s.w.clients.change("app-b", |c| c.active = false);
 	for (uri, reason) in [
 		(path("unknown"), "unusable_request"),
-		("/consent/requests/%FF".to_owned(), "unusable_request"),
-		("/consent/requests/x".to_owned(), "unusable_request"),
+		("/consent/interactions/%FF".to_owned(), "unusable_request"),
+		("/consent/interactions/x".to_owned(), "unusable_request"),
 		(path("other"), "no_session_of_the_user"),
 		(path("client"), "client_not_active"),
 	] {
-		let page = s.send(Method::GET, &uri, &[], "").await;
-		assert_eq!(page.status, StatusCode::BAD_REQUEST, "{uri}");
-		assert!(page.has("La solicitud no se pudo completar"));
-		assert!(page.headers.get(header::LOCATION).is_none());
-		assert!(page.headers.get(header::SET_COOKIE).is_none());
-		assert_eq!(page.header(header::CACHE_CONTROL), "no-store");
+		let reply = s.send(Method::GET, &uri, &[], "").await;
+		assert_eq!(reply.status, StatusCode::NOT_FOUND, "{uri}");
+		assert_eq!(reply.json()["error"], "not_found");
+		assert!(reply.headers.get(header::SET_COOKIE).is_none());
+		assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
 		let (correlation, logged) = s.log.0.lock().unwrap().last().unwrap().clone();
 		assert_eq!(logged, reason);
 		assert_eq!(correlation.len(), 32);
-		assert!(page.has(&format!("<code>{correlation}</code>")));
-		assert!(!page.has(reason) && !page.has("app-b"), "{}", page.text);
+		assert_eq!(reply.field("correlation_id"), correlation);
+		assert!(!reply.has(reason) && !reply.has("app-b"), "{}", reply.text);
 	}
 	*s.w.pending.down.lock().unwrap() = true;
-	let page = s.screen("other").await;
-	assert_eq!(page.status, StatusCode::SERVICE_UNAVAILABLE);
+	let reply = s.interaction("other").await;
+	assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
 	let log = format!("{:?}", s.log.0.lock().unwrap());
 	assert!(!log.contains(&request_id("other")));
 }
@@ -447,8 +312,11 @@ async fn the_error_page_tells_nothing_but_its_correlation_identifier() {
 async fn no_identifier_nor_token_is_left_behind() {
 	let s = site();
 	s.w.request("one", ANA, APP, permissions("openid", ""), false);
-	let csrf = s.screen("one").await.token().to_owned();
-	assert_eq!(s.post("one", "accept").await.status, StatusCode::OK);
+	let view = s.interaction("one").await;
+	let csrf = view.field("csrf_token");
+	let accept = json!({"decision": "accept", "shown_to": view.field("shown_to")});
+	let done = s.answer("one", &csrf, accept).await;
+	assert_eq!(done.status, StatusCode::OK, "{}", done.text);
 	let ana = format!("user:{ANA}");
 	s.api(Method::DELETE, "/consent/grants/app-a", &ana).await;
 	let audit = "/admin/consent/audit-events";
@@ -631,5 +499,131 @@ async fn only_the_documented_methods_act() {
 		s.api(method, &uri, &ana).await;
 	}
 	assert!(s.w.grant(ANA, APP).await.is_some());
+	assert_eq!(s.w.result("one").await, ConsentStatus::Undecided);
+}
+
+// US-014: the consent, for `identity-web`.
+
+// FR-058
+#[tokio::test]
+async fn the_api_gives_what_is_left_to_accept() {
+	let s = site();
+	s.w.clients.change(APP, |c| {
+		c.client_uri = Some("https://app.example/".into());
+		c.policy_uri = Some("javascript:alert(1)".into());
+	});
+	s.w.request(
+		"one",
+		ANA,
+		APP,
+		permissions("openid profile", "birthdate raro"),
+		true,
+	);
+	let reply = s.interaction("one").await;
+	assert_eq!(reply.status, StatusCode::OK);
+	assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
+	let view = reply.json();
+	assert_eq!(view["action"], "consent");
+	assert_eq!(view["client"]["name"], "App app-a");
+	assert_eq!(view["client"]["logo_uri"], "https://app.example/logo.png");
+	assert_eq!(view["client"]["client_uri"], "https://app.example/");
+	assert!(view["client"]["policy_uri"].is_null(), "not a link");
+	assert_eq!(
+		view["permissions"],
+		json!([
+			"identificación con tu cuenta de Yimall",
+			"acceso a tu perfil: nombre, nombre de usuario y fecha de nacimiento",
+			"acceso a tu fecha de nacimiento",
+			"permiso «raro», sin descripción disponible",
+		])
+	);
+	let cookie = reply.header(header::SET_COOKIE);
+	assert!(cookie.starts_with(&format!(
+		"{CSRF_COOKIE}={};",
+		view["csrf_token"].as_str().unwrap()
+	)));
+	assert!(cookie.ends_with("Path=/; HttpOnly; Secure; SameSite=Lax"));
+	assert!(s.w.audit().await.is_empty(), "looking changes nothing");
+	assert_eq!(s.w.result("one").await, ConsentStatus::Undecided);
+}
+
+// FR-059
+#[tokio::test]
+async fn the_api_records_the_decision_and_says_where_to_go() {
+	for (decision, status) in [("accept", true), ("reject", false)] {
+		let s = site();
+		s.w.request("one", ANA, APP, permissions("openid", ""), true);
+		let view = s.interaction("one").await.json();
+		let csrf = view["csrf_token"].as_str().unwrap();
+		let body = json!({"decision": decision, "shown_to": view["shown_to"]});
+		let reply = s.answer("one", csrf, body.clone()).await;
+		assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+		assert_eq!(reply.json()["action"], "return_to_authorization");
+		let location = reply.json()["location"].clone();
+		assert_eq!(location, format!("/back/{}", request_id("one")));
+		let result = s.w.result("one").await;
+		assert_ne!(result, ConsentStatus::Undecided);
+		assert_eq!(result == ConsentStatus::Rejected, !status);
+		assert_eq!(s.w.audit().await[0].data().context, context());
+		// Already decided: reading it or answering again only goes back.
+		assert_eq!(s.interaction("one").await.json()["location"], location);
+		s.answer("one", csrf, body).await;
+		assert_eq!(s.w.result("one").await, result);
+	}
+}
+
+// FR-060, NFR-007
+#[tokio::test]
+async fn the_api_refuses_without_telling_the_cause() {
+	let s = site();
+	s.w.request("one", ANA, APP, permissions("openid", ""), true);
+	let view = s.interaction("one").await.json();
+	let csrf = view["csrf_token"].as_str().unwrap();
+	let other = s
+		.answer(
+			"one",
+			csrf,
+			json!({"decision": "accept", "shown_to": "another"}),
+		)
+		.await;
+	let unknown = s.interaction("nothing").await;
+	for reply in [&other, &unknown] {
+		assert_eq!(reply.status, StatusCode::NOT_FOUND);
+		let mut body = reply.json();
+		let id = body["correlation_id"].take();
+		assert_eq!(id.as_str().unwrap().len(), 32);
+		assert_eq!(body["error"], "not_found");
+		assert_eq!(body["error_description"], "la solicitud no está disponible");
+	}
+	let reasons: Vec<String> = s
+		.log
+		.0
+		.lock()
+		.unwrap()
+		.iter()
+		.map(|(_, why)| why.clone())
+		.collect();
+	assert_eq!(reasons, ["other_user", "unusable_request"]);
+
+	let accept = json!({"decision": "accept", "shown_to": view["shown_to"]});
+	let path = path("one");
+	let cookie = format!("{CSRF_COOKIE}={csrf}");
+	for (origin, token) in [(ORIGIN, ""), ("https://evil.example", csrf)] {
+		let headers = [
+			("origin", origin),
+			("content-type", "application/json"),
+			("cookie", cookie.as_str()),
+			("x-csrf-token", token),
+		];
+		let reply = s
+			.send(Method::POST, &path, &headers, &accept.to_string())
+			.await;
+		assert_eq!(reply.status, StatusCode::FORBIDDEN);
+		assert_eq!(reply.json()["error"], "csrf_invalid");
+	}
+	for bad in [json!({}), json!({"decision": "maybe", "shown_to": "x"})] {
+		let reply = s.answer("one", csrf, bad).await;
+		assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+	}
 	assert_eq!(s.w.result("one").await, ConsentStatus::Undecided);
 }

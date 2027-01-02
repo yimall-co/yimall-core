@@ -15,9 +15,6 @@ use crate::authentication::domain::CsrfToken;
 
 pub const CSRF_HEADER: &str = "x-csrf-token";
 
-/// Hidden field of the HTML forms that repeats the token of the CSRF cookie.
-pub const CSRF_FIELD: &str = "csrf_token";
-
 /// Why the request was refused. It is never told to the client in detail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CsrfFailure {
@@ -38,34 +35,6 @@ pub fn verify(headers: &HeaderMap, allowed: &AllowedOrigin) -> Result<(), CsrfFa
 		.and_then(|value| value.to_str().ok())
 		.and_then(CsrfToken::parse);
 	match (csrf_cookie(headers), submitted) {
-		(Some(cookie), Some(submitted)) if cookie.same_as(&submitted) => Ok(()),
-		_ => Err(CsrfFailure::Token),
-	}
-}
-
-/// The same protection for a native form post of the HTML screens, which
-/// works without JavaScript and therefore cannot send [`CSRF_HEADER`]: the
-/// token travels in the [`CSRF_FIELD`] field.
-///
-/// The common `Referrer-Policy: no-referrer` (FR-032 of `audit-and-security`)
-/// makes browsers send `Origin: null` on a form post. It is accepted **only**
-/// together with `Sec-Fetch-Site: same-origin`, a header that the browser sets
-/// and a page cannot forge. Any other combination is refused.
-pub fn verify_form(
-	headers: &HeaderMap,
-	allowed: &AllowedOrigin,
-	submitted: Option<&str>,
-) -> Result<(), CsrfFailure> {
-	let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-	let origin_ok = match text(header::ORIGIN.as_str()) {
-		Some("null") => text("sec-fetch-site") == Some("same-origin"),
-		Some(value) => allowed.allows(value),
-		None => false,
-	};
-	if !origin_ok {
-		return Err(CsrfFailure::Origin);
-	}
-	match (csrf_cookie(headers), submitted.and_then(CsrfToken::parse)) {
 		(Some(cookie), Some(submitted)) if cookie.same_as(&submitted) => Ok(()),
 		_ => Err(CsrfFailure::Token),
 	}
@@ -126,40 +95,6 @@ mod tests {
 				verify(&headers, &origin()),
 				Err(CsrfFailure::Origin),
 				"{bad:?}"
-			);
-		}
-	}
-
-	// A form post: the token is in the body; `Origin: null` needs the browser
-	// to say the request is same-origin.
-	#[test]
-	fn a_form_post_accepts_a_null_origin_only_when_it_is_same_origin() {
-		let token = CsrfToken::generate().unwrap();
-		let other = CsrfToken::generate().unwrap();
-		let check = |origin_value: Option<&str>, site: Option<&str>, field: Option<&str>| {
-			let mut headers = request(origin_value, Some(token.expose()), None);
-			if let Some(site) = site {
-				headers.insert("sec-fetch-site", HeaderValue::from_str(site).unwrap());
-			}
-			verify_form(&headers, &origin(), field)
-		};
-		let good = Some(token.expose());
-		assert_eq!(check(Some("https://idp.yimall.co"), None, good), Ok(()));
-		assert_eq!(check(Some("null"), Some("same-origin"), good), Ok(()));
-		for (origin_value, site) in [
-			(None, Some("same-origin")),
-			(Some("null"), None),
-			(Some("null"), Some("cross-site")),
-			(Some("null"), Some("same-site")),
-			(Some("null"), Some("none")),
-			(Some("https://evil.example"), Some("same-origin")),
-		] {
-			assert_eq!(check(origin_value, site, good), Err(CsrfFailure::Origin));
-		}
-		for field in [None, Some(""), Some(other.expose())] {
-			assert_eq!(
-				check(Some("https://idp.yimall.co"), None, field),
-				Err(CsrfFailure::Token)
 			);
 		}
 	}

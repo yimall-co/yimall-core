@@ -14,7 +14,7 @@ use thiserror::Error;
 
 use super::background::BackgroundIntervals;
 use super::webhook_http::WebhookConfig;
-use crate::audit_and_security::domain::ClientId;
+use crate::audit_and_security::domain::{ClientId, TrustedProxies};
 
 /// URL `https` del webhook de alertas.
 pub const WEBHOOK_URL_VAR: &str = "IDP_ALERT_WEBHOOK_URL";
@@ -29,6 +29,8 @@ pub const BLOCK_EXPIRY_INTERVAL_VAR: &str = "IDP_AUDIT_BLOCK_EXPIRY_INTERVAL_SEC
 /// Segundos entre pasadas de mantenimiento (purga de la copia central a 90
 /// días y barrido de SETs poll de 7 días).
 pub const MAINTENANCE_INTERVAL_VAR: &str = "IDP_AUDIT_MAINTENANCE_INTERVAL_SECS";
+/// Proxies de confianza: direcciones IP o rangos separados por comas (BR-029).
+pub const TRUSTED_PROXIES_VAR: &str = "IDP_TRUSTED_PROXIES";
 
 /// Tope razonable de un intervalo: un día.
 const MAX_INTERVAL_SECS: u64 = 86_400;
@@ -50,6 +52,10 @@ pub enum AuditConfigError {
 	SsfClientsInvalid,
 	#[error("la variable {0} debe ser un número entero de segundos entre 1 y 86400")]
 	IntervalInvalid(&'static str),
+	#[error(
+		"la variable IDP_TRUSTED_PROXIES debe listar direcciones IP o rangos separados por comas"
+	)]
+	TrustedProxiesInvalid,
 }
 
 /// Configuración leída del entorno. `Debug` no muestra la URL, el secreto ni
@@ -61,6 +67,8 @@ pub struct AuditConfig {
 	/// `(token, client_id)` de los clientes receptores SSF.
 	pub ssf_clients: Vec<(String, ClientId)>,
 	pub intervals: BackgroundIntervals,
+	/// Proxies de los que se acepta la IP del cliente; ninguno por omisión.
+	pub trusted_proxies: TrustedProxies,
 }
 
 impl fmt::Debug for AuditConfig {
@@ -69,6 +77,7 @@ impl fmt::Debug for AuditConfig {
 			.field("webhook", &self.webhook.as_ref().map(|_| "<redacted>"))
 			.field("ssf_clients", &self.ssf_clients.len())
 			.field("intervals", &self.intervals)
+			.field("trusted_proxies", &self.trusted_proxies)
 			.finish()
 	}
 }
@@ -96,9 +105,16 @@ impl AuditConfig {
 		let delivery = interval(&get, DELIVERY_INTERVAL_VAR, defaults.delivery)?;
 		let maintenance = interval(&get, MAINTENANCE_INTERVAL_VAR, defaults.maintenance)?;
 		let block_expiry = interval(&get, BLOCK_EXPIRY_INTERVAL_VAR, defaults.block_expiry)?;
+		let trusted_proxies = match get(TRUSTED_PROXIES_VAR) {
+			None => TrustedProxies::default(),
+			Some(list) => {
+				TrustedProxies::parse(&list).ok_or(AuditConfigError::TrustedProxiesInvalid)?
+			}
+		};
 		Ok(Self {
 			webhook,
 			ssf_clients,
+			trusted_proxies,
 			intervals: BackgroundIntervals {
 				delivery,
 				maintenance,

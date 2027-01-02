@@ -25,10 +25,12 @@ use crate::identity_and_accounts::application::ports::{
 };
 use crate::identity_and_accounts::application::ports::{AuditEventFilter, AuditEventPage};
 use crate::identity_and_accounts::application::{
-	CheckAdministrator, ConfirmTotp, EnrollTotp, FindAccountByEmail, GenerateBackupCodes,
-	ListSecondFactors, PurgeExpired, QueryAccount, QueryAccountAuditEvents, RegisterAccount,
-	RegistrationPolicy, ResendVerificationCode, SetPassword, StoreEmailFactor, StoreTotpFactor,
-	UseBackupCode, ValidateAccountData, VerifyCredentials, VerifyEmail, VerifyTotp,
+	CheckAdministrator, ConfirmTotp, DefineFirstAdministrator, EnrollTotp, EraseDueAccounts,
+	FindAccountByEmail, GenerateBackupCodes, LegalDocuments, ListSecondFactors,
+	ManageAccountLifecycle, ManageAdminRole, MyAccount, MyAccountPorts, PurgeExpired, QueryAccount,
+	QueryAccountAuditEvents, RegisterAccount, RegistrationPolicy, ResendVerificationCode,
+	SetPassword, StoreEmailFactor, StoreTotpFactor, UseBackupCode, ValidateAccountData,
+	VerifyCredentials, VerifyEmail, VerifyTotp,
 };
 use crate::identity_and_accounts::domain::{AccountId, AdministratorStanding};
 use crate::identity_and_accounts::interface::http::IdentityHttpState;
@@ -60,6 +62,10 @@ pub struct IdentityAdapters {
 	pub password_hasher: Arc<dyn PasswordHasher>,
 	/// Lista local estática embebida (decisión 3 del ODD).
 	pub leaked_passwords: Arc<dyn LeakedPasswordCheck>,
+	/// La API con su respaldo local, para las contraseñas que elige la persona
+	/// en este contexto (FR-082). Por defecto, solo la lista local. La
+	/// recuperación no la usa: `authentication` ya consultó la API.
+	pub chosen_passwords: Arc<dyn LeakedPasswordCheck>,
 	/// Adaptador de **desarrollo**: guarda los correos en un buffer y no los
 	/// envía. El cableado lo sustituye por `SmtpEmailSender` cuando
 	/// `IDP_SMTP_URL` está definida.
@@ -79,6 +85,8 @@ pub struct IdentityAdapters {
 	/// Limpieza periódica de contadores y verificaciones vencidos; ver
 	/// `outbox`.
 	pub housekeeping: Arc<dyn HousekeepingStore>,
+	/// Enlaces de los términos y la política de datos (FR-142).
+	pub legal_documents: LegalDocuments,
 }
 
 impl IdentityAdapters {
@@ -125,11 +133,13 @@ impl IdentityAdapters {
 			admin_authenticator: Arc::new(StaticTokenAdminAuthenticator::new(None)),
 			password_hasher: Arc::new(Argon2idPasswordHasher::default()),
 			leaked_passwords: Arc::new(LocalLeakedPasswords::embedded()),
+			chosen_passwords: Arc::new(LocalLeakedPasswords::embedded()),
 			email_sender: Arc::new(DevEmailSender::new()),
 			totp_cipher: Arc::new(UnconfiguredSecretCipher),
 			outbox: Arc::new(UnavailableQueries),
 			audit_queries: Arc::new(UnavailableQueries),
 			housekeeping: Arc::new(UnavailableQueries),
+			legal_documents: LegalDocuments::default(),
 		}
 	}
 
@@ -176,12 +186,18 @@ impl IdentityAdapters {
 		self
 	}
 
+	pub fn with_legal_documents(mut self, documents: LegalDocuments) -> Self {
+		self.legal_documents = documents;
+		self
+	}
+
 	pub fn with_password_hasher(mut self, hasher: Arc<dyn PasswordHasher>) -> Self {
 		self.password_hasher = hasher;
 		self
 	}
 
 	pub fn with_leaked_password_check(mut self, check: Arc<dyn LeakedPasswordCheck>) -> Self {
+		self.chosen_passwords = check.clone();
 		self.leaked_passwords = check;
 		self
 	}
@@ -219,12 +235,17 @@ impl IdentityAdapters {
 		ValidateAccountData::new(self.clock.clone(), self.leaked_passwords.clone())
 	}
 
+	/// Igual, con la API de contraseñas filtradas (FR-082).
+	fn validate_chosen_data(&self) -> ValidateAccountData {
+		ValidateAccountData::new(self.clock.clone(), self.chosen_passwords.clone())
+	}
+
 	/// Autorregistro (US-001, US-003).
 	pub fn register_account(&self) -> RegisterAccount {
 		RegisterAccount::new(
 			self.clock.clone(),
 			self.password_hasher.clone(),
-			self.validate_account_data(),
+			self.validate_chosen_data(),
 			self.unit_of_work.clone(),
 			self.email_sender.clone(),
 			RegistrationPolicy::default(),
@@ -292,6 +313,53 @@ impl IdentityAdapters {
 	/// Comprobación de administrador (US-017).
 	pub fn check_administrator(&self) -> CheckAdministrator {
 		CheckAdministrator::new(self.administrator_query.clone())
+	}
+
+	/// Otorga y retira el rol `admin` (US-018).
+	pub fn manage_admin_role(&self) -> ManageAdminRole {
+		ManageAdminRole::new(
+			self.admin_authenticator.clone(),
+			self.unit_of_work.clone(),
+			self.clock.clone(),
+		)
+	}
+
+	/// Desactivar, reactivar, borrar y cancelar el borrado (US-021).
+	pub fn manage_account_lifecycle(&self) -> ManageAccountLifecycle {
+		ManageAccountLifecycle::new(
+			self.admin_authenticator.clone(),
+			self.unit_of_work.clone(),
+			self.clock.clone(),
+			self.email_sender.clone(),
+		)
+	}
+
+	/// Lo que la persona hace con su cuenta (US-006 a US-009).
+	/// `cancel_deletion_url` es la página a la que lleva el enlace del correo.
+	pub fn my_account(&self, cancel_deletion_url: String) -> MyAccount {
+		MyAccount::new(MyAccountPorts {
+			clock: self.clock.clone(),
+			hasher: self.password_hasher.clone(),
+			validation: self.validate_chosen_data(),
+			unit_of_work: self.unit_of_work.clone(),
+			mailer: self.email_sender.clone(),
+			cancel_deletion_url,
+		})
+	}
+
+	/// Eliminación de los datos al terminar la gracia (US-010); la ejecuta la
+	/// tarea periódica.
+	pub fn erase_due_accounts(&self) -> EraseDueAccounts {
+		EraseDueAccounts::new(
+			self.housekeeping.clone(),
+			self.unit_of_work.clone(),
+			self.clock.clone(),
+		)
+	}
+
+	/// El primer administrador, para el operador de despliegue (FR-065).
+	pub fn define_first_administrator(&self) -> DefineFirstAdministrator {
+		DefineFirstAdministrator::new(self.unit_of_work.clone(), self.clock.clone())
 	}
 
 	/// Inscribe un TOTP pendiente de confirmar (US-012).
@@ -379,9 +447,12 @@ impl IdentityAdapters {
 		IdentityHttpState {
 			admin_authenticator: self.admin_authenticator.clone(),
 			query_audit_events: Arc::new(self.query_account_audit_events()),
+			manage_admin_role: Arc::new(self.manage_admin_role()),
+			manage_account_lifecycle: Arc::new(self.manage_account_lifecycle()),
 			register_account: Arc::new(self.register_account()),
 			verify_email: Arc::new(self.verify_email()),
 			resend_code: Arc::new(self.resend_verification_code()),
+			legal_documents: Arc::new(self.legal_documents.clone()),
 			max_body_bytes: DEFAULT_MAX_BODY_BYTES,
 		}
 	}
@@ -429,6 +500,12 @@ impl HousekeepingStore for UnavailableQueries {
 		_: Timestamp,
 		_: Timestamp,
 	) -> Result<PurgeReport, DomainError> {
+		Err(DomainError::unavailable(
+			"el almacenamiento de limpieza no está configurado",
+		))
+	}
+
+	async fn due_deletions(&self, _: Timestamp, _: usize) -> Result<Vec<AccountId>, DomainError> {
 		Err(DomainError::unavailable(
 			"el almacenamiento de limpieza no está configurado",
 		))

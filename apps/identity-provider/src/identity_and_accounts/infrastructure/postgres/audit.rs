@@ -8,16 +8,17 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Se
 
 use super::codec::{audit_from_model, audit_to_active, to_datetime};
 use super::entity::{
-	audit_event, registration_attempt, registration_verification, verification_send,
+	account, audit_event, email_change, registration_attempt, registration_verification,
+	verification_send,
 };
-use super::error::storage_error;
+use super::error::{corrupt, storage_error};
 use super::queries::PostgresAccountQueries;
 use super::session::Session;
 use crate::identity_and_accounts::application::ports::{
 	AUDIT_PAGE_SIZE, AccountAuditQueries, AuditEventFilter, AuditEventPage, HousekeepingStore,
 	PurgeReport,
 };
-use crate::identity_and_accounts::domain::{AccountAuditEvent, AccountAuditRepository};
+use crate::identity_and_accounts::domain::{AccountAuditEvent, AccountAuditRepository, AccountId};
 use crate::shared_kernel::{DomainError, Timestamp};
 
 pub(super) struct PgAudit {
@@ -116,10 +117,36 @@ impl HousekeepingStore for PostgresAccountQueries {
 			.exec(db)
 			.await
 			.map_err(|error| storage_error(&error))?;
+		let email_changes = email_change::Entity::delete_many()
+			.filter(email_change::Column::IssuedAt.lt(to_datetime(verifications_before)?))
+			.exec(db)
+			.await
+			.map_err(|error| storage_error(&error))?;
 		Ok(PurgeReport {
 			registration_attempts: attempts.rows_affected,
 			verification_sends: sends.rows_affected,
 			verifications: verifications.rows_affected,
+			email_changes: email_changes.rows_affected,
 		})
+	}
+
+	async fn due_deletions(
+		&self,
+		now: Timestamp,
+		limit: usize,
+	) -> Result<Vec<AccountId>, DomainError> {
+		account::Entity::find()
+			.select_only()
+			.column(account::Column::Sub)
+			.filter(account::Column::DeletionDueAt.lte(to_datetime(now)?))
+			.order_by_asc(account::Column::DeletionDueAt)
+			.limit(limit as u64)
+			.into_tuple::<String>()
+			.all(self.pool().db())
+			.await
+			.map_err(|error| storage_error(&error))?
+			.iter()
+			.map(|sub| AccountId::restore(sub).map_err(|_| corrupt()))
+			.collect()
 	}
 }

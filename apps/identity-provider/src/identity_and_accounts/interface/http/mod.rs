@@ -10,6 +10,7 @@ mod accounts;
 mod admin;
 mod cookie;
 pub mod error;
+pub mod pages;
 mod router;
 pub mod security_headers;
 mod state;

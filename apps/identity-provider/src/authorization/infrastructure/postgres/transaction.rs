@@ -34,6 +34,7 @@ impl UnitOfWork for PostgresUnitOfWork {
 	async fn begin(&self) -> Result<Box<dyn Transaction + '_>, DomainError> {
 		Ok(Box::new(PostgresTransaction {
 			session: Session::begin(&self.pool).await?,
+			schema: self.pool.schema().to_owned(),
 		}))
 	}
 }
@@ -41,6 +42,8 @@ impl UnitOfWork for PostgresUnitOfWork {
 /// Dropping it without `commit` discards the transaction.
 pub(super) struct PostgresTransaction {
 	pub(super) session: Session,
+	/// Part of the advisory locks: they are one space for the whole database.
+	schema: String,
 }
 
 impl PostgresTransaction {
@@ -55,7 +58,7 @@ impl PostgresTransaction {
 		let statement = Statement::from_sql_and_values(
 			DbBackend::Postgres,
 			sql,
-			[format!("idp_authorization:{kind}:{id}").into()],
+			[format!("{}:{kind}:{id}", self.schema).into()],
 		);
 		self.session
 			.track(self.session.txn().execute_raw(statement).await)

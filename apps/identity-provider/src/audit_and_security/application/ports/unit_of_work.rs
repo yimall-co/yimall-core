@@ -36,7 +36,8 @@ pub trait Transaction: Send {
 	/// SETs pendientes de un stream (T-05); se generan en la misma
 	/// transacción que la copia del evento que los origina.
 	fn pending_sets(&mut self) -> &mut dyn PendingSetRepository;
-	/// `client_id` guardados por cuenta al pasar a «en borrado» (FR-080).
+	/// `client_id` guardados por cuenta al desactivarse o pasar a «en borrado»
+	/// (FR-054, FR-080).
 	fn account_clients(&mut self) -> &mut dyn AccountClientRepository;
 	/// Eventos ya guardados, por clave de correlación de la carga.
 	fn correlated_events(&mut self) -> &mut dyn CorrelatedEventReader;

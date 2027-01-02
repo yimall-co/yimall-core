@@ -2,12 +2,12 @@
 
 use std::net::SocketAddr;
 
-use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 
 use super::error::ApiError;
 use super::request::{client_ip, registration_bearer};
@@ -16,18 +16,23 @@ use crate::client_registry::application::{
 	DeleteClientRegistrationCommand, GetClientConfigurationQuery, RegisterClientCommand,
 	UpdateClientConfigurationCommand,
 };
+use crate::shared_kernel::DomainError;
 
 type Body = Result<Bytes, BytesRejection>;
 
 /// `POST /register` → 201 con la información del cliente.
 pub(super) async fn register(
 	State(state): State<AppState>,
-	ConnectInfo(addr): ConnectInfo<SocketAddr>,
+	peer: Option<Extension<ConnectInfo<SocketAddr>>>,
 	headers: HeaderMap,
 	body: Body,
 ) -> Result<Response, ApiError> {
 	let body = body.map_err(|rejection| ApiError::body(&rejection))?;
 	let bearer = registration_bearer(&headers);
+	// Sin IP no se puede aplicar el límite de BR-005: falla cerrado.
+	let Some(Extension(ConnectInfo(addr))) = peer else {
+		return Err(DomainError::unavailable("solicitud sin dirección de origen").into());
+	};
 	let ip = client_ip(addr);
 	let json = state
 		.register

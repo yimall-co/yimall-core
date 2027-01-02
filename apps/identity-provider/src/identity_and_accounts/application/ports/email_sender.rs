@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use thiserror::Error;
 
 use crate::identity_and_accounts::domain::{Email, SecretText};
+use crate::shared_kernel::Timestamp;
 
 /// Qué correo enviar. Los secretos van en [`SecretText`] (`Debug` redactado).
 #[derive(Debug, Clone)]
@@ -17,6 +18,22 @@ pub enum EmailContent {
 	/// Aviso al dueño de una cuenta existente cuando alguien intenta
 	/// registrar su correo (FR-010, BR-006).
 	ExistingAccountNotice,
+	/// Un administrador desactivó la cuenta (FR-079).
+	AccountDeactivatedNotice,
+	/// Un administrador reactivó la cuenta (FR-079).
+	AccountReactivatedNotice,
+	/// Un administrador borró la cuenta: cuándo se eliminan los datos, sin
+	/// enlace para cancelarlo (FR-077, FR-079).
+	AccountDeletionNotice { due_at: Timestamp },
+	/// Código para verificar el correo nuevo de una cuenta (FR-024).
+	EmailChangeCode { code: SecretText },
+	/// Alguien quiso usar el correo de esta cuenta en la suya (FR-026).
+	EmailTakenNotice,
+	/// Al correo anterior: la cuenta ya usa otro (FR-086).
+	EmailChangedNotice,
+	/// La persona borró su cuenta: cuándo se eliminan los datos y el enlace
+	/// para cancelarlo (FR-031).
+	OwnDeletionNotice { due_at: Timestamp, link: SecretText },
 }
 
 #[derive(Debug, Clone)]

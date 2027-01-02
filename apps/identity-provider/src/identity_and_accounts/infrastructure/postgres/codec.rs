@@ -9,19 +9,23 @@ use sea_orm::ActiveValue::{NotSet, Set};
 use sea_orm::prelude::{Date, DateTimeUtc};
 
 use super::entity::{
-	account, audit_event, backup_code, outbox_failed_event, outbox_message,
+	account, audit_event, backup_code, erased_account, outbox_failed_event, outbox_message,
 	registration_verification, second_factor,
 };
 use super::error::corrupt;
 use crate::identity_and_accounts::domain::{
 	Account, AccountAuditEvent, AccountId, AccountOrigin, AccountState, AdminRole, Alias,
 	AuditActor, AuditKind, BackupCodeEntry, BackupCodeSet, BirthDate, Email, EncryptedSecret,
-	FactorKind, FactorStatus, PasswordHash, PersonName, Phone, Profile, RegistrationVerification,
-	RestoredAccount, RestoredAuditEvent, RestoredFactor, RestoredVerification, SecondFactor,
-	SourceIp, TermsAcceptance, TokenHash, UserAgent,
+	ErasedAccount, FactorKind, FactorStatus, PasswordHash, PersonName, Phone, Profile,
+	RegistrationVerification, RestoredAccount, RestoredAuditEvent, RestoredFactor,
+	RestoredVerification, ScheduledDeletion, SecondFactor, SourceIp, TermsAcceptance, TokenHash,
+	UserAgent,
 };
 use crate::outbox::{EventId, FailedEvent, OutboxMessage};
 use crate::shared_kernel::{DomainError, Timestamp};
+
+use super::entity::email_change;
+use crate::identity_and_accounts::domain::{EmailChange, RestoredEmailChange};
 
 /// Formato ISO 8601 de las fechas sin hora.
 const ISO_DATE: &str = "%Y-%m-%d";
@@ -67,8 +71,15 @@ pub(super) fn account_to_active(account: &Account) -> Result<account::ActiveMode
 		alias_key: Set(profile.alias().map(Alias::uniqueness_key)),
 		phone: Set(profile.phone().map(|p| p.as_str().to_owned())),
 		password_hash: Set(account.password_hash().as_phc().to_owned()),
+		password_changed_at: Set(optional_datetime(account.password_changed_at())?),
 		terms_version: Set(account.terms().version().to_owned()),
 		terms_accepted_at: Set(to_datetime(account.terms().accepted_at())?),
+		deletion_due_at: Set(optional_datetime(account.deletion().map(|d| d.due_at))?),
+		state_before_deletion: Set(account.deletion().map(|d| d.previous.as_str().to_owned())),
+		cancel_link_hash: Set(account
+			.deletion()
+			.and_then(|d| d.cancel_link.as_ref())
+			.map(|link| link.as_str().to_owned())),
 		created_at: Set(to_datetime(account.created_at())?),
 		updated_at: Set(to_datetime(account.updated_at())?),
 	})
@@ -89,6 +100,19 @@ pub(super) fn account_from_model(row: account::Model) -> Result<Account, DomainE
 			.transpose()
 			.map_err(|_| corrupt())?,
 	);
+	let deletion = match (row.deletion_due_at, row.state_before_deletion) {
+		(Some(due_at), Some(previous)) => Some(ScheduledDeletion {
+			due_at: to_timestamp(due_at),
+			previous: AccountState::parse(&previous).ok_or_else(corrupt)?,
+			cancel_link: row
+				.cancel_link_hash
+				.map(|hash| TokenHash::restore(&hash))
+				.transpose()
+				.map_err(|_| corrupt())?,
+		}),
+		(None, None) => None,
+		_ => return Err(corrupt()),
+	};
 	Ok(Account::restore(RestoredAccount {
 		id: AccountId::restore(&row.sub).map_err(|_| corrupt())?,
 		state: AccountState::parse(&row.state).ok_or_else(corrupt)?,
@@ -97,9 +121,56 @@ pub(super) fn account_from_model(row: account::Model) -> Result<Account, DomainE
 		admin_role: AdminRole::from_flag(row.admin_role),
 		profile,
 		password_hash: PasswordHash::restore(&row.password_hash).map_err(|_| corrupt())?,
+		password_changed_at: row.password_changed_at.map(to_timestamp),
 		terms: TermsAcceptance::new(row.terms_version, to_timestamp(row.terms_accepted_at)),
+		deletion,
 		created_at: to_timestamp(row.created_at),
 		updated_at: to_timestamp(row.updated_at),
+	}))
+}
+
+pub(super) fn erased_to_active(
+	erased: &ErasedAccount,
+) -> Result<erased_account::ActiveModel, DomainError> {
+	Ok(erased_account::ActiveModel {
+		sub: Set(erased.id().as_str().to_owned()),
+		terms_version: Set(erased.terms().version().to_owned()),
+		terms_accepted_at: Set(to_datetime(erased.terms().accepted_at())?),
+		erased_at: Set(to_datetime(erased.erased_at())?),
+	})
+}
+
+pub(super) fn erased_from_model(row: erased_account::Model) -> Result<ErasedAccount, DomainError> {
+	Ok(ErasedAccount::new(
+		AccountId::restore(&row.sub).map_err(|_| corrupt())?,
+		TermsAcceptance::new(row.terms_version, to_timestamp(row.terms_accepted_at)),
+		to_timestamp(row.erased_at),
+	))
+}
+
+pub(super) fn email_change_to_active(
+	change: &EmailChange,
+) -> Result<email_change::ActiveModel, DomainError> {
+	Ok(email_change::ActiveModel {
+		account_id: Set(change.account_id().as_str().to_owned()),
+		new_email: Set(change.new_email().as_str().to_owned()),
+		code_hash: Set(change.code_hash().as_phc().to_owned()),
+		issued_at: Set(to_datetime(change.issued_at())?),
+		expires_at: Set(to_datetime(change.expires_at())?),
+		failed_attempts: Set(i32::try_from(change.failed_attempts()).unwrap_or(i32::MAX)),
+	})
+}
+
+pub(super) fn email_change_from_model(
+	row: email_change::Model,
+) -> Result<EmailChange, DomainError> {
+	Ok(EmailChange::restore(RestoredEmailChange {
+		account_id: AccountId::restore(&row.account_id).map_err(|_| corrupt())?,
+		new_email: Email::parse(&row.new_email).map_err(|_| corrupt())?,
+		code_hash: PasswordHash::restore(&row.code_hash).map_err(|_| corrupt())?,
+		issued_at: to_timestamp(row.issued_at),
+		expires_at: to_timestamp(row.expires_at),
+		failed_attempts: u32::try_from(row.failed_attempts).map_err(|_| corrupt())?,
 	}))
 }
 

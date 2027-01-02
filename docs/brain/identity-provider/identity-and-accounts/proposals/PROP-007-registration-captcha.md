@@ -27,7 +27,7 @@ El CAPTCHA elegido chocaba con la regla de funcionar sin JavaScript y el usuario
 ## Dependencias con el MVP
 
 - FR-012 y BR-007: se sumaría al límite por IP.
-- NFR-009 y NFR-012: accesibilidad y funcionamiento sin JavaScript.
+- Accesibilidad de las pantallas (NFR-001 de `identity-web`) y ausencia de recursos de terceros (FR-060 de `identity-web`). Desde v0.13.0 las pantallas requieren JavaScript, así que ese motivo ya no aplica.
 
 ## Impacto y riesgos
 

@@ -115,17 +115,17 @@ impl SmtpMailer {
 		body: String,
 	) -> Result<(), SmtpSendError> {
 		let message = self.message(recipient, subject, body).ok_or_else(|| {
-			eprintln!("smtp: el correo no se pudo componer");
+			tracing::warn!("el correo no se pudo componer");
 			SmtpSendError
 		})?;
 		match tokio::time::timeout(SEND_TIMEOUT, self.transport.send(message)).await {
 			Ok(Ok(_)) => Ok(()),
 			Ok(Err(error)) => {
-				eprintln!("smtp: envío fallido: {}", failure_kind(&error));
+				tracing::warn!("envío fallido: {}", failure_kind(&error));
 				Err(SmtpSendError)
 			}
 			Err(_) => {
-				eprintln!("smtp: envío fallido: tiempo agotado");
+				tracing::warn!("envío fallido: tiempo agotado");
 				Err(SmtpSendError)
 			}
 		}

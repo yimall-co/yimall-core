@@ -67,10 +67,7 @@ impl PeriodicTask {
 	pub async fn shutdown(self) {
 		let _ = self.stop.send(true);
 		if self.task.await.is_err() {
-			eprintln!(
-				"audit-and-security: la tarea {} terminó con un error",
-				self.name
-			);
+			tracing::error!("la tarea {} terminó con un error", self.name);
 		}
 	}
 }
@@ -88,7 +85,7 @@ where
 				break;
 			}
 			if job().await.is_err() {
-				eprintln!("audit-and-security: la tarea {name} falló; se reintenta");
+				tracing::warn!("la tarea {name} falló; se reintenta");
 			}
 			tokio::select! {
 				_ = stopped.changed() => break,

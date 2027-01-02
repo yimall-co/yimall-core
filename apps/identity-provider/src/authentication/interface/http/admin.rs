@@ -123,7 +123,7 @@ pub(super) async fn list_audit_events(
 			),
 		),
 		Err(AuditQueryError::Unavailable(error)) => {
-			eprintln!("authentication: the audit query failed: {error}");
+			tracing::warn!("the audit query failed: {error}");
 			unavailable()
 		}
 	}

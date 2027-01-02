@@ -26,7 +26,7 @@ impl AdminKeyQueries {
 	/// Todas las claves, también las expiradas, revocadas y descartadas
 	/// (FR-034), de la más antigua a la más reciente.
 	pub async fn keys(&self, authorization: Option<&str>) -> Result<Vec<KeyView>, KeyAdminError> {
-		self.authenticator.authenticate(authorization)?;
+		self.authenticator.authenticate(authorization).await?;
 		Ok(self.queries.list_keys().await?)
 	}
 
@@ -36,7 +36,7 @@ impl AdminKeyQueries {
 		&self,
 		authorization: Option<&str>,
 	) -> Result<Vec<AuditEvent>, KeyAdminError> {
-		self.authenticator.authenticate(authorization)?;
+		self.authenticator.authenticate(authorization).await?;
 		Ok(self.queries.list_audit_events().await?)
 	}
 }

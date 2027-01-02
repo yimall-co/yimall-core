@@ -1,10 +1,9 @@
 //! Agregado `Account` (FR-002, FR-011, BR-003, BR-005, BR-017).
 //!
-//! Este corte (T-02) solo implementa las transiciones del alta: nace
-//! `pendiente` por autorregistro, un alta nueva la reemplaza (BR-005) y la
-//! verificación del correo la pasa a `activa`. El resto de estados y orígenes
-//! de la SPEC existen como valores para poder rehidratar cuentas, pero sus
-//! transiciones llegan en otras tareas.
+//! Nace `pendiente` por autorregistro, un alta nueva la reemplaza (BR-005) y la
+//! verificación del correo la pasa a `activa`. Desde ahí se desactiva, se
+//! reactiva, se borra con 30 días de gracia y se cancela ese borrado (BR-014,
+//! BR-024). Una `borrada` ya no es este agregado: es una [`ErasedAccount`].
 
 use std::fmt;
 
@@ -14,9 +13,42 @@ use super::account_id::AccountId;
 use super::admin_role::AdminRole;
 use super::administrator::AdministratorStanding;
 use super::email::Email;
+use super::erased_account::ErasedAccount;
 use super::password::PasswordHash;
 use super::profile::Profile;
+use super::token::TokenHash;
 use crate::shared_kernel::Timestamp;
+
+/// Días entre el borrado y la eliminación de los datos (BR-014).
+pub const DELETION_GRACE_SECS: i64 = 30 * 86_400;
+
+/// El borrado en curso de una cuenta `en borrado` (BR-014).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduledDeletion {
+	/// Cuándo termina la gracia y se eliminan los datos.
+	pub due_at: Timestamp,
+	/// A qué estado vuelve si se cancela (FR-078).
+	pub previous: AccountState,
+	/// El enlace con el que la propia persona lo cancela (FR-031). Sin él, el
+	/// borrado es de un administrador y solo un administrador lo cancela
+	/// (BR-014).
+	pub cancel_link: Option<TokenHash>,
+}
+
+/// Cambio de estado que registra un [`AccountEvent::StateChanged`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateChange {
+	/// FR-075.
+	Deactivated,
+	/// FR-076.
+	Reactivated,
+	/// FR-077.
+	DeletionRequested,
+	/// FR-078: a qué estado volvió.
+	DeletionCanceled { back_to: AccountState },
+	/// FR-034, FR-094: los datos se eliminaron.
+	Deleted,
+}
 
 /// Estado de la cuenta (sección 12 de la SPEC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -151,6 +183,37 @@ pub enum AccountEvent {
 		account_id: AccountId,
 		at: Timestamp,
 	},
+	/// La cuenta recibió el rol `admin` (FR-066).
+	AdminRoleGranted {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// A la cuenta se le retiró el rol `admin` (FR-066).
+	AdminRoleRevoked {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// La persona cambió datos de su perfil (FR-022).
+	ProfileUpdated {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// El correo verificado de la cuenta es otro (FR-025).
+	EmailChanged {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// La persona cambió su contraseña (FR-027).
+	PasswordChanged {
+		account_id: AccountId,
+		at: Timestamp,
+	},
+	/// La cuenta cambió de estado (FR-073).
+	StateChanged {
+		account_id: AccountId,
+		change: StateChange,
+		at: Timestamp,
+	},
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -163,9 +226,13 @@ pub enum AccountError {
 	EmailMismatch,
 	#[error("la cuenta no está pendiente de verificación")]
 	NotPending,
-	/// Solo una cuenta `activa` admite una contraseña nueva por recuperación.
+	/// Solo una cuenta `activa` admite una contraseña nueva por recuperación
+	/// o un cambio de rol.
 	#[error("la cuenta no está activa")]
 	NotActive,
+	/// El estado de la cuenta no permite el cambio (FR-093).
+	#[error("el estado de la cuenta no permite este cambio")]
+	InvalidTransition,
 }
 
 /// Datos con los que se rehidrata una cuenta guardada.
@@ -178,6 +245,10 @@ pub struct RestoredAccount {
 	pub profile: Profile,
 	pub password_hash: PasswordHash,
 	pub terms: TermsAcceptance,
+	/// El último cambio o restablecimiento; `None` si no hubo.
+	pub password_changed_at: Option<Timestamp>,
+	/// Solo en una cuenta `en borrado`.
+	pub deletion: Option<ScheduledDeletion>,
 	pub created_at: Timestamp,
 	pub updated_at: Timestamp,
 }
@@ -191,7 +262,9 @@ pub struct Account {
 	admin_role: AdminRole,
 	profile: Profile,
 	password_hash: PasswordHash,
+	password_changed_at: Option<Timestamp>,
 	terms: TermsAcceptance,
+	deletion: Option<ScheduledDeletion>,
 	created_at: Timestamp,
 	updated_at: Timestamp,
 	events: Vec<AccountEvent>,
@@ -219,7 +292,9 @@ impl Account {
 			admin_role: AdminRole::NotGranted,
 			profile,
 			password_hash,
+			password_changed_at: None,
 			terms,
+			deletion: None,
 			created_at: now,
 			updated_at: now,
 		}
@@ -235,7 +310,9 @@ impl Account {
 			admin_role: restored.admin_role,
 			profile: restored.profile,
 			password_hash: restored.password_hash,
+			password_changed_at: restored.password_changed_at,
 			terms: restored.terms,
+			deletion: restored.deletion,
 			created_at: restored.created_at,
 			updated_at: restored.updated_at,
 			events: Vec::new(),
@@ -313,11 +390,188 @@ impl Account {
 			return Err(AccountError::NotActive);
 		}
 		self.password_hash = new_hash;
+		self.password_changed_at = Some(now);
 		self.events.push(AccountEvent::PasswordReset {
 			account_id: self.id.clone(),
 			at: now,
 		});
 		Ok(())
+	}
+
+	/// Otorga el rol `admin` (FR-066). Solo a una cuenta `activa` (FR-103).
+	/// Si ya lo tiene no cambia nada ni registra evento. Como el rol no es
+	/// un claim, no toca `updated_at`.
+	pub fn grant_admin_role(&mut self, now: Timestamp) -> Result<(), AccountError> {
+		self.change_admin_role(AdminRole::Granted, now)
+	}
+
+	/// Retira el rol `admin` (FR-066). Una cuenta que no está `activa` lo
+	/// conserva (FR-104). Que quede otro administrador lo comprueba la
+	/// aplicación: es una regla entre cuentas (FR-067).
+	pub fn revoke_admin_role(&mut self, now: Timestamp) -> Result<(), AccountError> {
+		self.change_admin_role(AdminRole::NotGranted, now)
+	}
+
+	fn change_admin_role(&mut self, role: AdminRole, now: Timestamp) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::NotActive);
+		}
+		if self.admin_role == role {
+			return Ok(());
+		}
+		self.admin_role = role;
+		let (account_id, at) = (self.id.clone(), now);
+		self.events.push(match role {
+			AdminRole::Granted => AccountEvent::AdminRoleGranted { account_id, at },
+			AdminRole::NotGranted => AccountEvent::AdminRoleRevoked { account_id, at },
+		});
+		Ok(())
+	}
+
+	/// `activa` → `desactivada` (FR-075). Como los demás cambios de estado,
+	/// no toca `updated_at` (claim del perfil) ni el rol (FR-104).
+	pub fn deactivate(&mut self, now: Timestamp) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::InvalidTransition);
+		}
+		self.move_to(AccountState::Deactivated, StateChange::Deactivated, now);
+		Ok(())
+	}
+
+	/// `desactivada` → `activa` (FR-076).
+	pub fn reactivate(&mut self, now: Timestamp) -> Result<(), AccountError> {
+		if self.state != AccountState::Deactivated {
+			return Err(AccountError::InvalidTransition);
+		}
+		self.move_to(AccountState::Active, StateChange::Reactivated, now);
+		Ok(())
+	}
+
+	/// Cambia el perfil de una cuenta `activa` (FR-022). El correo no se
+	/// cambia aquí: necesita verificarse (BR-012). Sin cambios no hay evento.
+	pub fn update_profile(&mut self, profile: Profile, now: Timestamp) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::NotActive);
+		}
+		if profile.email() != self.profile.email() {
+			return Err(AccountError::EmailMismatch);
+		}
+		if profile == self.profile {
+			return Ok(());
+		}
+		self.profile = profile;
+		self.updated_at = now;
+		self.events.push(AccountEvent::ProfileUpdated {
+			account_id: self.id.clone(),
+			at: now,
+		});
+		Ok(())
+	}
+
+	/// Aplica un correo nuevo **ya verificado** (FR-025, BR-012).
+	pub fn change_email(&mut self, email: Email, now: Timestamp) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::NotActive);
+		}
+		self.profile = self.profile.with_email(email);
+		self.email_verified = true;
+		self.updated_at = now;
+		self.events.push(AccountEvent::EmailChanged {
+			account_id: self.id.clone(),
+			at: now,
+		});
+		Ok(())
+	}
+
+	/// La persona cambia su contraseña por otra ya validada y hasheada
+	/// (FR-027). Cierra sus sesiones quien reacciona al evento (FR-028).
+	pub fn change_password(
+		&mut self,
+		hash: PasswordHash,
+		now: Timestamp,
+	) -> Result<(), AccountError> {
+		if self.state != AccountState::Active {
+			return Err(AccountError::NotActive);
+		}
+		self.password_hash = hash;
+		self.password_changed_at = Some(now);
+		self.events.push(AccountEvent::PasswordChanged {
+			account_id: self.id.clone(),
+			at: now,
+		});
+		Ok(())
+	}
+
+	/// `activa` o `desactivada` → `en borrado`, con la gracia (FR-077). Con
+	/// `cancel_link` lo pidió la propia persona (FR-030, FR-031).
+	pub fn request_deletion(
+		&mut self,
+		cancel_link: Option<TokenHash>,
+		now: Timestamp,
+	) -> Result<(), AccountError> {
+		if !matches!(self.state, AccountState::Active | AccountState::Deactivated) {
+			return Err(AccountError::InvalidTransition);
+		}
+		self.deletion = Some(ScheduledDeletion {
+			due_at: now.plus_secs(DELETION_GRACE_SECS),
+			previous: self.state,
+			cancel_link,
+		});
+		self.move_to(
+			AccountState::PendingDeletion,
+			StateChange::DeletionRequested,
+			now,
+		);
+		Ok(())
+	}
+
+	/// Cancela un borrado en gracia: vuelve al estado anterior (FR-078). Con
+	/// la gracia terminada ya no se puede, aunque los datos sigan ahí.
+	pub fn cancel_deletion(&mut self, now: Timestamp) -> Result<(), AccountError> {
+		let back_to = self
+			.deletion
+			.as_ref()
+			.filter(|scheduled| now.is_before(scheduled.due_at))
+			.map(|scheduled| scheduled.previous)
+			.ok_or(AccountError::InvalidTransition)?;
+		self.deletion = None;
+		self.move_to(back_to, StateChange::DeletionCanceled { back_to }, now);
+		Ok(())
+	}
+
+	/// Lo único que queda al eliminar los datos (FR-034), con su evento. Solo
+	/// de una `pendiente` (FR-094) o de una cuya gracia terminó.
+	pub fn erase(&self, now: Timestamp) -> Result<(ErasedAccount, AccountEvent), AccountError> {
+		let grace_over = self
+			.deletion
+			.as_ref()
+			.is_some_and(|scheduled| !now.is_before(scheduled.due_at));
+		if self.state != AccountState::Pending && !grace_over {
+			return Err(AccountError::InvalidTransition);
+		}
+		let event = AccountEvent::StateChanged {
+			account_id: self.id.clone(),
+			change: StateChange::Deleted,
+			at: now,
+		};
+		Ok((
+			ErasedAccount::new(self.id.clone(), self.terms.clone(), now),
+			event,
+		))
+	}
+
+	fn move_to(&mut self, state: AccountState, change: StateChange, now: Timestamp) {
+		self.state = state;
+		self.events.push(AccountEvent::StateChanged {
+			account_id: self.id.clone(),
+			change,
+			at: now,
+		});
+	}
+
+	/// El borrado en curso, si lo hay.
+	pub fn deletion(&self) -> Option<&ScheduledDeletion> {
+		self.deletion.as_ref()
 	}
 
 	/// Rol `admin` y estado, tal como los necesita la comprobación de
@@ -360,6 +614,10 @@ impl Account {
 
 	pub fn profile(&self) -> &Profile {
 		&self.profile
+	}
+
+	pub fn password_changed_at(&self) -> Option<Timestamp> {
+		self.password_changed_at
 	}
 
 	pub fn password_hash(&self) -> &PasswordHash {
@@ -502,8 +760,10 @@ mod tests {
 				profile: profile(None),
 				password_hash: hash("a"),
 				terms: terms("2026-12"),
+				deletion: None,
 				created_at: at(0),
 				updated_at: at(0),
+				password_changed_at: None,
 			});
 			assert!(!account.is_replaceable_pending(), "{state:?} {origin:?}");
 			assert_eq!(
@@ -652,8 +912,10 @@ mod tests {
 				profile: profile(None),
 				password_hash: hash("a"),
 				terms: terms("2026-12"),
+				deletion: None,
 				created_at: at(0),
 				updated_at: at(0),
+				password_changed_at: None,
 			});
 			assert_eq!(
 				account.reset_password(hash("b"), at(5)),

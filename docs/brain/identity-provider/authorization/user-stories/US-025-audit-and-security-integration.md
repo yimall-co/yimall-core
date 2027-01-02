@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (OQ-018 respondida el 2026-12-08; pendiente de aprobación del usuario) |
+| Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-138, FR-139, FR-140, FR-141, FR-142, FR-143, FR-144, FR-145, BR-031, BR-032, BR-033, BR-034 |
 | Depende de | US-014, US-017, US-019, US-020, US-021, US-024 |
@@ -164,7 +164,7 @@ N/A — interfaces entre contextos y cabeceras HTTP.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
 - [x] Ninguna pregunta abierta bloquea esta historia.
 - [x] Las dependencias están identificadas.
-- [ ] Aprobada por el usuario o responsable de producto.
+- [x] Aprobada por el usuario o responsable de producto (2027-01-01).
 
 ## Definición de terminado
 

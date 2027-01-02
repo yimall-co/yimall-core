@@ -1,6 +1,8 @@
 //! The QR code of the TOTP enrollment as inline SVG (FR-041). The text key
 //! shown next to it is its accessible alternative.
 
+use std::fmt::Write;
+
 use qrcode::{Color, QrCode};
 
 use super::markup::Html;
@@ -10,24 +12,36 @@ const QUIET_ZONE: usize = 4;
 /// Pixels per module.
 const SCALE: usize = 4;
 
+/// The dark modules of the code, as the path of an SVG of `side` units with
+/// its quiet zone.
+pub(in super::super) struct Symbol {
+	pub side: usize,
+	pub path: String,
+}
+
+/// `None` if the text does not fit in a QR code.
+pub(in super::super) fn symbol(data: &str) -> Option<Symbol> {
+	let code = QrCode::new(data.as_bytes()).ok()?;
+	let width = code.width();
+	let mut path = String::new();
+	for (index, color) in code.to_colors().into_iter().enumerate() {
+		if color == Color::Dark {
+			let (x, y) = (index % width + QUIET_ZONE, index / width + QUIET_ZONE);
+			let _ = write!(path, "M{x} {y}h1v1h-1z");
+		}
+	}
+	Some(Symbol {
+		side: width + 2 * QUIET_ZONE,
+		path,
+	})
+}
+
 /// `None` if the text does not fit in a QR code. The SVG uses presentation
 /// attributes only (no styles) and contains nothing of `data` as text.
 pub(super) fn svg(data: &str) -> Option<Html> {
-	let code = QrCode::new(data.as_bytes()).ok()?;
-	let width = code.width();
-	let side = (width + 2 * QUIET_ZONE) as u64;
+	let Symbol { side, path } = symbol(data)?;
+	let side = side as u64;
 	let pixels = side * SCALE as u64;
-	let path = Html::join(
-		code.to_colors()
-			.iter()
-			.enumerate()
-			.filter(|(_, color)| **color == Color::Dark)
-			.map(|(index, _)| {
-				let x = (index % width + QUIET_ZONE) as u64;
-				let y = (index / width + QUIET_ZONE) as u64;
-				Html::fill("M{} {}h1v1h-1z", &[&x, &y])
-			}),
-	);
 	Some(Html::fill(
 		"<svg class=\"qr\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" \
 		 width=\"{}\" height=\"{}\" shape-rendering=\"crispEdges\" role=\"img\" \

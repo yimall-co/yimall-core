@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | `ready` (aprobada el 2026-12-06) |
+| Estado | `draft` (aprobada el 2026-12-06; bloqueada por OQ-017) |
 | SPEC | [SPEC.md](../SPEC.md) |
 | Requisitos cubiertos | FR-017, FR-018, FR-019, BR-010 |
 | Depende de | [US-006](US-006-view-and-edit-profile.md) |
@@ -80,14 +80,14 @@ Pantalla «Mi cuenta», opción de cambiar o quitar la foto.
 
 ## Preguntas abiertas
 
-- ninguna
+- OQ-017: qué almacenamiento de objetos guarda las fotos y cómo se garantiza su eliminación. Bloquea FR-017 a FR-019.
 
 ## Verificación INVEST
 
 - [x] **Independiente** — sus dependencias están listadas.
 - [x] **Negociable** — describe la necesidad, no la implementación.
 - [x] **Valiosa** — aporta el beneficio descrito al actor.
-- [x] **Estimable** — reglas y límites definidos.
+- [ ] **Estimable** — falta el almacenamiento (OQ-017).
 - [x] **Pequeña** — cabe en una iteración.
 - [x] **Comprobable** — cada criterio se verifica con pruebas, inspección, análisis o demostración.
 
@@ -95,7 +95,7 @@ Pantalla «Mi cuenta», opción de cambiar o quitar la foto.
 
 - [x] Traza a ≥1 requisito del SPEC y todos existen en el SPEC.
 - [x] Los criterios de aceptación cubren el camino feliz, las alternativas y los errores o casos límite.
-- [x] Ninguna pregunta abierta bloquea esta historia.
+- [ ] Ninguna pregunta abierta bloquea esta historia (OQ-017).
 - [x] Las dependencias están identificadas.
 - [x] Aprobada por el usuario o responsable de producto (2026-12-06).
 

@@ -121,7 +121,7 @@ fn subject(sub: &authz::Subject) -> Result<Subject, AccessError> {
 
 #[async_trait]
 impl AccessControl for AuthorizationAccess {
-	async fn user(&self, authorization: Option<&str>) -> Result<Subject, AccessError> {
+	async fn user(&self, authorization: Option<&str>) -> Result<(Subject, ClientId), AccessError> {
 		let token = authorization
 			.and_then(bearer_token)
 			.ok_or(AccessError::Unauthenticated)?;
@@ -134,7 +134,10 @@ impl AccessControl for AuthorizationAccess {
 			.filter(|active| active.audience.contains(&active.issuer))
 			.ok_or(AccessError::Unauthenticated)?;
 		match &active.subject {
-			TokenSubject::User(sub) => subject(sub),
+			TokenSubject::User(sub) => Ok((
+				subject(sub)?,
+				ClientId::parse(active.client_id.as_str()).map_err(|_| AccessError::Unavailable)?,
+			)),
 			// `client_credentials`: there is no user behind it.
 			TokenSubject::Client(_) => Err(AccessError::Unauthenticated),
 		}

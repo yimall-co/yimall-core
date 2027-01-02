@@ -385,6 +385,7 @@ async fn a_password_recovery_publishes_the_password_change(h: FlowHarness) {
 		})
 		.await
 		.expect("code requested");
+	h.recovery.finish_deliveries().await;
 	let started = h
 		.recovery
 		.verify_code(CodeCommand {

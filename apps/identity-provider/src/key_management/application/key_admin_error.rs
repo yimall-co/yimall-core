@@ -44,6 +44,9 @@ impl From<AdminAuthError> for KeyAdminError {
 			AdminAuthError::Unauthenticated => Self::Unauthenticated,
 			AdminAuthError::Forbidden => Self::Forbidden,
 			AdminAuthError::InsufficientUserAuthentication => Self::InsufficientUserAuthentication,
+			AdminAuthError::Unavailable => Self::Unavailable(DomainError::unavailable(
+				"no se pudo comprobar al administrador",
+			)),
 		}
 	}
 }
