@@ -20,7 +20,7 @@ const get = (path, headers = {}) =>
 			.end();
 	});
 
-for (const path of ["/authorize", "/authn/csrf", "/accounts/me", "/consent/interactions/r1", "/account/callback", "/accounts", "/consent/grants"]) {
+for (const path of ["/", "/authorize", "/authn/csrf", "/accounts/me", "/consent/interactions/r1", "/account/callback", "/accounts", "/consent/grants"]) {
 	const { body } = await get(path);
 	assert.match(body, new RegExp(`^engine GET ${path} `), path);
 }

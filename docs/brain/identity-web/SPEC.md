@@ -6,7 +6,7 @@
 | Versión | 1.4.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
-| Relacionado | [README de identity-web](README.md), [ADR-006](../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), [ADR de identity-web](../../adr/identity-web/README.md), [SPEC de authentication](../identity-provider/authentication/SPEC.md) v0.14.1, [SPEC de consent-and-grants](../identity-provider/consent-and-grants/SPEC.md) v0.5.1, [SPEC de identity-and-accounts](../identity-provider/identity-and-accounts/SPEC.md) v0.13.1, [SPEC de audit-and-security](../identity-provider/audit-and-security/SPEC.md) v0.5.1, [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
+| Relacionado | [README de identity-web](README.md), [ADR-006](../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), [ADR de identity-web](../../adr/identity-web/README.md), [SPEC de authentication](../identity-provider/authentication/SPEC.md) v0.14.1, [SPEC de consent-and-grants](../identity-provider/consent-and-grants/SPEC.md) v0.5.1, [SPEC de identity-and-accounts](../identity-provider/identity-and-accounts/SPEC.md) v0.14.0, [SPEC de audit-and-security](../identity-provider/audit-and-security/SPEC.md) v0.5.1, [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
 
 **Convenciones del documento.**
 

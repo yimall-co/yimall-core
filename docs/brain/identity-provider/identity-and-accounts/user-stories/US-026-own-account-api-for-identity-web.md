@@ -4,7 +4,7 @@
 |---|---|
 | Estado | `ready` (aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-136, FR-137, FR-138, FR-139, FR-140, FR-141, FR-142, FR-143, BR-036 |
+| Requisitos cubiertos | FR-136, FR-137, FR-138, FR-139, FR-140, FR-141, FR-142, FR-143, FR-144, BR-036 |
 | Depende de | [US-006](US-006-view-and-edit-profile.md) a [US-009](US-009-delete-and-restore-own-account.md) |
 
 ## Historia
@@ -81,6 +81,11 @@ Característica: API de la cuenta propia
 		Cuando se pide una página anterior directamente al servicio
 		Entonces no responde HTML
 		Y el retorno del flujo sigue funcionando
+
+	@FR-144
+	Escenario: Abrir la raíz del emisor
+		Cuando el navegador abre "/", con o sin sesión
+		Entonces el servicio lo lleva a "/account"
 ```
 
 ## Reglas de negocio aplicadas

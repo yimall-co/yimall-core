@@ -3,9 +3,9 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.13.1 |
+| Versión | 0.14.0 |
 | Responsable | `briancastro-bc` |
-| Última actualización | 2027-01-01 |
+| Última actualización | 2027-01-02 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authentication](../authentication/SPEC.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
 
 **Convenciones del documento.**
@@ -351,6 +351,7 @@ Pantallas de `identity-web`, en español y WCAG 2.2 AA; su comportamiento está 
 | FR-141 | Cuando `identity-web` envíe el código del enlace de cancelación con la confirmación del usuario, el servicio de cuentas deberá aplicar FR-032 y FR-033 sin exigir sesión. | BR-014; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
 | FR-142 | El servicio de cuentas deberá entregar sin sesión las versiones vigentes de los términos y de la política de datos, con sus URL. | BR-015; el registro las enlaza; derivado de ADR-006, aprobado por el usuario el 2027-01-01. | prueba |
 | FR-143 | Cuando el responsable apruebe el retiro de las pantallas HTML (FR-065 de `identity-web`), el servicio de cuentas deberá dejar de servirlas y conservar sus API y el retorno del flujo. | derivado de ADR-006, aprobado por el usuario el 2027-01-01. | inspección |
+| FR-144 | Cuando el navegador abra la raíz del emisor (`/`), el servicio de cuentas deberá llevarlo a «Mi cuenta» (`/account`), que muestra la cuenta si hay sesión y, si no, inicia el flujo de FR-020. | FR-139; FR-044 de `identity-web`; Usuario, 2027-01-02. | prueba |
 
 ## 11. Reglas de negocio y flujos
 
@@ -780,6 +781,7 @@ sequenceDiagram
 | FR-141 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
 | FR-142 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
 | FR-143 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
+| FR-144 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
 | BR-036 | [US-026](user-stories/US-026-own-account-api-for-identity-web.md) | cubierto |
 
 ### Índice de propuestas
@@ -815,3 +817,4 @@ sequenceDiagram
 | 0.12.0 | 2027-01-01 | Definiciones previas a «Mi cuenta» (Usuario, 2027-01-01): añadidos FR-131 a FR-135 y BR-035 (sesión atada a la de `authentication`; sección «Aplicaciones con acceso»). Añadida OQ-017: las fotos irán a un almacenamiento de objetos por definir ([IDP-ADR-001](../../../adr/identity-provider/IDP-ADR-001-store-profile-pictures-in-an-object-store.md), Propuesto); bloquea FR-017 a FR-019 y US-005, que pasa a `draft`. | Usuario y Claude |
 | 0.13.0 | 2027-01-01 | Las pantallas pasan a `identity-web` ([ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), Propuesto): añadidos FR-136 a FR-143, BR-036 y US-026 (API de la cuenta propia); modificadas NFR-010 y NFR-011; NFR-009 se traslada y NFR-012 se retira. US-024 vuelve a `draft` hasta su re-aprobación. Pendiente de aprobación. | Usuario y Claude |
 | 0.13.1 | 2027-01-01 | El usuario aprueba los cambios de v0.13.0; US-026 y US-024 pasan a `ready` (Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |
+| 0.14.0 | 2027-01-02 | Pedido del usuario: añadido FR-144 (la raíz del emisor lleva a «Mi cuenta») y su escenario en US-026 | Usuario y Claude |

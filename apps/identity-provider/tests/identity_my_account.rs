@@ -445,6 +445,20 @@ mod flows {
 		assert!(!page.text.contains(ANA));
 	}
 
+	// @FR-144: with or without a session, «Mi cuenta» decides what follows
+	pub async fn the_root_leads_to_the_account(s: Site) {
+		let stranger = s.send(Method::GET, "/", &[], String::new()).await;
+		stranger.goes("/account");
+		assert!(stranger.cookies.is_empty(), "{:?}", stranger.cookies);
+		// Nothing of the query goes along: it is not an open redirect.
+		let uri = "/?target=https://otro.example";
+		s.send(Method::GET, uri, &[], String::new())
+			.await
+			.goes("/account");
+		let (_, session) = s.ana().await;
+		s.get(&session, "/").await.goes("/account");
+	}
+
 	// @FR-131 @NFR-011: the interface tells it, and nothing repeats by itself
 	pub async fn a_sign_in_that_does_not_finish_ends_in_its_screen(s: Site) {
 		const FAILED: &str = "/account/sign-in-failed";
@@ -1004,6 +1018,7 @@ macro_rules! flow_tests {
 
 flow_tests!(
 	without_a_session_nothing_is_shown,
+	the_root_leads_to_the_account,
 	a_sign_in_that_does_not_finish_ends_in_its_screen,
 	a_person_sees_and_edits_only_their_data,
 	an_invalid_or_taken_value_changes_nothing,
