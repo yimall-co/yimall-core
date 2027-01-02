@@ -105,7 +105,13 @@ Para enviar correos reales con Docker, define `IDP_SMTP_URL` e `IDP_SMTP_FROM` e
 docker compose -f docker-compose.yaml -f docker-compose.smtp.yaml up -d --wait server
 ```
 
-En Render, las IP de salida se comparten entre todos los servicios de la región: autorizarlas dejaría enviar como el dominio a cualquiera de ellos. Hace falta una IP dedicada u otro modo de autenticarse.
+En Render, las IP de salida se comparten entre todos los servicios de la región: autorizarlas dejaría enviar como el dominio a cualquiera de ellos. Ahí se usa la misma retransmisión con usuario y contraseña de aplicación:
+
+```bash
+IDP_SMTP_URL=smtp://persona%40ejemplo.co:CLAVE@smtp-relay.gmail.com:587/ejemplo.co?tls=required
+```
+
+En la regla de Google, activa *Require SMTP Authentication* y desactiva *Only accept mail from the specified IP addresses*: con ella activa, Render recibe un 550 aunque las credenciales sean correctas. `python scripts/test_smtp.py` prueba las credenciales y muestra la respuesta completa del servidor, pero desde la IP de tu equipo.
 
 ### Probar OpenID Connect y OAuth 2.0 completos
 

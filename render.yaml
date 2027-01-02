@@ -83,4 +83,4 @@ services:
       - key: IDP_TRUSTED_PROXIES
         value: 10.0.0.0/8
       - key: IDP_SMTP_FROM
-        value: Yimall <no-responder@yimall.co>
+        value: Yimall <access@yimall.co>
