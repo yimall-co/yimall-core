@@ -633,3 +633,143 @@ async fn only_the_documented_methods_act() {
 	assert!(s.w.grant(ANA, APP).await.is_some());
 	assert_eq!(s.w.result("one").await, ConsentStatus::Undecided);
 }
+
+// US-014: the same consent in JSON, for `identity-web`.
+
+impl Site {
+	async fn interaction(&self, name: &str) -> Reply {
+		self.send(Method::GET, &interaction(name), &[], "").await
+	}
+
+	async fn answer(&self, name: &str, csrf: &str, body: Value) -> Reply {
+		self.send(
+			Method::POST,
+			&interaction(name),
+			&[
+				("origin", ORIGIN),
+				("content-type", "application/json"),
+				("cookie", &format!("{CSRF_COOKIE}={csrf}")),
+				("x-csrf-token", csrf),
+			],
+			&body.to_string(),
+		)
+		.await
+	}
+}
+
+fn interaction(name: &str) -> String {
+	format!("/consent/interactions/{}", request_id(name))
+}
+
+// FR-058
+#[tokio::test]
+async fn the_api_gives_what_is_left_to_accept() {
+	let s = site();
+	s.w.clients.change(APP, |c| {
+		c.client_uri = Some("https://app.example/".into());
+		c.policy_uri = Some("javascript:alert(1)".into());
+	});
+	s.w.request("one", ANA, APP, permissions("openid profile", ""), true);
+	let reply = s.interaction("one").await;
+	assert_eq!(reply.status, StatusCode::OK);
+	assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
+	let view = reply.json();
+	assert_eq!(view["action"], "consent");
+	assert_eq!(view["client"]["name"], "App app-a");
+	assert_eq!(view["client"]["logo_uri"], "https://app.example/logo.png");
+	assert_eq!(view["client"]["client_uri"], "https://app.example/");
+	assert!(view["client"]["policy_uri"].is_null(), "not a link");
+	assert_eq!(
+		view["permissions"],
+		json!([
+			"identificación con tu cuenta de Yimall",
+			"acceso a tu perfil: nombre, nombre de usuario y fecha de nacimiento",
+		])
+	);
+	let cookie = reply.header(header::SET_COOKIE);
+	assert!(cookie.starts_with(&format!(
+		"{CSRF_COOKIE}={};",
+		view["csrf_token"].as_str().unwrap()
+	)));
+	assert!(s.w.audit().await.is_empty(), "looking changes nothing");
+}
+
+// FR-059
+#[tokio::test]
+async fn the_api_records_the_decision_and_says_where_to_go() {
+	for (decision, status) in [("accept", true), ("reject", false)] {
+		let s = site();
+		s.w.request("one", ANA, APP, permissions("openid", ""), true);
+		let view = s.interaction("one").await.json();
+		let csrf = view["csrf_token"].as_str().unwrap();
+		let body = json!({"decision": decision, "shown_to": view["shown_to"]});
+		let reply = s.answer("one", csrf, body.clone()).await;
+		assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+		assert_eq!(reply.json()["action"], "return_to_authorization");
+		let location = reply.json()["location"].clone();
+		assert_eq!(location, format!("/back/{}", request_id("one")));
+		let result = s.w.result("one").await;
+		assert_ne!(result, ConsentStatus::Undecided);
+		assert_eq!(result == ConsentStatus::Rejected, !status);
+		// Already decided: reading it or answering again only goes back.
+		assert_eq!(s.interaction("one").await.json()["location"], location);
+		s.answer("one", csrf, body).await;
+		assert_eq!(s.w.result("one").await, result);
+	}
+}
+
+// FR-060, NFR-007
+#[tokio::test]
+async fn the_api_refuses_without_telling_the_cause() {
+	let s = site();
+	s.w.request("one", ANA, APP, permissions("openid", ""), true);
+	let view = s.interaction("one").await.json();
+	let csrf = view["csrf_token"].as_str().unwrap();
+	let other = s
+		.answer(
+			"one",
+			csrf,
+			json!({"decision": "accept", "shown_to": "another"}),
+		)
+		.await;
+	let unknown = s.interaction("nothing").await;
+	for reply in [&other, &unknown] {
+		assert_eq!(reply.status, StatusCode::NOT_FOUND);
+		let mut body = reply.json();
+		let id = body["correlation_id"].take();
+		assert_eq!(id.as_str().unwrap().len(), 32);
+		assert_eq!(body["error"], "not_found");
+		assert_eq!(body["error_description"], "la solicitud no está disponible");
+	}
+	let reasons: Vec<String> = s
+		.log
+		.0
+		.lock()
+		.unwrap()
+		.iter()
+		.map(|(_, why)| why.clone())
+		.collect();
+	assert_eq!(reasons, ["other_user", "unusable_request"]);
+
+	let accept = json!({"decision": "accept", "shown_to": view["shown_to"]});
+	let path = interaction("one");
+	let cookie = format!("{CSRF_COOKIE}={csrf}");
+	for (origin, token) in [(ORIGIN, ""), ("https://evil.example", csrf)] {
+		let headers = [
+			("origin", origin),
+			("content-type", "application/json"),
+			("cookie", cookie.as_str()),
+			("x-csrf-token", token),
+		];
+		let reply = s
+			.send(Method::POST, &path, &headers, &accept.to_string())
+			.await;
+		assert_eq!(reply.status, StatusCode::FORBIDDEN);
+		assert_eq!(reply.json()["error"], "csrf_invalid");
+	}
+	for bad in [json!({}), json!({"decision": "maybe", "shown_to": "x"})] {
+		let reply = s.answer("one", csrf, bad).await;
+		assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+	}
+	assert_eq!(s.w.result("one").await, ConsentStatus::Undecided);
+}

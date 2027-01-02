@@ -1,6 +1,7 @@
 //! HTTP adapter (decision C-02):
 //!
 //! - `GET`, `POST /consent/requests/{id}`: the consent screen
+//! - `GET`, `POST /consent/interactions/{id}`: the same in JSON, for `identity-web`
 //! - `GET  /consent/style.css`
 //! - `GET  /consent/grants`, `DELETE /consent/grants/{client_id}`: the user
 //! - `GET  /admin/consent/grants`,
@@ -12,6 +13,7 @@
 mod api;
 mod csrf;
 pub mod descriptions;
+mod interaction;
 mod markup;
 mod pages;
 mod request;
@@ -32,6 +34,7 @@ pub use descriptions::{DESCRIBED_CLAIMS, DESCRIBED_SCOPES};
 pub use state::{ConsentHttpState, OperationLog, StderrOperationLog};
 
 pub const SCREEN_PATH: &str = "/consent/requests/{id}";
+pub const INTERACTION_PATH: &str = "/consent/interactions/{id}";
 /// The only stylesheet: the content security policy forbids inline styles.
 pub const STYLESHEET_PATH: &str = "/consent/style.css";
 pub const USER_GRANTS_PATH: &str = "/consent/grants";
@@ -45,6 +48,10 @@ const MAX_BODY_BYTES: usize = 4 * 1024;
 pub fn build_router(state: ConsentHttpState) -> Router {
 	Router::new()
 		.route(SCREEN_PATH, get(screen::show).post(screen::decide))
+		.route(
+			INTERACTION_PATH,
+			get(interaction::read).post(interaction::decide),
+		)
 		.route(USER_GRANTS_PATH, get(api::list_own))
 		.route("/consent/grants/{client_id}", delete(api::revoke_own))
 		.route(ADMIN_GRANTS_PATH, get(api::list_any))
