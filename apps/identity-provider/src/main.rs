@@ -4,8 +4,10 @@
 
 use std::process::ExitCode;
 
-use identity_provider::app::{grant_first_admin, serve};
-use identity_provider::client_registry::infrastructure::config::AppConfig;
+use identity_provider::app::{LogConfig, check_database_url, grant_first_admin, init_logs, serve};
+use identity_provider::client_registry::infrastructure::config::{
+	AppConfig, ContextDatabases, DatabaseContext,
+};
 
 const USAGE: &str = "uso: identity-provider [grant-first-admin <correo>]";
 
@@ -17,6 +19,11 @@ async fn main() -> ExitCode {
 		&& !error.not_found()
 	{
 		eprintln!("identity-provider: no se pudo leer .env.local: {error}");
+		return ExitCode::FAILURE;
+	}
+	let logs = LogConfig::from_lookup(|name| std::env::var(name).ok()).and_then(init_logs);
+	if let Err(error) = logs {
+		eprintln!("identity-provider: {error}");
 		return ExitCode::FAILURE;
 	}
 	let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -31,14 +38,14 @@ async fn main() -> ExitCode {
 	let config = match AppConfig::from_env() {
 		Ok(config) => config,
 		Err(error) => {
-			eprintln!("identity-provider: configuración inválida: {error}");
+			tracing::error!("configuración inválida: {error}");
 			return ExitCode::FAILURE;
 		}
 	};
 	match serve(config).await {
 		Ok(()) => ExitCode::SUCCESS,
 		Err(error) => {
-			eprintln!("identity-provider: {error}");
+			tracing::error!("el servicio terminó: {error}");
 			ExitCode::FAILURE
 		}
 	}
@@ -46,9 +53,25 @@ async fn main() -> ExitCode {
 
 /// No necesita el resto de la configuración (TLS, emisor): solo la base.
 async fn first_admin(email: &str) -> ExitCode {
-	let database_url = std::env::var("IDP_DATABASE_URL")
-		.ok()
-		.filter(|url| !url.trim().is_empty());
+	let lookup = |name: &str| std::env::var(name).ok();
+	let databases = match ContextDatabases::from_lookup(lookup) {
+		Ok(databases) => databases,
+		Err(error) => {
+			eprintln!("identity-provider: configuración inválida: {error}");
+			return ExitCode::FAILURE;
+		}
+	};
+	let database_url = databases
+		.url_of(DatabaseContext::IdentityAndAccounts)
+		.map(str::to_owned)
+		.or_else(|| lookup("IDP_DATABASE_URL").filter(|url| !url.trim().is_empty()));
+	if let Some(Err(error)) = database_url
+		.as_deref()
+		.map(|url| check_database_url(url, lookup))
+	{
+		eprintln!("identity-provider: {error}");
+		return ExitCode::FAILURE;
+	}
 	match grant_first_admin(database_url.as_deref(), email).await {
 		Ok(sub) => {
 			println!("identity-provider: la cuenta {sub} es el primer administrador");

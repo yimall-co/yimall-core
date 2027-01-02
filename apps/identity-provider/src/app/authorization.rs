@@ -65,6 +65,7 @@ use crate::authorization::interface::http::{
 use crate::client_registry::application::ports::JwksFetcher;
 use crate::client_registry::application::{LookupClient, VerifyClientSecret};
 use crate::client_registry::infrastructure::authorization_acl as registry_acl;
+use crate::client_registry::infrastructure::config::{AppConfig, DatabaseContext};
 use crate::consent_and_grants::infrastructure::acl::AuthorizationAccess;
 use crate::consent_and_grants::infrastructure::postgres::StorageInitError as ConsentStorageInitError;
 use crate::identity_and_accounts::infrastructure::account_pages_acl::{
@@ -179,7 +180,7 @@ impl Authorization {
 	/// tokens, so it must be called **before** any subscriber of the central
 	/// copy is registered.
 	pub async fn from_config(
-		config: &crate::client_registry::infrastructure::config::AppConfig,
+		config: &AppConfig,
 		registry: &Adapters,
 		audit: &mut AuditSecurity,
 		lookup: impl Fn(&str) -> Option<String>,
@@ -187,22 +188,30 @@ impl Authorization {
 		let Some((catalog, interval)) = Self::settings(&lookup)? else {
 			return Ok(None);
 		};
-		let (storage, consent) = match config.database_url.as_deref() {
-			Some(url) => {
-				let pool = postgres::connect_pool_from_url(url, PoolSettings::default())
+		let (storage, consent) = match (
+			config.database_url_of(DatabaseContext::Authorization),
+			config.database_url_of(DatabaseContext::ConsentAndGrants),
+		) {
+			(Some(url), Some(consent_url)) => {
+				let max_size = config.context_databases.pool_size;
+				let settings = PoolSettings {
+					max_size,
+					..PoolSettings::default()
+				};
+				let pool = postgres::connect_pool_from_url(url, settings)
 					.await
 					.map_err(AuthorizationInitError::Storage)?;
 				postgres::migrate(&pool)
 					.await
 					.map_err(AuthorizationInitError::Storage)?;
-				let consent = ConsentStorage::postgres(url)
+				let consent = ConsentStorage::postgres(consent_url, max_size)
 					.await
 					.map_err(AuthorizationInitError::ConsentStorage)?;
 				(Storage::postgres(pool), consent)
 			}
-			None => {
-				eprintln!(
-					"identity-provider: authorization y consent-and-grants con \
+			_ => {
+				tracing::warn!(
+					"authorization y consent-and-grants con \
 					 almacenamiento volátil: solo desarrollo (sin IDP_DATABASE_URL los tokens, \
 					 las concesiones y su auditoría se pierden al reiniciar)"
 				);

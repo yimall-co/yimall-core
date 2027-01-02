@@ -288,6 +288,7 @@ fn app_config() -> AppConfig {
 		admin_token: Some(TOKEN.to_owned()),
 		max_body_bytes: 64 * 1024,
 		database_url: None,
+		context_databases: Default::default(),
 	}
 }
 

@@ -174,3 +174,40 @@ fn nfr003_debug_redacts_the_database_url() {
 	assert!(shown.contains("database_url"));
 	assert!(shown.contains("<redacted>"));
 }
+
+// ADR-002: cada contexto usa la URL de su rol; sin ella, la general
+#[test]
+fn adr002_each_context_can_have_its_own_database_role() {
+	let mut vars = minimal();
+	vars.insert("IDP_DATABASE_URL", "postgres://shared@db/yimall");
+	vars.insert(
+		"IDP_DATABASE_URL_AUTHENTICATION",
+		"postgres://authn@db/yimall",
+	);
+	vars.insert("IDP_DATABASE_URL_AUTHORIZATION", "");
+	let config = load(&vars).unwrap();
+	let url_of = |context| config.database_url_of(context).unwrap();
+	assert_eq!(
+		url_of(DatabaseContext::Authentication),
+		"postgres://authn@db/yimall"
+	);
+	assert_eq!(
+		url_of(DatabaseContext::Authorization),
+		"postgres://shared@db/yimall"
+	);
+	vars.insert("IDP_DATABASE_URL_AUTHORIZATION", "mysql://clave@db");
+	let error = load(&vars).err().unwrap().to_string();
+	assert!(error.contains("IDP_DATABASE_URL_AUTHORIZATION") && !error.contains("clave"));
+}
+
+#[test]
+fn the_pool_size_per_context_is_bounded() {
+	let mut vars = minimal();
+	assert_eq!(load(&vars).unwrap().context_databases.pool_size, 10);
+	vars.insert("IDP_DATABASE_POOL_SIZE", "5");
+	assert_eq!(load(&vars).unwrap().context_databases.pool_size, 5);
+	for invalid in ["0", "101", "muchas"] {
+		vars.insert("IDP_DATABASE_POOL_SIZE", invalid);
+		assert!(load(&vars).is_err(), "{invalid}");
+	}
+}

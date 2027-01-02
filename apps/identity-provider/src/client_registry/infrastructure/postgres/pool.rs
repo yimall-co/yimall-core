@@ -55,6 +55,11 @@ impl PgPool {
 		&self.schema
 	}
 
+	/// Si la base contesta (OP-004 de la especificación general).
+	pub async fn ping(&self) -> bool {
+		self.db.ping().await.is_ok()
+	}
+
 	pub(super) fn db(&self) -> &DatabaseConnection {
 		&self.db
 	}
