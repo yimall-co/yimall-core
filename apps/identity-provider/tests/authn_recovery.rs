@@ -27,7 +27,7 @@ use identity_provider::authentication::application::ports::{
 };
 use identity_provider::authentication::application::{
 	CodeCommand, PasswordCommand, Recovered, RecoveryContext, RecoveryContinuation, RecoveryError,
-	RecoveryRequest, RecoveryStarted, RecoveryStep, SecondFactorKind,
+	RecoveryRequest, RecoveryStarted, RecoveryStep, SecondFactorKind, StepError,
 };
 use identity_provider::authentication::domain::{
 	Acr, AttemptKey, BrowserId, CloseCause, CodeHash, CodePurpose, EmailCode, EmailCodeRepository,
@@ -76,6 +76,9 @@ flow_tests!(
 	the_send_limit_is_not_revealed_and_sends_nothing,
 	the_send_limit_is_shared_with_the_other_purposes,
 	a_mail_failure_is_not_revealed_and_leaves_no_valid_code,
+	a_slow_mail_provider_does_not_tell_which_accounts_exist,
+	a_password_recovery_discards_the_logins_halfway,
+	a_password_change_discards_the_recoveries_halfway,
 	the_first_step_needs_a_live_request_and_a_reachable_identity,
 	the_right_code_opens_the_recovery_at_the_new_password,
 	the_right_code_of_an_account_with_a_factor_asks_the_second_factor,
@@ -151,7 +154,9 @@ async fn ask(h: &FlowHarness, request: &PendingRequestId, who: &str) -> Result<(
 			identifier: who.to_owned(),
 			context: context(IP),
 		})
-		.await
+		.await?;
+	h.recovery.finish_deliveries().await;
+	Ok(())
 }
 
 fn verify_command(
@@ -373,6 +378,81 @@ async fn the_send_limit_is_shared_with_the_other_purposes(h: FlowHarness) {
 	// another account is independent
 	assert_eq!(ask(&h, &request, LUIS).await, Ok(()));
 	assert_eq!(recovery_mails(&h, LUIS), 1);
+}
+
+// FR-059, BR-012: the answer does not wait for the email provider, whose delay
+// would tell an account that exists from one that does not
+async fn a_slow_mail_provider_does_not_tell_which_accounts_exist(h: FlowHarness) {
+	h.mail_delay.store(1_500, Ordering::SeqCst);
+	for who in [ANA, "nadie@yimall.co"] {
+		let request = new_request(&h);
+		let started = std::time::Instant::now();
+		let request = RecoveryRequest {
+			request_id: request,
+			identifier: who.to_owned(),
+			context: context(IP),
+		};
+		assert_eq!(h.recovery.request_code(request).await, Ok(()));
+		assert!(
+			started.elapsed() < Duration::from_millis(1_000),
+			"{who}: {:?}",
+			started.elapsed()
+		);
+	}
+	// the one that exists gets its mail all the same
+	h.recovery.finish_deliveries().await;
+	assert_eq!((recovery_mails(&h, ANA), all_mails(&h)), (1, 1));
+}
+
+// BR-013: who had passed the old password cannot finish with the second factor
+async fn a_password_recovery_discards_the_logins_halfway(h: FlowHarness) {
+	eva(&h, &[FactorKind::Totp]);
+	let (attacker, victim) = (browser(), browser());
+	let halfway = new_request(&h);
+	let handle = h
+		.password_step(&halfway, EVA, EVA_PASSWORD, &attacker)
+		.await;
+	let login = h.step(&halfway, &handle, &attacker);
+
+	let request = new_request(&h);
+	ask(&h, &request, EVA).await.unwrap();
+	let raw = h.last_code(EVA);
+	let started = verify(&h, &request, EVA, &raw, &victim).await.unwrap();
+	let ctx = h.recovery_step(&request, &started.handle, &victim);
+	h.recovery
+		.verify_second_factor(&ctx, SecondFactorKind::Totp, &code(TOTP_CODE))
+		.await
+		.unwrap();
+	h.recovery
+		.set_password(&ctx, password(NEW_PASSWORD))
+		.await
+		.unwrap();
+
+	assert_eq!(
+		h.second_factor
+			.verify(&login, SecondFactorKind::Totp, &code(TOTP_CODE))
+			.await
+			.unwrap_err(),
+		StepError::PendingInvalid
+	);
+}
+
+// The owner changed the password meanwhile: a recovery that already passed its
+// code does not replace it
+async fn a_password_change_discards_the_recoveries_halfway(h: FlowHarness) {
+	let browser = browser();
+	let request = new_request(&h);
+	ask(&h, &request, ANA).await.unwrap();
+	let raw = h.last_code(ANA);
+	let started = verify(&h, &request, ANA, &raw, &browser).await.unwrap();
+	h.advance(1);
+	h.identity.password_changed(ANA, h.now());
+	let ctx = h.recovery_step(&request, &started.handle, &browser);
+	assert!(matches!(
+		h.recovery.set_password(&ctx, password(NEW_PASSWORD)).await,
+		Err(RecoveryError::RecoveryInvalid)
+	));
+	assert!(h.identity.set_calls().is_empty());
 }
 
 // FR-059, FR-039: a refused mail looks like a sent one, and the code that never

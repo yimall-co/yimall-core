@@ -115,6 +115,7 @@ fn contexts(
 		admin_token: None,
 		max_body_bytes: 64 * 1024,
 		database_url: None,
+		context_databases: Default::default(),
 	};
 	let audit_config = AuditConfig::from_lookup(|_| None).unwrap();
 	let audit = AuditSecurity::in_memory(&config, &audit_config, ISSUER);

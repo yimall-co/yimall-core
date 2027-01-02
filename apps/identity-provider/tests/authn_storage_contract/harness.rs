@@ -79,6 +79,7 @@ struct FakeAccount {
 	backups: Vec<(String, bool)>,
 	totp_pending: bool,
 	backup_generated: bool,
+	password_changed_at: Option<Timestamp>,
 }
 
 /// `identity-and-accounts` as the flow sees it.
@@ -106,6 +107,8 @@ pub struct FakeIdentity {
 	set_calls: Mutex<Vec<String>>,
 	/// See [`FakeIdentity::deactivate_after_next_read`].
 	leaving: Mutex<Option<String>>,
+	/// See [`FakeIdentity::change_password_after_next_read`].
+	changing: Mutex<Option<(String, Timestamp)>>,
 	/// The fake `SetPassword` waits this long before answering (ms).
 	set_delay_millis: std::sync::atomic::AtomicU64,
 	/// The fake `SetPassword` answers `Unavailable` without changing anything.
@@ -146,6 +149,7 @@ impl FakeIdentity {
 				backups: Vec::new(),
 				totp_pending: false,
 				backup_generated: false,
+				password_changed_at: None,
 			},
 		);
 		sub
@@ -188,7 +192,21 @@ impl FakeIdentity {
 		*self.leaving.lock().unwrap_or_else(PoisonError::into_inner) = Some(normalize(email));
 	}
 
+	/// The password changes right after the next answer about an account.
+	pub fn change_password_after_next_read(&self, email: &str, at: Timestamp) {
+		*self.changing.lock().unwrap_or_else(PoisonError::into_inner) =
+			Some((normalize(email), at));
+	}
+
 	fn leave(&self) {
+		let changing = self
+			.changing
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.take();
+		if let Some((email, at)) = changing {
+			self.password_changed(&email, at);
+		}
 		let leaving = self
 			.leaving
 			.lock()
@@ -202,6 +220,13 @@ impl FakeIdentity {
 	pub fn set_state(&self, email: &str, state: FakeState) {
 		if let Some(account) = self.lock().get_mut(&normalize(email)) {
 			account.state = state;
+		}
+	}
+
+	/// The owner knows of a password change whose notice did not arrive yet.
+	pub fn password_changed(&self, email: &str, at: Timestamp) {
+		if let Some(account) = self.lock().get_mut(&normalize(email)) {
+			account.password_changed_at = Some(at);
 		}
 	}
 
@@ -341,6 +366,7 @@ impl AccountDirectory for FakeIdentity {
 				} else {
 					AccountStanding::Inactive
 				},
+				password_changed_at: account.password_changed_at,
 			});
 		self.leave();
 		Ok(found)

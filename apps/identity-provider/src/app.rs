@@ -10,17 +10,31 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum_server::Handle;
 use axum_server::tls_rustls::RustlsConfig;
 use thiserror::Error;
 
 mod authorization;
 mod consent;
+mod health;
+mod lifecycle;
+mod telemetry;
+
+use lifecycle::{TASKS_TIMEOUT, termination_signal};
 
 pub use authorization::{
 	AUTHORIZATION_MAINTENANCE_INTERVAL_VAR, Authorization, AuthorizationInitError,
 	DEFAULT_AUTHORIZATION_MAINTENANCE_INTERVAL,
 };
 pub use consent::ConsentAndGrants;
+pub use health::{InMemoryProbe, StorageProbe, health_router};
+pub use lifecycle::{
+	DEV_MODE_VAR, DRAIN_TIMEOUT, EnvironmentError, check_database_url, check_environment, drain_on,
+};
+pub use telemetry::{
+	LOG_FORMAT_VAR, LOG_LEVEL_VAR, LogConfig, LogError, LogFormat, init_logs, log_subscriber,
+	with_request_logs,
+};
 
 use crate::audit_and_security::application::{ClientLifecycleTypes, TransmitterMetadata};
 use crate::audit_and_security::domain::{OriginContext, TrustedProxies};
@@ -33,6 +47,7 @@ use crate::audit_and_security::infrastructure::{
 	DeferredSetSigner,
 };
 use crate::audit_and_security::interface::http as audit_http;
+use crate::authentication::application::EmailDeliveries;
 use crate::authentication::application::ports::Clock as AuthnClock;
 use crate::authentication::infrastructure::memory::InMemoryAuthorization;
 use crate::authentication::infrastructure::postgres::{
@@ -60,7 +75,7 @@ use crate::client_registry::application::{
 };
 use crate::client_registry::infrastructure::NoopEventPublisher;
 use crate::client_registry::infrastructure::admin_auth::StaticTokenAdminAuthenticator;
-use crate::client_registry::infrastructure::config::AppConfig;
+use crate::client_registry::infrastructure::config::{AppConfig, DatabaseContext};
 use crate::client_registry::infrastructure::crypto::{
 	OsSecretGenerator, Sha256SecretHasher, SystemClock,
 };
@@ -143,6 +158,8 @@ pub struct Adapters {
 	/// Suscriptores del *outbox*, registrados de forma estática por tipo de
 	/// evento al arranque (ADR-004).
 	pub subscribers: SubscriberRegistry,
+	/// Lo que consulta `/health/ready` (OP-004).
+	pub storage_probe: Arc<dyn StorageProbe>,
 }
 
 impl Adapters {
@@ -152,7 +169,13 @@ impl Adapters {
 	pub fn in_memory(config: &AppConfig) -> Self {
 		let store = InMemoryStore::new();
 		let outbox = Arc::new(store.outbox());
-		Self::with_storage(config, Arc::new(store.clone()), Arc::new(store), outbox)
+		Self::with_storage(
+			config,
+			Arc::new(store.clone()),
+			Arc::new(store),
+			outbox,
+			Arc::new(InMemoryProbe),
+		)
 	}
 
 	/// Almacenamiento en PostgreSQL sobre un pool ya abierto (y migrado).
@@ -161,7 +184,8 @@ impl Adapters {
 			config,
 			Arc::new(PostgresUnitOfWork::new(pool.clone())),
 			Arc::new(PostgresClientQueries::new(pool.clone())),
-			Arc::new(PostgresOutboxStore::new(pool)),
+			Arc::new(PostgresOutboxStore::new(pool.clone())),
+			Arc::new(pool),
 		)
 	}
 
@@ -171,7 +195,11 @@ impl Adapters {
 	/// memoria en silencio). Sin ella usa memoria y lo avisa por stderr.
 	///
 	pub async fn from_config(config: &AppConfig) -> Result<Self, StorageInitError> {
-		Self::from_config_with(config, PoolSettings::default()).await
+		let settings = PoolSettings {
+			max_size: config.context_databases.pool_size,
+			..PoolSettings::default()
+		};
+		Self::from_config_with(config, settings).await
 	}
 
 	/// Como [`Adapters::from_config`] con los parámetros del pool dados.
@@ -179,15 +207,15 @@ impl Adapters {
 		config: &AppConfig,
 		settings: PoolSettings,
 	) -> Result<Self, StorageInitError> {
-		match config.database_url.as_deref() {
+		match config.database_url_of(DatabaseContext::ClientRegistry) {
 			Some(url) => {
 				let pool = connect_pool_from_url(url, settings).await?;
 				migrate(&pool).await?;
 				Ok(Self::postgres(config, pool))
 			}
 			None => {
-				eprintln!(
-					"identity-provider: almacenamiento volátil: solo desarrollo \
+				tracing::warn!(
+					"almacenamiento volátil: solo desarrollo \
 					 (sin IDP_DATABASE_URL los datos se pierden al reiniciar)"
 				);
 				Ok(Self::in_memory(config))
@@ -211,6 +239,7 @@ impl Adapters {
 		unit_of_work: Arc<dyn UnitOfWork>,
 		queries: Arc<dyn ClientQueries>,
 		outbox: Arc<dyn OutboxStore>,
+		storage_probe: Arc<dyn StorageProbe>,
 	) -> Self {
 		Self {
 			unit_of_work,
@@ -226,6 +255,7 @@ impl Adapters {
 			algorithm_catalog: Arc::new(InProcessAlgorithmCatalog::default()),
 			outbox,
 			subscribers: SubscriberRegistry::new(),
+			storage_probe,
 		}
 	}
 }
@@ -296,11 +326,16 @@ impl KeyManagementAdapters {
 		config: &AppConfig,
 		key_config: &KeyManagementConfig,
 	) -> Result<Self, key_postgres::StorageInitError> {
-		match config.database_url.as_deref() {
+		match config.database_url_of(DatabaseContext::KeyManagement) {
 			Some(url) => {
-				let pool =
-					key_postgres::connect_pool_from_url(url, key_postgres::PoolSettings::default())
-						.await?;
+				let pool = key_postgres::connect_pool_from_url(
+					url,
+					key_postgres::PoolSettings {
+						max_size: config.context_databases.pool_size,
+						..key_postgres::PoolSettings::default()
+					},
+				)
+				.await?;
 				key_postgres::migrate(&pool).await?;
 				Ok(
 					Self::postgres(key_config, pool)
@@ -308,8 +343,8 @@ impl KeyManagementAdapters {
 				)
 			}
 			None => {
-				eprintln!(
-					"identity-provider: key-management con almacenamiento volátil: solo \
+				tracing::warn!(
+					"key-management con almacenamiento volátil: solo \
 					 desarrollo (sin IDP_DATABASE_URL las claves se pierden al reiniciar)"
 				);
 				Ok(Self::in_memory(key_config).with_admin_token(config.admin_token.as_deref()))
@@ -368,14 +403,20 @@ impl AuditSecurity {
 		audit_config: &AuditConfig,
 		issuer: &str,
 	) -> Result<Self, AuditStorageInitError> {
-		let storage = match config.database_url.as_deref() {
+		let storage = match config.database_url_of(DatabaseContext::AuditAndSecurity) {
 			Some(url) => {
-				AuditAdapters::connect_postgres(url, audit_postgres::PoolSettings::default())
-					.await?
+				AuditAdapters::connect_postgres(
+					url,
+					audit_postgres::PoolSettings {
+						max_size: config.context_databases.pool_size,
+						..audit_postgres::PoolSettings::default()
+					},
+				)
+				.await?
 			}
 			None => {
-				eprintln!(
-					"identity-provider: audit-and-security con almacenamiento volátil: solo \
+				tracing::warn!(
+					"audit-and-security con almacenamiento volátil: solo \
 					 desarrollo (sin IDP_DATABASE_URL la copia central, las alertas y la \
 					 auditoría se pierden al reiniciar)"
 				);
@@ -497,15 +538,19 @@ impl IdentityAccounts {
 		audit: &AuditSecurity,
 		lookup: impl Fn(&str) -> Option<String> + Copy,
 	) -> Result<Self, IdentityInitError> {
-		let storage = match config.database_url.as_deref() {
-			Some(url) => {
-				IdentityAdapters::connect_postgres(url, identity_postgres::PoolSettings::default())
-					.await
-					.map_err(IdentityInitError::Storage)?
-			}
+		let storage = match config.database_url_of(DatabaseContext::IdentityAndAccounts) {
+			Some(url) => IdentityAdapters::connect_postgres(
+				url,
+				identity_postgres::PoolSettings {
+					max_size: config.context_databases.pool_size,
+					..identity_postgres::PoolSettings::default()
+				},
+			)
+			.await
+			.map_err(IdentityInitError::Storage)?,
 			None => {
-				eprintln!(
-					"identity-provider: identity-and-accounts con almacenamiento volátil: solo \
+				tracing::warn!(
+					"identity-and-accounts con almacenamiento volátil: solo \
 					 desarrollo (sin IDP_DATABASE_URL las cuentas y su auditoría se pierden al \
 					 reiniciar)"
 				);
@@ -704,16 +749,19 @@ impl Authentication {
 		issuer: &str,
 		lookup: impl Fn(&str) -> Option<String>,
 	) -> Result<Self, AuthnInitError> {
-		let storage = match config.database_url.as_deref() {
+		let storage = match config.database_url_of(DatabaseContext::Authentication) {
 			Some(url) => AuthenticationAdapters::connect_postgres(
 				url,
-				authn_postgres::PoolSettings::default(),
+				authn_postgres::PoolSettings {
+					max_size: config.context_databases.pool_size,
+					..authn_postgres::PoolSettings::default()
+				},
 			)
 			.await
 			.map_err(AuthnInitError::Storage)?,
 			None => {
-				eprintln!(
-					"identity-provider: authentication con almacenamiento volátil: solo \
+				tracing::warn!(
+					"authentication con almacenamiento volátil: solo \
 					 desarrollo (sin IDP_DATABASE_URL las sesiones y su auditoría se pierden al \
 					 reiniciar)"
 				);
@@ -822,6 +870,12 @@ impl Authentication {
 	/// [`RelayHandle::shutdown`] al apagar.
 	pub fn spawn_outbox_relay(&self, interval: Duration) -> RelayHandle {
 		spawn_relay(self.relay.clone(), interval)
+	}
+
+	/// Los correos que salen después de responder. Hay que esperarlos al
+	/// apagar: su código ya está guardado.
+	pub fn email_deliveries(&self) -> EmailDeliveries {
+		self.adapters.email_deliveries.clone()
 	}
 
 	/// Arranca el mantenimiento periódico de sesiones (FR-053). Hay que llamar
@@ -1391,6 +1445,12 @@ fn key_router(
 /// Fallo al arrancar o al servir.
 #[derive(Debug, Error)]
 pub enum ServeError {
+	/// Falta una dependencia obligatoria fuera de desarrollo (OP-001).
+	#[error("{0}")]
+	Environment(#[source] EnvironmentError),
+	/// No se pudo escuchar la señal de terminación.
+	#[error("no se pudo escuchar la señal de terminación: {0}")]
+	Signal(#[source] io::Error),
 	/// El certificado o la clave TLS no se pudieron leer o no son válidos.
 	#[error("no se pudo cargar el certificado o la clave TLS: {0}")]
 	Tls(#[source] io::Error),
@@ -1474,6 +1534,8 @@ pub fn behind_trusted_proxies(app: Router, proxies: TrustedProxies) -> Router {
 /// proveedor criptográfico `ring`. Sin certificado válido no arranca y no
 /// hay un puerto en claro. Los mensajes no incluyen secretos.
 pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
+	let terminated = termination_signal().map_err(ServeError::Signal)?;
+	check_environment(&config, |name| std::env::var(name).ok()).map_err(ServeError::Environment)?;
 	let tls = RustlsConfig::from_pem_file(&config.tls_cert_path, &config.tls_key_path)
 		.await
 		.map_err(ServeError::Tls)?;
@@ -1538,20 +1600,20 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		.await
 		.map_err(ServeError::Authentication)?;
 	if std::env::var(SMTP_URL_VAR).map_or(true, |url| url.trim().is_empty()) {
-		eprintln!(
-			"identity-provider: sin {SMTP_URL_VAR} los correos no se envían: los códigos y avisos \
+		tracing::warn!(
+			"sin {SMTP_URL_VAR} los correos no se envían: los códigos y avisos \
 			 no llegan a nadie (solo desarrollo)"
 		);
 	}
 	if authorization.is_some() && !audit_config.ssf_clients.is_empty() {
-		eprintln!(
-			"identity-provider: IDP_SSF_CLIENTS se ignora: con authorization habilitado los \
+		tracing::warn!(
+			"IDP_SSF_CLIENTS se ignora: con authorization habilitado los \
 			 receptores se autentican por introspección"
 		);
 	}
 	if authorization.is_some() && config.admin_token.is_some() {
-		eprintln!(
-			"identity-provider: IDP_ADMIN_TOKEN se ignora: con authorization habilitado la \
+		tracing::warn!(
+			"IDP_ADMIN_TOKEN se ignora: con authorization habilitado la \
 			 administración exige el access token de un administrador con mfa"
 		);
 	}
@@ -1570,6 +1632,7 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	identity.connect_account_notices(&authentication, authorization.as_ref());
 	identity.connect_leaked_passwords(&authentication);
 	let registry_relay = adapters.outbox_relay();
+	let health = health_router(adapters.storage_probe.clone());
 	let app = build_app_with_authorization(
 		&config,
 		adapters,
@@ -1579,8 +1642,11 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 		&identity,
 		&authentication,
 		authorization.as_ref(),
-	);
+	)
+	.merge(health);
 	let app = behind_trusted_proxies(app, audit_config.trusted_proxies.clone());
+	// La capa más externa: cubre también a las demás capas.
+	let app = with_request_logs(app);
 	// Programador de rotación (US-006, US-007): una tarea por instancia.
 	let rotation = key_management.spawn_rotation_scheduler(POLL_INTERVAL);
 	// Relay del outbox (ADR-004): una tarea por instancia.
@@ -1588,21 +1654,21 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 	let registry_relay = spawn_relay(registry_relay, OUTBOX_POLL_INTERVAL);
 	let identity_relay = identity.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
 	let identity_background = identity.spawn_background();
-	println!(
-		"identity-provider: identity-and-accounts: tareas periódicas: {}",
+	tracing::info!(
+		"identity-and-accounts: tareas periódicas: {}",
 		identity_background.task_names().join(", ")
 	);
 	let authentication_relay = authentication.spawn_outbox_relay(OUTBOX_POLL_INTERVAL);
 	let authentication_background = authentication.spawn_background();
-	println!(
-		"identity-provider: authentication: tareas periódicas: {}",
+	tracing::info!(
+		"authentication: tareas periódicas: {}",
 		authentication_background.task_names().join(", ")
 	);
 	// Tareas de `audit-and-security` (webhook, SETs, purga, bloqueos): solo
 	// las que tienen su dependencia configurada.
 	let audit_background = audit.spawn_background();
-	println!(
-		"identity-provider: audit-and-security: tareas periódicas: {}",
+	tracing::info!(
+		"audit-and-security: tareas periódicas: {}",
 		audit_background.task_names().join(", ")
 	);
 	let authorization_tasks = authorization.as_ref().map(|authorization| {
@@ -1614,16 +1680,16 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 			consent.spawn_background(),
 		)
 	});
-	println!(
-		"identity-provider: authorization y consent-and-grants: {}",
+	tracing::info!(
+		"authorization y consent-and-grants: {}",
 		if authorization.is_some() {
 			"habilitados"
 		} else {
 			"deshabilitados, sin IDP_AUTHZ_RESOURCE_SERVERS"
 		}
 	);
-	println!(
-		"identity-provider: «Mi cuenta»: {}",
+	tracing::info!(
+		"«Mi cuenta»: {}",
 		if authorization
 			.as_ref()
 			.is_some_and(Authorization::has_account_pages)
@@ -1633,44 +1699,68 @@ pub async fn serve(config: AppConfig) -> Result<(), ServeError> {
 			"deshabilitada, sin authorization o sin IDP_ACCOUNT_PAGES_CLIENT_ID"
 		}
 	);
-	println!(
-		"identity-provider: key-management: {}",
-		key_management.custody_summary()
-	);
-	println!(
-		"identity-provider: escuchando solo con TLS en {} (administración: {}; almacenamiento: {})",
+	tracing::info!("key-management: {}", key_management.custody_summary());
+	tracing::info!(
+		"escuchando solo con TLS en {} (administración: {}; almacenamiento: {})",
 		config.bind_addr,
 		match (&authorization, &config.admin_token) {
 			(Some(_), _) => "con el access token de un administrador con mfa",
 			(None, Some(_)) => "con IDP_ADMIN_TOKEN, solo para la puesta en marcha",
 			(None, None) => "deshabilitada, sin authorization ni IDP_ADMIN_TOKEN",
 		},
-		if config.database_url.is_some() {
+		if config
+			.database_url_of(DatabaseContext::ClientRegistry)
+			.is_some()
+		{
 			"PostgreSQL"
 		} else {
 			"memoria volátil"
 		}
 	);
+	let shared_role = DatabaseContext::ALL
+		.iter()
+		.filter(|context| config.context_databases.url_of(**context).is_none())
+		.count();
+	if config.database_url.is_some() && shared_role > 1 {
+		tracing::warn!(
+			"{shared_role} contextos comparten el rol SQL de \
+			 IDP_DATABASE_URL; en producción cada uno usa el suyo (ADR-002)"
+		);
+	}
+	let handle = Handle::new();
+	drain_on(terminated, handle.clone(), DRAIN_TIMEOUT);
 	let served = axum_server::bind_rustls(config.bind_addr, tls)
+		.handle(handle)
 		.serve(app.into_make_service_with_connect_info::<SocketAddr>())
 		.await
 		.map_err(ServeError::Serve);
-	// Apagado ordenado: el sondeo en curso termina y la tarea se detiene.
-	if let Some(rotation) = rotation {
-		rotation.shutdown().await;
-	}
-	relay.shutdown().await;
-	registry_relay.shutdown().await;
-	identity_relay.shutdown().await;
-	identity_background.shutdown().await;
-	authentication_relay.shutdown().await;
-	authentication_background.shutdown().await;
-	audit_background.shutdown().await;
-	if let Some((relay, background, consent_relay, consent_background)) = authorization_tasks {
+	// Apagado ordenado: el sondeo en curso termina y cada tarea se detiene, con
+	// un plazo total (OP-002): una tarea colgada no retiene el proceso.
+	let email_deliveries = authentication.email_deliveries();
+	let stop_tasks = async move {
+		email_deliveries.finish().await;
+		if let Some(rotation) = rotation {
+			rotation.shutdown().await;
+		}
 		relay.shutdown().await;
-		background.shutdown().await;
-		consent_relay.shutdown().await;
-		consent_background.shutdown().await;
+		registry_relay.shutdown().await;
+		identity_relay.shutdown().await;
+		identity_background.shutdown().await;
+		authentication_relay.shutdown().await;
+		authentication_background.shutdown().await;
+		audit_background.shutdown().await;
+		if let Some((relay, background, consent_relay, consent_background)) = authorization_tasks {
+			relay.shutdown().await;
+			background.shutdown().await;
+			consent_relay.shutdown().await;
+			consent_background.shutdown().await;
+		}
+	};
+	if tokio::time::timeout(TASKS_TIMEOUT, stop_tasks)
+		.await
+		.is_err()
+	{
+		tracing::warn!("una tarea periódica no terminó a tiempo; se cierra igual");
 	}
 	served
 }

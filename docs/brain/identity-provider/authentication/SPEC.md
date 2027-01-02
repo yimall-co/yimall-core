@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | en revisión |
-| Versión | 0.14.1 |
+| Versión | 0.15.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README del Identity Provider](../README.md), [SPEC de authorization](../authorization/SPEC.md), [SPEC de client-registry](../client-registry/SPEC.md), [SPEC de key-management](../key-management/SPEC.md), [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017), [RFC 10027](https://www.rfc-editor.org/rfc/rfc10027), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176), [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), [SPEC de identity-and-accounts](../identity-and-accounts/SPEC.md), [SPEC de consent-and-grants](../consent-and-grants/SPEC.md) v0.2.0, [SPEC de audit-and-security](../audit-and-security/SPEC.md) v0.2.0, [ADR-004](../../../adr/ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) |
@@ -287,7 +287,7 @@ Pantallas de `identity-web`, en español y WCAG 2.2 AA (BR-021). Su comportamien
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
 | FR-058 | Cuando `identity-and-accounts` avisa que una cuenta se desactivó, quedó en borrado o se borró, el servicio de autenticación deberá cerrar todas las sesiones de esa cuenta con la causa `baja de cuenta`. | BR-014. | prueba |
-| FR-101 | Cuando `identity-and-accounts` pide cerrar las sesiones de una cuenta por un cambio de contraseña, el servicio de autenticación deberá cerrarlas todas con la causa `cambio de contraseña`. | BR-030; FR-028 de `identity-and-accounts`. | prueba |
+| FR-101 | Cuando `identity-and-accounts` pide cerrar las sesiones de una cuenta por un cambio de contraseña, el servicio de autenticación deberá cerrarlas todas con la causa `cambio de contraseña` y anular los inicios de sesión y las recuperaciones de esa cuenta que no hayan terminado. | BR-030; FR-028 de `identity-and-accounts`. | prueba |
 | FR-103 | Cuando `identity-and-accounts` repite un aviso de baja (FR-058) o una petición de cierre por cambio de contraseña (FR-101) que ya se procesó, el servicio de autenticación deberá confirmarlo de nuevo sin cambiar nada más. | BR-014, BR-030; FR-050 de `identity-and-accounts`; igual que FR-107 de `authorization`. | prueba |
 
 ### 10.9 Recuperación de contraseña
@@ -303,7 +303,7 @@ Pantallas de `identity-web`, en español y WCAG 2.2 AA (BR-021). Su comportamien
 | FR-064 | Cuando el servicio de autenticación consulta si una contraseña está filtrada, deberá enviar a la API de contraseñas filtradas solo los 5 primeros caracteres hexadecimales de su SHA-1. | BR-010; privacidad. | prueba |
 | FR-065 | Si la API de contraseñas filtradas no responde, entonces el servicio de autenticación deberá comprobar la contraseña contra la lista local. Se considera que no responde tras 2 segundos sin respuesta. | BR-010, BR-028. | prueba |
 | FR-066 | Cuando la nueva contraseña es válida, el servicio de autenticación deberá pedir a `identity-and-accounts` que la guarde. | BR-001. | prueba |
-| FR-067 | Cuando `identity-and-accounts` confirma la nueva contraseña, el servicio de autenticación deberá cerrar todas las sesiones de esa cuenta con la causa `recuperación de contraseña`. | BR-013. | prueba |
+| FR-067 | Cuando `identity-and-accounts` confirma la nueva contraseña, el servicio de autenticación deberá cerrar todas las sesiones de esa cuenta con la causa `recuperación de contraseña` y anular sus inicios de sesión que no hayan terminado. | BR-013. | prueba |
 | FR-068 | Cuando se cerraron las sesiones tras la recuperación, el servicio de autenticación deberá crear una sesión nueva con `acr` `pwd` y `amr` `["pwd"]` si el usuario no tiene factor, o con `acr` `mfa` y `amr` `["pwd","otp","mfa"]` si verificó el segundo factor y, si la solicitud pendiente sigue vigente, devolver el resultado a `authorization`. | BR-013, BR-029. | prueba |
 | FR-069 | Si la solicitud pendiente expiró al terminar la recuperación, entonces el servicio de autenticación deberá mantener la sesión nueva y mostrar una página que confirme el cambio de contraseña e invite a volver a la aplicación, sin continuar el flujo. | BR-013; BR-026 de `authorization`. | prueba |
 
@@ -722,3 +722,4 @@ Propuestas sin planificar en `identity-and-accounts` (BR-022): [PROP-001](../ide
 | 0.13.0 | 2027-01-01 | Respondida OQ-002 (Usuario, 2027-01-01): contenido, origen y actualización de la lista local de contraseñas filtradas. FR-065 desbloqueado; US-009 pasa a `ready`. | Usuario y Claude |
 | 0.14.0 | 2027-01-01 | Las pantallas pasan a `identity-web` ([ADR-006](../../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), Propuesto): añadidos FR-111 a FR-113 y US-021; modificadas BR-021, NFR-009 y NFR-011; NFR-008 se traslada. US-015 vuelve a `draft` hasta su re-aprobación. Pendiente de aprobación. | Usuario y Claude |
 | 0.14.1 | 2027-01-01 | El usuario aprueba los cambios de v0.14.0; US-021 y US-015 pasan a `ready` (Usuario, 2027-01-01). Sin cambios de comportamiento. | Usuario |
+| 0.15.0 | 2027-01-01 | Al integrar `feat/oidc-release`: FR-067 y FR-101 recogen que cambiar o recuperar la contraseña también anula los inicios de sesión a medias, ya implementado en esa rama. Pendiente de aprobación. | Usuario y Claude |

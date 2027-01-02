@@ -159,7 +159,7 @@ fn registration_response(error: DomainError) -> Response {
 /// El detalle es interno (p. ej. del almacenamiento): va al registro de
 /// operación, nunca a la respuesta.
 fn unavailable(detail: &str) -> Response {
-	eprintln!("error interno del servicio: {detail}");
+	tracing::error!("error interno del servicio: {detail}");
 	json_error(
 		StatusCode::SERVICE_UNAVAILABLE,
 		"temporarily_unavailable",

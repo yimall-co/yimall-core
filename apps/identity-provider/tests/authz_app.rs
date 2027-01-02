@@ -276,6 +276,7 @@ fn copy(adapters: &Adapters) -> Adapters {
 		algorithm_catalog: adapters.algorithm_catalog.clone(),
 		outbox: adapters.outbox.clone(),
 		subscribers: adapters.subscribers.clone(),
+		storage_probe: adapters.storage_probe.clone(),
 	}
 }
 
@@ -289,6 +290,7 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 		admin_token: Some(ADMIN.to_owned()),
 		max_body_bytes: 64 * 1024,
 		database_url,
+		context_databases: Default::default(),
 	};
 	let mut adapters = Adapters::from_config(&config)
 		.await
@@ -790,6 +792,7 @@ impl App {
 			deletion: None,
 			created_at: base.created_at(),
 			updated_at: base.updated_at(),
+			password_changed_at: None,
 		});
 		tx.accounts().save(&account).await.unwrap();
 		tx.commit().await.unwrap();

@@ -1,0 +1,86 @@
+name: identity-provider
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - apps/identity-provider/**
+      - .github/workflows/identity-provider.yml
+  pull_request:
+    paths: *paths
+  schedule:
+    # Avisos de seguridad nuevos sobre dependencias que no cambiaron.
+    - cron: "0 11 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-provider-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: apps/identity-provider
+
+env:
+  # La misma versión que el Dockerfile.
+  RUST_VERSION: 1.100.0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy && rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/identity-provider
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test_local@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/identity-provider
+      - name: PostgreSQL
+        run: |
+          docker run -d --name postgres -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=test_local \
+            postgres:19 -c max_connections=300 -c fsync=off
+          timeout 60 bash -c 'until docker exec postgres pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
+      - run: cargo test --locked --no-fail-fast
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@81b89d44df846439960c6ad4e5581e1a72ab5ba7 # v2.91.16
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t idp:ci .
+      - run: bash scripts/smoke_test.sh idp:ci

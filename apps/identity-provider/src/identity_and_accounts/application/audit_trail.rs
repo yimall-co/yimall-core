@@ -113,7 +113,7 @@ pub(super) async fn record_best_effort(
 	event: AccountAuditEvent,
 ) {
 	if record_alone(unit_of_work, event).await.is_err() {
-		eprintln!("identity-and-accounts: no se pudo auditar un hecho de la cuenta");
+		tracing::warn!("no se pudo auditar un hecho de la cuenta");
 	}
 }
 

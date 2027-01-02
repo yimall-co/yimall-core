@@ -205,7 +205,7 @@ impl CentralCopySubscriber {
 		};
 		for alert in raised {
 			if detection.sink.alert_raised(alert).await.is_err() {
-				eprintln!("audit-and-security: el destino de alertas no aceptó una alerta nueva");
+				tracing::warn!("el destino de alertas no aceptó una alerta nueva");
 			}
 		}
 	}

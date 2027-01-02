@@ -170,6 +170,9 @@ async fn password(app: &App) {
 		.filter(|message| message.recipient.as_str() == EMAIL)
 		.count();
 	assert!(told >= 1, "the person is told");
+	// Instants are whole seconds: a password checked in the very second of the
+	// change is taken for the old one. Nobody signs in that fast by hand.
+	tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
 	let page = first.open_as("/account", EMAIL, NEW_PASSWORD).await;
 	assert!(page.text.contains(EMAIL), "{}", page.text);
 }

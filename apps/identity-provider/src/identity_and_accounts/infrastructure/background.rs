@@ -66,7 +66,7 @@ impl IdentityBackground {
 	pub async fn shutdown(self) {
 		let _ = self.stop.send(true);
 		if self.task.await.is_err() {
-			eprintln!("identity-and-accounts: la tarea de limpieza terminó con un error");
+			tracing::error!("la tarea de limpieza terminó con un error");
 		}
 	}
 }
@@ -84,12 +84,10 @@ pub fn spawn_housekeeping(
 				break;
 			}
 			if purge.run_once().await.is_err() {
-				eprintln!("identity-and-accounts: la limpieza falló; se reintenta");
+				tracing::warn!("la limpieza falló; se reintenta");
 			}
 			if erase.run_once().await.is_err() {
-				eprintln!(
-					"identity-and-accounts: la eliminación de cuentas borradas falló; se reintenta"
-				);
+				tracing::warn!("la eliminación de cuentas borradas falló; se reintenta");
 			}
 			tokio::select! {
 				_ = stopped.changed() => break,

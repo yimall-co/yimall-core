@@ -14,6 +14,8 @@ services:
       context: ./apps/identity-provider
       target: final
     restart: unless-stopped
+    # El apagado ordenado tarda hasta 25 s; Docker corta a los 10 s por defecto.
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
@@ -29,6 +31,8 @@ services:
       IDP_TLS_CERT_PATH: /certs/cert.pem
       IDP_TLS_KEY_PATH: /certs/key.pem
       IDP_DATABASE_URL: postgres://idp_app:${IDP_DB_PASSWORD:-idp_local}@postgres:5432/yimall
+      # El PostgreSQL local no ofrece TLS.
+      IDP_DEV_MODE: "true"
       # El buzón local no ofrece TLS.
       IDP_SMTP_URL: smtp://mailpit:1025
       IDP_SMTP_FROM: Yimall <no-responder@yimall.localhost>

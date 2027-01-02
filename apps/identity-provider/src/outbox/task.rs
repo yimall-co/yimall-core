@@ -26,7 +26,7 @@ impl RelayHandle {
 	pub async fn shutdown(self) {
 		let _ = self.stop.send(true);
 		if let Err(error) = self.task.await {
-			eprintln!("outbox: la tarea del relay terminó con un error: {error}");
+			tracing::error!("la tarea del relay terminó con un error: {error}");
 		}
 	}
 }
@@ -44,7 +44,7 @@ pub fn spawn_relay(relay: Arc<OutboxRelay>, interval: Duration) -> RelayHandle {
 			let progressed = match relay.poll_once().await {
 				Ok(report) => report.progress(),
 				Err(error) => {
-					eprintln!("outbox: fallo del sondeo del relay: {error}");
+					tracing::warn!("fallo del sondeo del relay: {error}");
 					false
 				}
 			};

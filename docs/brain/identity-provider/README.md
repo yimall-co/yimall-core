@@ -70,3 +70,19 @@ El ***identity-provider*** adopta el stack backend transversal del ecosistema go
 ## Convenciones
 
 - **Aislamiento de persistencia por contexto**: cada *Bounded Context* emplea su esquema PostgreSQL `idp_<contexto_snake_case>` fuera de `public`, con rol SQL dedicado de privilegios mínimos, `search_path` restringido a su propio esquema y su propia tabla de control de migraciones gestionada con `sea-orm-migration` ([ADR-002](../../adr/ADR-002-use-shared-postgresql-with-schema-isolation-and-cqrs-evolution.md), [ADR-003](../../adr/ADR-003-use-seaorm-in-rust-backend-services.md)).
+
+## Operación
+
+Requisitos transversales del proceso, comunes a todos los contextos. Variables y procedimiento: [README de la aplicación](../../../apps/identity-provider/README.md).
+
+| ID | Requisito | Verificación |
+| --- | --- | --- |
+| OP-001 | Si falta la base de datos o el servidor de correo, entonces el Identity Provider no deberá arrancar, salvo que el operador active de forma explícita el modo de desarrollo. | prueba |
+| OP-002 | Cuando el proceso reciba la señal de terminación, el Identity Provider deberá dejar de aceptar conexiones, terminar las peticiones en curso durante un máximo de 20 segundos y detener después sus tareas periódicas durante un máximo de 5 segundos. | prueba |
+| OP-003 | Mientras el proceso atienda peticiones, `GET /health/live` deberá responder 200 sin consultar dependencias. | prueba |
+| OP-004 | Cuando se consulte `GET /health/ready`, el Identity Provider deberá responder 200 si la base de datos contesta en 2 segundos o menos, y 503 en otro caso, sin detallar la causa en la respuesta. | prueba |
+| OP-005 | Si una conexión a la base de datos no exige TLS, entonces el Identity Provider no deberá arrancar, salvo en el modo de desarrollo. | prueba |
+| OP-006 | El Identity Provider deberá emitir cada log como una línea JSON en la salida estándar, con instante, nivel, origen y mensaje, salvo que el operador elija el formato de texto. | prueba |
+| OP-007 | Cuando responda una petición, el Identity Provider deberá registrar su método, la plantilla de la ruta, el estado y la duración, y devolver en `X-Request-Id` el identificador que llevan todos los logs de esa petición. | prueba |
+| OP-008 | El Identity Provider deberá generar el identificador de la petición e ignorar el que envíe el cliente. | prueba |
+| OP-009 | Los logs no deberán contener la ruta recibida, sus parámetros, la IP, secretos, tokens, códigos, cookies ni correos. | prueba e inspección |

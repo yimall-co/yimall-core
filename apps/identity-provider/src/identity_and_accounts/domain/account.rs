@@ -245,6 +245,8 @@ pub struct RestoredAccount {
 	pub profile: Profile,
 	pub password_hash: PasswordHash,
 	pub terms: TermsAcceptance,
+	/// El último cambio o restablecimiento; `None` si no hubo.
+	pub password_changed_at: Option<Timestamp>,
 	/// Solo en una cuenta `en borrado`.
 	pub deletion: Option<ScheduledDeletion>,
 	pub created_at: Timestamp,
@@ -260,6 +262,7 @@ pub struct Account {
 	admin_role: AdminRole,
 	profile: Profile,
 	password_hash: PasswordHash,
+	password_changed_at: Option<Timestamp>,
 	terms: TermsAcceptance,
 	deletion: Option<ScheduledDeletion>,
 	created_at: Timestamp,
@@ -289,6 +292,7 @@ impl Account {
 			admin_role: AdminRole::NotGranted,
 			profile,
 			password_hash,
+			password_changed_at: None,
 			terms,
 			deletion: None,
 			created_at: now,
@@ -306,6 +310,7 @@ impl Account {
 			admin_role: restored.admin_role,
 			profile: restored.profile,
 			password_hash: restored.password_hash,
+			password_changed_at: restored.password_changed_at,
 			terms: restored.terms,
 			deletion: restored.deletion,
 			created_at: restored.created_at,
@@ -385,6 +390,7 @@ impl Account {
 			return Err(AccountError::NotActive);
 		}
 		self.password_hash = new_hash;
+		self.password_changed_at = Some(now);
 		self.events.push(AccountEvent::PasswordReset {
 			account_id: self.id.clone(),
 			at: now,
@@ -488,6 +494,7 @@ impl Account {
 			return Err(AccountError::NotActive);
 		}
 		self.password_hash = hash;
+		self.password_changed_at = Some(now);
 		self.events.push(AccountEvent::PasswordChanged {
 			account_id: self.id.clone(),
 			at: now,
@@ -607,6 +614,10 @@ impl Account {
 
 	pub fn profile(&self) -> &Profile {
 		&self.profile
+	}
+
+	pub fn password_changed_at(&self) -> Option<Timestamp> {
+		self.password_changed_at
 	}
 
 	pub fn password_hash(&self) -> &PasswordHash {
@@ -752,6 +763,7 @@ mod tests {
 				deletion: None,
 				created_at: at(0),
 				updated_at: at(0),
+				password_changed_at: None,
 			});
 			assert!(!account.is_replaceable_pending(), "{state:?} {origin:?}");
 			assert_eq!(
@@ -903,6 +915,7 @@ mod tests {
 				deletion: None,
 				created_at: at(0),
 				updated_at: at(0),
+				password_changed_at: None,
 			});
 			assert_eq!(
 				account.reset_password(hash("b"), at(5)),

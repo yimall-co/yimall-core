@@ -69,8 +69,12 @@ impl Storage {
 	}
 
 	/// Opens its pool on `idp_consent_and_grants` and applies its migrations.
-	pub(super) async fn postgres(url: &str) -> Result<Self, StorageInitError> {
-		let pool: PgPool = postgres::connect_pool_from_url(url, PoolSettings::default()).await?;
+	pub(super) async fn postgres(url: &str, max_size: u32) -> Result<Self, StorageInitError> {
+		let settings = PoolSettings {
+			max_size,
+			..PoolSettings::default()
+		};
+		let pool: PgPool = postgres::connect_pool_from_url(url, settings).await?;
 		postgres::migrate(&pool).await?;
 		let queries = PostgresQueries::new(pool.clone());
 		Ok(Self {

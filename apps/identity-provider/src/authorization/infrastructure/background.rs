@@ -35,10 +35,10 @@ pub fn spawn_authorization_maintenance(
 		while !*stopped.borrow() {
 			match sweep.run().await {
 				Ok(report) if report.failed == 0 => {}
-				_ => eprintln!("authorization: the suspension sweep failed; it will retry"),
+				_ => tracing::warn!("the suspension sweep failed; it will retry"),
 			}
 			if housekeeping.purge_expired(clock.now()).await.is_err() {
-				eprintln!("authorization: the purge of expired records failed; it will retry");
+				tracing::warn!("the purge of expired records failed; it will retry");
 			}
 			tokio::select! {
 				_ = stopped.changed() => break,

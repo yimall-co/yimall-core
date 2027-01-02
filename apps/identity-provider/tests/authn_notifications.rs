@@ -366,6 +366,7 @@ async fn a_password_recovery_notices_the_account_of_the_change(h: FlowHarness) {
 		})
 		.await
 		.unwrap();
+	h.recovery.finish_deliveries().await;
 	let mailed = h.last_code(ANA);
 	let started = h
 		.recovery
@@ -478,6 +479,7 @@ async fn a_failed_password_change_notice_does_not_break_the_recovery(h: FlowHarn
 		})
 		.await
 		.unwrap();
+	h.recovery.finish_deliveries().await;
 	let mailed = h.last_code(ANA);
 	let started = h
 		.recovery

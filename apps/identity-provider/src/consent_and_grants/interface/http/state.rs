@@ -16,9 +16,7 @@ pub struct StderrOperationLog;
 
 impl OperationLog for StderrOperationLog {
 	fn error_page(&self, correlation_id: &str, reason: &str) {
-		eprintln!(
-			"identity-provider: consent-and-grants: error page reason={reason} correlation_id={correlation_id}"
-		);
+		tracing::warn!("error page reason={reason} correlation_id={correlation_id}");
 	}
 }
 

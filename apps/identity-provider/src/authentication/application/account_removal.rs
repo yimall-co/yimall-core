@@ -19,6 +19,8 @@ const LOGIN_IN_FLIGHT_SECS: i64 = 5;
 pub(super) enum NotKept {
 	/// The account is not active any more.
 	AccountRemoved,
+	/// The password it was opened with is not the one of the account any more.
+	PasswordChanged,
 	/// `identity-and-accounts` did not answer: fail closed (BR-017).
 	Unavailable,
 }
@@ -31,10 +33,21 @@ impl LoginFlow {
 	///
 	/// Either this sees the account gone, or it leaves later and its notice
 	/// finds the session already stored: one of the two closes it.
-	pub(super) async fn keep_if_active(&self, session: &Session) -> Result<(), NotKept> {
+	///
+	/// The same goes for the password, checked at `password_at`: if it changed
+	/// since, the session falls here even if the notice comes late or passed
+	/// already. `None` when the session does not come from a password.
+	pub(super) async fn keep_if_active(
+		&self,
+		session: &Session,
+		password_at: Option<Timestamp>,
+	) -> Result<(), NotKept> {
 		let (refusal, cause) = match self.bounded(self.directory.find(session.sub())).await {
 			Some(Ok(Some(account))) if account.standing == AccountStanding::Active => {
-				return Ok(());
+				if !password_at.is_some_and(|at| account.password_changed_since(at)) {
+					return Ok(());
+				}
+				(NotKept::PasswordChanged, CloseCause::PasswordChange)
 			}
 			Some(Ok(_)) => (NotKept::AccountRemoved, CloseCause::AccountRemoval),
 			Some(Err(_)) | None => (NotKept::Unavailable, CloseCause::Logout),
@@ -69,6 +82,8 @@ impl LoginFlow {
 	/// tells `authorization` each one (FR-052). Once
 	/// this answers, no session is valid; a notice that `authorization` did
 	/// not answer is retried by the maintenance, like any other closing.
+	///
+	/// The logins waiting for a second factor are discarded too.
 	///
 	/// Repeated, it finds nothing open and confirms again (FR-103). It is the
 	/// account that left, not a request: no IP or user agent is recorded.
@@ -117,7 +132,12 @@ impl LoginFlow {
 		opened_until: Option<Timestamp>,
 	) -> Result<Vec<SessionId>, DomainError> {
 		let now = self.clock.now();
+		let limit = opened_until.map(|at| at.plus_secs(LOGIN_IN_FLIGHT_SECS));
 		let mut tx = self.unit_of_work.begin().await?;
+		// The logins halfway passed the old password: the second factor does not
+		// finish them. Before reading the sessions: one that is finishing right
+		// now holds its row, and its session is there once this goes on.
+		tx.pending_logins().delete_of_account(sub, limit).await?;
 		let mut browsers: Vec<BrowserIdHash> = Vec::new();
 		for session in tx.sessions().open_of_subject(sub).await? {
 			if !browsers.iter().any(|b| b.matches(session.browser())) {
@@ -131,7 +151,6 @@ impl LoginFlow {
 		}
 		let mut closed = Vec::new();
 		// Read again under the locks: a login may have slipped in.
-		let limit = opened_until.map(|at| at.plus_secs(LOGIN_IN_FLIGHT_SECS));
 		for mut session in tx.sessions().open_of_subject(sub).await? {
 			if limit.is_some_and(|limit| limit.is_before(session.auth_time())) {
 				continue;

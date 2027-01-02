@@ -180,6 +180,7 @@ impl AccountRepository for PgAccounts {
 				Column::DeletionDueAt,
 				Column::StateBeforeDeletion,
 				Column::CancelLinkHash,
+				Column::PasswordChangedAt,
 				Column::GivenName,
 				Column::FamilyName,
 				Column::BirthDate,

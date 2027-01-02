@@ -54,29 +54,15 @@ Excepción documentada (D-1): el registro con token abre **una** transacción (`
 - **Lecturas sin bloqueo**: `ClientQueries` (listados, detalle, auditoría) ejecuta sentencias sueltas, sin transacción ni `FOR UPDATE`. Los repositorios de escritura (dentro de `UnitOfWork`) bloquean la fila con `SELECT … FOR UPDATE` solo cuando el caso de uso va a mutar.
 - **Errores**: un fallo de la base se convierte en `DomainError::Unavailable` con solo el SQLSTATE; nunca el SQL ni los valores (NFR-003).
 
-### Aprovisionamiento del rol dedicado (operación)
+### Aprovisionamiento de los roles (operación)
 
-Ejemplo de DDL a ejecutar **una vez, como administrador de la base** (no forma parte de las migraciones; ajusta nombres y gestiona la contraseña fuera del repositorio). El rol es dueño del esquema porque el mismo servicio aplica sus migraciones al arrancar; con el esquema ya creado no necesita `CREATE` sobre la base.
+Cada contexto tiene su rol SQL, dueño solo de su esquema (ADR-002). `scripts/provision_database.sql` crea los siete roles y esquemas en una base nueva; lo ejecuta el administrador de la base, **antes del primer arranque**, con las contraseñas en el entorno (la cabecera del script las enumera). Se puede repetir: actualiza las contraseñas.
 
-```sql
--- Rol de login del contexto, sin privilegios globales.
-CREATE ROLE idp_client_registry_app LOGIN PASSWORD '<definir-fuera-del-repositorio>'
-    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
-
--- Esquema propio, con el rol como dueño (puede crear/alterar sus tablas, índices,
--- funciones y triggers y la tabla seaql_migrations, y nada fuera del esquema).
-CREATE SCHEMA IF NOT EXISTS idp_client_registry AUTHORIZATION idp_client_registry_app;
-
--- Solo puede conectarse a la base del servicio y no usa `public`.
-REVOKE ALL ON DATABASE <base> FROM PUBLIC;
-GRANT CONNECT ON DATABASE <base> TO idp_client_registry_app;
-REVOKE ALL ON SCHEMA public FROM idp_client_registry_app;
-
--- Defensa adicional: también por rol/base (la aplicación ya fija el search_path por conexión).
-ALTER ROLE idp_client_registry_app IN DATABASE <base> SET search_path = idp_client_registry;
+```bash
+psql "<URL del administrador>" -f scripts/provision_database.sql
 ```
 
-`IDP_DATABASE_URL` debe usar ese rol: `postgres://idp_client_registry_app:<clave>@<host>:5432/<base>`. Si prefieres separar quién migra de quién opera, usa un rol propietario para las migraciones y otro con solo `USAGE` en el esquema y `SELECT, INSERT, UPDATE, DELETE` sobre las tablas (más `USAGE` sobre sus secuencias) para el tiempo de ejecución; el servicio hoy aplica las migraciones con el rol de `IDP_DATABASE_URL`.
+Después, cada contexto se conecta con su variable `IDP_DATABASE_URL_<CONTEXTO>` y el rol `idp_<contexto>_app`. El rol aplica las migraciones de su esquema al arrancar. El script no cambia el dueño de tablas que ya existan: en una base creada con un solo rol, como la de desarrollo, sigue valiendo `IDP_DATABASE_URL`, y el servicio avisa al arrancar de que los contextos comparten rol.
 
 ### `key-management`: esquema, migraciones y rol
 
@@ -85,26 +71,7 @@ Mismo patrón que `client-registry` (SeaORM, `search_path` fijo por conexión, m
 - **Esquema aislado `idp_key_management`**, con sus tablas (`keys`, `audit_events` append-only con triggers, `outbox`, `outbox_confirmations`, `outbox_failed_events`), sus índices y su propia tabla de migraciones `seaql_migrations`. Nada en `public` ni claves foráneas hacia otros esquemas.
 - **Concurrencia entre instancias**: índices únicos parciales `keys_one_active_per_alg` y `keys_one_next_per_alg` garantizan como mucho una clave activa y una siguiente por algoritmo.
 - **Migraciones** (`key_management/infrastructure/postgres/migration/`): `m20261209_000001` (claves), `…_000002` (auditoría), `…_000003` (outbox). Se aplican al arrancar.
-- **Misma `IDP_DATABASE_URL`**: hoy ambos contextos usan la misma URL, cada uno con su pool y su esquema. Si el esquema `idp_key_management` no existe, el servicio intenta crearlo (requiere `CREATE` sobre la base); con el esquema ya aprovisionado no lo necesita.
-
-#### Aprovisionamiento del rol dedicado de `key-management` (operación)
-
-DDL análogo al de `client-registry`, a ejecutar **una vez, como administrador de la base** (no forma parte de las migraciones):
-
-```sql
-CREATE ROLE idp_key_management_app LOGIN PASSWORD '<definir-fuera-del-repositorio>'
-    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
-
-CREATE SCHEMA IF NOT EXISTS idp_key_management AUTHORIZATION idp_key_management_app;
-
-REVOKE ALL ON DATABASE <base> FROM PUBLIC;
-GRANT CONNECT ON DATABASE <base> TO idp_key_management_app;
-REVOKE ALL ON SCHEMA public FROM idp_key_management_app;
-
-ALTER ROLE idp_key_management_app IN DATABASE <base> SET search_path = idp_key_management;
-```
-
-Como el servicio abre ambos esquemas con **una sola** `IDP_DATABASE_URL`, el rol de esa URL debe poder operar en los dos esquemas. Mientras no exista una URL por contexto, aprovisiona un único rol y hazlo dueño de ambos esquemas (`ALTER SCHEMA idp_client_registry OWNER TO <rol>; ALTER SCHEMA idp_key_management OWNER TO <rol>;`) o ejecuta los dos bloques de DDL con el mismo rol. El `search_path` de cada conexión lo fija la aplicación por contexto.
+- **Rol**: `idp_key_management_app` (ver «Aprovisionamiento de los roles»).
 
 ## Ejecutar
 
@@ -138,6 +105,58 @@ IDP_SMTP_ALLOW_PLAINTEXT=true
 
 Un cliente de terceros solo recibe refresh token si pide `offline_access` con `prompt=consent`.
 
+Con `cargo run` contra el PostgreSQL local hace falta `IDP_DEV_MODE=true` en `.env.local`, porque esa base no ofrece TLS. El compose ya la define.
+
+### Despliegue
+
+El IdP va detrás de un proxy inverso que publica la interfaz y el motor en un mismo origen. En Render: Caddy es un *web service* y el IdP un *private service*, que no es alcanzable desde internet.
+
+**Proxy.** Debe:
+
+- conectarse por HTTPS al puerto 8443: el IdP solo atiende con TLS (NFR-004), también en la red privada;
+- **sobrescribir** `X-Forwarded-For` con la IP del cliente, no añadirse a lo que envió;
+- no publicar `/health/*`.
+
+```caddyfile
+{
+	servers {
+		# Quién puede informar la IP del cliente a Caddy: el balanceador de Render.
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
+:{$PORT} {
+	@health path /health/*
+	respond @health 404
+	reverse_proxy https://{$IDP_HOST}:8443 {
+		header_up Host {host}
+		header_up X-Forwarded-For {client_ip}
+		health_uri /health/ready
+		transport http {
+			tls_server_name {$IDP_TLS_NAME}
+			tls_trust_pool file /etc/caddy/idp-ca.pem
+		}
+	}
+}
+```
+
+**Requisito previo:** reconocer la IP del cliente detrás del proxy (FR-088 a FR-090 y US-024 de `audit-and-security`), que llega con la rama `feat/oidc-app`. Sin eso todos los usuarios comparten la IP de Caddy y un solo bloqueo los deja fuera a todos. Render no documenta el rango de su red privada ni la cabecera con la que informa la IP: hay que comprobarlos en el primer despliegue, mirando que la auditoría guarde la IP real de una petición conocida.
+
+**Salud.** `GET /health/live` responde 200 mientras el proceso atiende; `GET /health/ready`, 200 si la base contesta en 2 segundos y 503 si no. Render solo hace chequeos TCP a un servicio privado: el puerto se abre cuando las migraciones terminaron, y `/health/ready` lo consulta Caddy. La imagen trae su `HEALTHCHECK`.
+
+**Apagado.** Con `SIGTERM` deja de aceptar conexiones, espera las peticiones en curso hasta 20 segundos y las tareas periódicas hasta 5. Cabe en los 30 segundos que Render da por defecto.
+
+**Base de datos.** La URL interna de Render admite `sslmode=require`, pero no `verify-ca` ni `verify-full`: cifra sin comprobar la identidad del servidor. Con 100 conexiones, `IDP_DATABASE_POOL_SIZE=5` deja lugar a dos instancias durante un despliegue (70).
+
+**Logs.** Una línea JSON por suceso en la salida estándar ([IDP-ADR-002](../../docs/adr/identity-provider/IDP-ADR-002-emit-structured-logs-with-tracing.md)). Cada respuesta lleva `X-Request-Id`: con ese valor se encuentran todas las líneas de la petición (`span.request_id`). El registro de una petición tiene `method`, `route` (la plantilla, no la ruta recibida), `status` y `duration_ms`; los errores 5xx salen como `WARN` y las rutas de salud solo en `debug`.
+
+**Comprobarlo antes de publicar:**
+
+```bash
+docker build -t idp:smoke . && bash scripts/smoke_test.sh idp:smoke
+```
+
 ### Administración
 
 Con `authorization` habilitado, toda API `/admin/*` exige el access token de una cuenta con el rol `admin`, activa y con `acr=mfa`, dirigido a este Identity Provider (`openid`). El rol y el estado se comprueban en cada petición; `IDP_ADMIN_TOKEN` se ignora.
@@ -147,7 +166,7 @@ Puesta en marcha:
 1. Sin `authorization` no puede haber access tokens: `IDP_ADMIN_TOKEN` sirve para registrar el resource server y las aplicaciones (`scripts/register_dev_clients.py`).
 2. Configura `IDP_AUTHZ_*`, reinicia y quita `IDP_ADMIN_TOKEN`.
 3. La persona crea su cuenta y verifica su correo.
-4. El operador la nombra primer administrador. Solo funciona si ninguna cuenta tiene el rol, y solo necesita `IDP_DATABASE_URL`:
+4. El operador la nombra primer administrador. Solo funciona si ninguna cuenta tiene el rol, y solo necesita `IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS` o `IDP_DATABASE_URL`, que también aquí debe exigir TLS fuera del modo de desarrollo:
 
 ```bash
 cargo run -- grant-first-admin persona@ejemplo.co
@@ -171,8 +190,13 @@ Las páginas `/account` son un cliente OpenID Connect del propio IdP: público, 
 | `IDP_TERMS_URL`, `IDP_DATA_POLICY_URL` | no | URL `https` de los términos y de la política de datos. `GET /accounts/terms` las entrega al registro; sin ellas responde `null`. |
 | `IDP_ADMIN_TOKEN` | no | Token estático solo para la **puesta en marcha**, mientras `authorization` está deshabilitado. Con `authorization` habilitado se ignora (ver «Administración»). |
 | `IDP_MAX_BODY_BYTES` | no | Límite de cuerpo; 64 KiB por defecto. |
-| `IDP_DATABASE_URL` | no | `postgres://…` (rol dedicado, ver arriba). Si falta, se usa almacenamiento **en memoria** (volátil, solo desarrollo; las claves también se pierden al reiniciar) con aviso en stderr. Con ella cada contexto abre su pool (`search_path = idp_client_registry` / `idp_key_management`) y ejecuta sus migraciones al arrancar. |
-| `IDP_SMTP_URL` | no | Servidor de correo: `smtps://usuario:clave@host`, `smtp://usuario:clave@host:587?tls=required` (STARTTLS) o, solo en desarrollo, `smtp://host:1025`. Los caracteres especiales de la clave van codificados (`@` → `%40`). Si falta, los correos se quedan en memoria y no llegan a nadie, con aviso en stderr. |
+| `IDP_DATABASE_URL` | sí, salvo que todos los contextos tengan la suya | `postgres://…?sslmode=require`. La usan los contextos sin URL propia. Debe exigir TLS (`require`, `verify-ca` o `verify-full`); sin eso el binario no arranca. Solo en modo de desarrollo puede faltar (almacenamiento **en memoria**, se pierde al reiniciar) o ir sin TLS. |
+| `IDP_DATABASE_URL_CLIENT_REGISTRY`, `…_KEY_MANAGEMENT`, `…_AUDIT_AND_SECURITY`, `…_IDENTITY_AND_ACCOUNTS`, `…_AUTHENTICATION`, `…_AUTHORIZATION`, `…_CONSENT_AND_GRANTS` | en producción | URL del rol dedicado de cada contexto (ADR-002). |
+| `IDP_DATABASE_POOL_SIZE` | no | Conexiones máximas **por contexto**; 10 por defecto. El total por instancia es 7 veces este valor, y el doble durante un despliegue sin corte. |
+| `IDP_DEV_MODE` | no | `true` permite arrancar sin base de datos ni correo, y con una base sin TLS. Solo para desarrollo. |
+| `IDP_LOG_FORMAT` | no | `json` (por defecto) o `text`, más cómodo en desarrollo. |
+| `IDP_LOG_LEVEL` | no | `error`, `warn`, `info` (por defecto) o `debug`. De las bibliotecas de terceros solo se emiten avisos y errores. |
+| `IDP_SMTP_URL` | sí, salvo en modo de desarrollo | Servidor de correo: `smtps://usuario:clave@host`, `smtp://usuario:clave@host:587?tls=required` (STARTTLS) o, solo en desarrollo, `smtp://host:1025`. Los caracteres especiales de la clave van codificados (`@` → `%40`). Si falta, los correos se quedan en memoria y no llegan a nadie, con aviso en stderr. |
 | `IDP_SMTP_FROM` | con `IDP_SMTP_URL` | Remitente: `Yimall <no-responder@yimall.co>`. |
 | `IDP_SMTP_ALLOW_PLAINTEXT` | no | `true` admite un servidor sin TLS obligatorio. Solo para desarrollo: los códigos viajan en claro. |
 | `IDP_ISSUER` | sí | URL pública `https` del Identity Provider, sin consulta ni fragmento (p. ej. `https://idp.yimall.co`). Es el `issuer` del descubrimiento y de ella sale el `jwks_uri` (`<IDP_ISSUER>/jwks.json`). Ausente o inválida: el binario no arranca. |
@@ -311,7 +335,7 @@ Alertas y bloqueos se auditan en la misma transaccion que el hecho; los intentos
 
 ## `identity-and-accounts`
 
-Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (11 migraciones: cuentas, verificaciones, cambios de correo y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
+Cuentas de personas: autorregistro con verificación de correo, verificación de credenciales y consulta de cuentas para otros contextos, segundos factores (TOTP y correo), códigos de respaldo y la auditoría local de todo ello. Esquema PostgreSQL `idp_identity_and_accounts` (12 migraciones: cuentas, verificaciones, cambios de correo y contadores, factores y códigos, `outbox` y `audit_events`; usa `IDP_DATABASE_URL`, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/identity-and-accounts/SPEC.md`; seguimiento: `odd/tasks/identity-provider-identity-and-accounts.md`.
 
 ### Rutas (todas con `no-store` y las cabeceras comunes)
 
@@ -374,7 +398,7 @@ La actual es provisional, escrita a mano.
 
 ## `authentication`
 
-Sesiones SSO, inicio de sesión con contraseña y segundo factor, inscripción de factor, cierre de sesión, recuperación de contraseña, avisos de seguridad y auditoría propia. Esquema PostgreSQL `idp_authentication` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella). Especificación: `docs/brain/identity-provider/authentication/SPEC.md`; seguimiento: `odd/tasks/identity-provider-authentication.md`. Consume `identity-and-accounts` solo por sus ACL (casos de uso en proceso).
+Sesiones SSO, inicio de sesión con contraseña y segundo factor, inscripción de factor, cierre de sesión, recuperación de contraseña, avisos de seguridad y auditoría propia. Esquema PostgreSQL `idp_authentication` (usa `IDP_DATABASE_URL_AUTHENTICATION` o, sin ella, `IDP_DATABASE_URL`, y aplica sus migraciones al arrancar). Especificación: `docs/brain/identity-provider/authentication/SPEC.md`; seguimiento: `odd/tasks/identity-provider-authentication.md`. Consume `identity-and-accounts` solo por sus ACL (casos de uso en proceso).
 
 ### Sin `authorization` (adaptador provisional)
 
@@ -432,7 +456,7 @@ Relay del `outbox` hacia la copia central y mantenimiento de sesiones (cierra la
 
 ## `authorization`
 
-Servidor de autorización OAuth 2.0 / OpenID Connect. Esquema PostgreSQL `idp_authorization` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella; si hay rol dedicado, necesita operar también en este esquema). Especificación: `docs/brain/identity-provider/authorization/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-authorization.md`.
+Servidor de autorización OAuth 2.0 / OpenID Connect. Esquema PostgreSQL `idp_authorization` (usa `IDP_DATABASE_URL_AUTHORIZATION` o, sin ella, `IDP_DATABASE_URL`, y aplica sus migraciones al arrancar). Especificación: `docs/brain/identity-provider/authorization/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-authorization.md`.
 
 **Habilitarlo:** `IDP_AUTHZ_RESOURCE_SERVERS` (`client_id=uri,…`) e `IDP_AUTHZ_DEFAULT_RESOURCE_SERVER`. Sin ambas no existe ninguna de sus rutas ni sus campos del descubrimiento. `IDP_AUTHZ_MAINTENANCE_INTERVAL_SECS` (por defecto 60).
 
@@ -470,7 +494,7 @@ Cada llamada de `authorization` a `client-registry`, `identity-and-accounts`, `k
 
 ## `consent-and-grants`
 
-Pide el consentimiento del usuario para los clientes de terceros, guarda una concesión por usuario y cliente, y permite consultarla y revocarla. Esquema PostgreSQL `idp_consent_and_grants` (usa `IDP_DATABASE_URL` y aplica sus migraciones al arrancar, o memoria volátil sin ella; si hay rol dedicado, necesita operar también en este esquema). Especificación: `docs/brain/identity-provider/consent-and-grants/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-consent-and-grants.md`.
+Pide el consentimiento del usuario para los clientes de terceros, guarda una concesión por usuario y cliente, y permite consultarla y revocarla. Esquema PostgreSQL `idp_consent_and_grants` (usa `IDP_DATABASE_URL_CONSENT_AND_GRANTS` o, sin ella, `IDP_DATABASE_URL`, y aplica sus migraciones al arrancar). Especificación: `docs/brain/identity-provider/consent-and-grants/SPEC.md`; seguimiento y decisiones para revisar: `odd/tasks/identity-provider-consent-and-grants.md`.
 
 **Habilitarlo:** se habilita junto con `authorization`; no tiene variables propias. Un cliente propio no pide consentimiento.
 

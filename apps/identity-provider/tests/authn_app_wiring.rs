@@ -84,6 +84,7 @@ fn app_config(admin_token: Option<&str>) -> AppConfig {
 		admin_token: admin_token.map(str::to_owned),
 		max_body_bytes: 64 * 1024,
 		database_url: None,
+		context_databases: Default::default(),
 	}
 }
 

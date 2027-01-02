@@ -52,7 +52,7 @@ async fn commit_rejection(
 	.await
 	.is_ok();
 	if !audited || tx.commit().await.is_err() {
-		eprintln!("identity-and-accounts: no se pudo auditar un rechazo de factor");
+		tracing::warn!("no se pudo auditar un rechazo de factor");
 	}
 	CodeOutcome::Rejected
 }

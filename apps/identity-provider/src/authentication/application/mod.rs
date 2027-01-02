@@ -12,6 +12,7 @@
 mod account_removal;
 mod audit_trail;
 pub mod decision;
+mod deliveries;
 mod email_codes;
 mod flow;
 pub mod instant;
@@ -32,6 +33,7 @@ pub use audit_trail::{
 	ACCOUNT_AGGREGATE_TYPE, AUTHN_EVENT_SCHEMA_VERSION, SOURCE_AGGREGATE_TYPE, outbox_message,
 };
 pub use decision::{BrowserAccount, Decision, Prefill};
+pub use deliveries::EmailDeliveries;
 pub use flow::{DEPENDENCY_TIMEOUT, LoginFlow, LoginFlowPorts, RequestError};
 pub use logout::{LoggedOut, LogoutError, LogoutHints, LogoutStep};
 pub use password_login::{LoginCommand, LoginError, LoginOutcome, OpenSession};

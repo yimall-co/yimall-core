@@ -130,6 +130,7 @@ pub async fn an_account_survives_a_round_trip_with_every_field(uow: Arc<dyn Unit
 		deletion: None,
 		created_at: at(1),
 		updated_at: at(2),
+		password_changed_at: Some(at(7)),
 	});
 	save_account(&uow, &account).await.expect("guardar");
 
@@ -150,6 +151,17 @@ pub async fn an_account_survives_a_round_trip_with_every_field(uow: Arc<dyn Unit
 	assert_eq!(found.terms().accepted_at(), at(5));
 	assert_eq!(found.created_at(), at(1));
 	assert_eq!(found.updated_at(), at(2));
+	assert_eq!(found.password_changed_at(), Some(at(7)));
+
+	// un cambio posterior también se guarda sobre la fila existente
+	let mut changed = found;
+	changed.verify_email(at(8)).unwrap();
+	changed.change_password(hash("otra"), at(9)).unwrap();
+	save_account(&uow, &changed)
+		.await
+		.expect("guardar el cambio");
+	let found = find(&uow, "ana@yimall.co").await.expect("cuenta");
+	assert_eq!(found.password_changed_at(), Some(at(9)));
 	assert!(find(&uow, "otra@yimall.co").await.is_none());
 }
 
@@ -175,6 +187,7 @@ pub async fn the_admin_role_round_trips_and_survives_deactivation(uow: Arc<dyn U
 			deletion: None,
 			created_at: base.created_at(),
 			updated_at: base.updated_at(),
+			password_changed_at: None,
 		})
 	};
 	save_account(&uow, &with(AccountState::Active, AdminRole::NotGranted))
@@ -280,6 +293,7 @@ pub async fn the_alias_key_ignores_case_and_deleted_accounts_free_it(uow: Arc<dy
 		deletion: None,
 		created_at: first.created_at(),
 		updated_at: first.updated_at(),
+		password_changed_at: None,
 	};
 	first = Account::restore(restored);
 	save_account(&uow, &first).await.expect("pasa a borrada");

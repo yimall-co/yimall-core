@@ -4,6 +4,9 @@
 //! mínimo. La dirección de dependencias apunta hacia el dominio. El módulo
 //! `app` es el composition root: cablea adaptadores, casos de uso y router.
 
+// Los logs pasan por `tracing` (IDP-ADR-002).
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 pub mod app;
 pub mod audit_and_security;
 pub mod authentication;

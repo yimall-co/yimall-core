@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use thiserror::Error;
 
 use crate::authentication::domain::{EmailAddress, RequestContext, SecretText, Subject};
+use crate::shared_kernel::Timestamp;
 
 /// Whether an account can authenticate. `Inactive` covers the deactivated and
 /// the pending-deletion accounts (FR-025); a pending or deleted account is
@@ -49,6 +50,17 @@ pub struct AccountSummary {
 	pub sub: Subject,
 	pub email: EmailAddress,
 	pub standing: AccountStanding,
+	/// The last password change, if there was one.
+	pub password_changed_at: Option<Timestamp>,
+}
+
+impl AccountSummary {
+	/// Was the password changed since `at`? Instants are whole seconds: the
+	/// same one counts as changed, since which came first is not known.
+	pub fn password_changed_since(&self, at: Timestamp) -> bool {
+		self.password_changed_at
+			.is_some_and(|changed| !changed.is_before(at))
+	}
 }
 
 /// `identity-and-accounts` did not answer (FR-089).

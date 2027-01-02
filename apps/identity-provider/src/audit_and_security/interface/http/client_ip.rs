@@ -42,9 +42,7 @@ pub async fn resolve_client_ip(
 			}
 			None => {
 				request.extensions_mut().remove::<ConnectInfo<SocketAddr>>();
-				eprintln!(
-					"audit-and-security: un proxy de confianza no indicó una IP de cliente válida"
-				);
+				tracing::warn!("un proxy de confianza no indicó una IP de cliente válida");
 			}
 		}
 	}

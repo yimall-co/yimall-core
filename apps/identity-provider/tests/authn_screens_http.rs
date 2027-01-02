@@ -292,7 +292,9 @@ fn delivered(h: &FlowHarness, id: &PendingRequestId) -> Vec<AuthenticationOutcom
 	h.authorization.delivered(id)
 }
 
-fn mailed_code(h: &FlowHarness) -> String {
+/// The last one; the recovery mails after answering.
+async fn mailed_code(h: &FlowHarness) -> String {
+	h.recovery.finish_deliveries().await;
 	h.mail
 		.sent()
 		.into_iter()
@@ -530,7 +532,7 @@ async fn the_email_and_backup_codes_work_with_plain_forms() {
 		.submit(&factors.form("/second-factor/email-code", None), &[])
 		.await;
 	assert_eq!(sent.status, StatusCode::OK);
-	let code = mailed_code(&h);
+	let code = mailed_code(&h).await;
 	assert!(!sent.html.contains(&code));
 	let done = browser
 		.submit(
@@ -641,7 +643,7 @@ async fn the_email_enrollment_works_with_plain_forms() {
 		.submit(&choice.form("/enrollment/email-code", None), &[])
 		.await;
 	sent.assert_screen();
-	let code = mailed_code(&h);
+	let code = mailed_code(&h).await;
 	let done = browser
 		.submit(&sent.form("/enrollment", Some("email")), &[("code", &code)])
 		.await;
@@ -1012,6 +1014,7 @@ async fn the_recovery_request_screen_is_the_same_for_every_identifier() {
 		pages.push(page.html.replace(who, "?"));
 	}
 	assert_eq!(pages[0], pages[1]);
+	h.recovery.finish_deliveries().await;
 	assert_eq!(h.mail.sent().len(), 1);
 }
 
@@ -1023,7 +1026,7 @@ async fn the_recovery_works_with_plain_forms() {
 	let mut browser = Browser::new(&router);
 	let id = h.request("req-1", "");
 	let sent = browser.ask_recovery("req-1", ANA).await;
-	let code = mailed_code(&h);
+	let code = mailed_code(&h).await;
 	let wrong = if code == "000000" { "000001" } else { "000000" };
 	let refused = browser.send_recovery_code(&sent, wrong).await;
 	assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
@@ -1075,7 +1078,9 @@ async fn the_recovery_asks_for_the_second_factor() {
 	let mut browser = Browser::new(&router);
 	h.request("req-1", "");
 	let sent = browser.ask_recovery("req-1", ANA).await;
-	let factors = browser.send_recovery_code(&sent, &mailed_code(&h)).await;
+	let factors = browser
+		.send_recovery_code(&sent, &mailed_code(&h).await)
+		.await;
 	assert_eq!(factors.status, StatusCode::OK, "{}", factors.html);
 	factors.assert_screen();
 	assert!(!factors.has_form("/recovery/password"));
@@ -1095,7 +1100,7 @@ async fn the_recovery_asks_for_the_second_factor() {
 	let ask = browser
 		.submit(
 			&mailed.form("/recovery/second-factor", Some("email")),
-			&[("code", &mailed_code(&h))],
+			&[("code", &mailed_code(&h).await)],
 		)
 		.await;
 	assert_eq!(ask.status, StatusCode::OK, "{}", ask.html);
@@ -1110,7 +1115,9 @@ async fn a_lost_recovery_starts_again_and_every_step_can_cancel() {
 	let id = h.request("req-1", "");
 	let sent = browser.ask_recovery("req-1", ANA).await;
 	assert!(sent.has_form("/cancel"));
-	let ask = browser.send_recovery_code(&sent, &mailed_code(&h)).await;
+	let ask = browser
+		.send_recovery_code(&sent, &mailed_code(&h).await)
+		.await;
 	let handle = browser.cookies.remove("__Host-idp_recovery").unwrap();
 	let lost = browser.new_password(&ask, NEW_PASSWORD).await;
 	assert_eq!(lost.status, StatusCode::UNAUTHORIZED);
@@ -1141,7 +1148,9 @@ async fn the_recovery_end_without_its_request_and_the_block_have_screens() {
 	let id = h.request("req-1", "");
 	let sent = browser.ask_recovery("req-1", ANA).await;
 	h.advance(590);
-	let ask = browser.send_recovery_code(&sent, &mailed_code(&h)).await;
+	let ask = browser
+		.send_recovery_code(&sent, &mailed_code(&h).await)
+		.await;
 	h.advance(30);
 	let done = browser.new_password(&ask, NEW_PASSWORD).await;
 	assert_eq!(done.status, StatusCode::OK, "{}", done.html);
