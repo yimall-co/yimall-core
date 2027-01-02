@@ -77,5 +77,6 @@ Ruta: inline.
 - **L17 (2027-01-01), verificador independiente de T-06.** Corregido: la renovación del certificado llevaba la clave privada al servicio público y la creaba dentro del repositorio; `prepare_render.py` cambiaba contraseñas y claves de una base en uso, y aceptaba URL de correo que el motor rechaza; un comando fallaba en Git Bash; faltaba comprobar una `CF-Connecting-IP` falsa. Sin cambiar: la interfaz se publica sin esperar al motor, así que un cambio de API se publica primero en el motor (ADR-006).
 - **L18 (2027-01-01, usuario, literal):** «Si, idp.yimall.co es el dominio definitivo para el IdP». Ya era el valor de `render.yaml`; se cierra la pregunta de ADR-007.
 - **L19 (2027-01-02, usuario, literal):** «Acepto la ADR». ADR-007 pasa a `Aceptado`.
+- **L20 (2027-01-02), primer despliegue en Render.** Responden el dominio, Caddy, el motor y las claves. El correo daba 535 (credenciales) y después 550: la regla de retransmisión de Google solo admitía IP autorizadas. Resuelto por el usuario. Nuevo `scripts/test_smtp.py`. **Pendiente:** primer administrador e IP del cliente.
 
 Risk: item 5 (despliegue e imágenes) y 2 (secretos).
