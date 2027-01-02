@@ -7,7 +7,8 @@ Registro de las decisiones arquitectónicas propias de ***identity-web***, la in
 | ID | Título | Estado | Fecha | Prevalece sobre | Sustituido por |
 | --- | --- | --- | --- | --- | --- |
 | [IDW-ADR-001](IDW-ADR-001-use-react-with-vite-as-static-files.md) | Construir la interfaz de identidad con React y Vite como archivos estáticos | Aceptado | 2027-01-01 | — | — |
-| [IDW-ADR-002](IDW-ADR-002-compose-a-sober-ui-with-few-dependencies.md) | Componer una interfaz sobria con la marca y pocas dependencias | Aceptado | 2027-01-01 | — | — |
+| [IDW-ADR-002](IDW-ADR-002-compose-a-sober-ui-with-few-dependencies.md) | Componer una interfaz sobria con la marca y pocas dependencias | Sustituido por IDW-ADR-003 | 2027-01-01 | — | [IDW-ADR-003](IDW-ADR-003-use-the-portal-visual-language-with-stepped-flows.md) |
+| [IDW-ADR-003](IDW-ADR-003-use-the-portal-visual-language-with-stepped-flows.md) | Adoptar el lenguaje visual del portal con flujos paso a paso | Aceptado | 2027-01-01 | — | — |
 
 ## Estados
 

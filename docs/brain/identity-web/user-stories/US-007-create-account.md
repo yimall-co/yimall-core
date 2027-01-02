@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | `ready` (aprobada el 2027-01-01) |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, BR-007 |
+| Requisitos cubiertos | FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, FR-068, FR-069, FR-070, FR-071, BR-007 |
 | Depende de | US-001 |
 
 ## Historia
@@ -67,6 +67,36 @@ Característica: Autorregistro
 		Dado que no hay una solicitud vigente
 		Cuando la persona elige "ya tengo cuenta"
 		Entonces se abre «Mi cuenta»
+
+	@FR-068
+	Escenario: Cinco pasos
+		Cuando la persona escribe su correo y continúa
+		Entonces ve «Paso 2 de 5» y se le pide solo el nombre y los apellidos
+
+	@FR-069
+	Escenario: Volver sin perder datos
+		Dada una persona en el paso 4
+		Cuando vuelve al paso 2 y avanza otra vez
+		Entonces cada paso conserva lo que escribió
+
+	@FR-070
+	Escenario: Fecha sin texto libre
+		Cuando la persona elige febrero de 1995
+		Entonces la lista de días llega hasta 28
+		Y ningún campo de la fecha admite texto libre
+
+	@FR-070
+	Escenario: Fecha incompleta o menor de edad
+		Cuando la persona continúa sin elegir el mes, o con menos de 18 años
+		Entonces ve un solo mensaje bajo la fecha
+		Y el mensaje desaparece al corregirla
+
+	@FR-071
+	Escenario: El motor rechaza un dato
+		Dado que el alias "ana.r" ya está en uso
+		Cuando la persona crea la cuenta
+		Entonces vuelve al paso del alias con el error al lado
+		Y conserva lo demás
 ```
 
 ## Reglas de negocio aplicadas
@@ -75,7 +105,7 @@ Característica: Autorregistro
 
 ## Notas de UX/UI
 
-Los campos opcionales se marcan como opcionales.
+Pantalla «Crear cuenta» del [prototipo](../../../assets/identity-web/mockups/README.md). Los campos opcionales se marcan como opcionales.
 
 ## Datos e interfaces
 

@@ -3,7 +3,7 @@
 | Campo | Valor |
 | --- | --- |
 | Estado | aprobado |
-| Versión | 1.0.0 |
+| Versión | 1.2.0 |
 | Responsable | `briancastro-bc` |
 | Última actualización | 2027-01-01 |
 | Relacionado | [README de identity-web](README.md), [ADR-006](../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md), [ADR de identity-web](../../adr/identity-web/README.md), [SPEC de authentication](../identity-provider/authentication/SPEC.md) v0.14.1, [SPEC de consent-and-grants](../identity-provider/consent-and-grants/SPEC.md) v0.5.1, [SPEC de identity-and-accounts](../identity-provider/identity-and-accounts/SPEC.md) v0.13.1, [SPEC de audit-and-security](../identity-provider/audit-and-security/SPEC.md) v0.5.1, [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
@@ -138,25 +138,16 @@ Objetivos de este trabajo:
 
 ### UX/UI
 
-- Una tarea por pantalla, en una columna, con el logo de Yimall.
-- Colores, tipografía y radios del [sistema de diseño](../../brand/DESIGN.md), en tema claro y oscuro.
-- Sin 3D, intro ni sonido (BR-006).
-- Antes de implementar el inicio de sesión, el consentimiento y «Mi cuenta» se aprueban sus mockups (OQ-004), en `docs/assets/identity-web/mockups/`.
+- Un tema por paso, dentro de una tarjeta blanca sobre el fondo del portal ([IDW-ADR-003](../../adr/identity-web/IDW-ADR-003-use-the-portal-visual-language-with-stepped-flows.md)).
+- El símbolo de Yimall se arma con cada paso y encaja al terminar.
+- «Mi cuenta» es un *bento grid* con los datos de la persona en la celda principal.
+- Tema claro y oscuro. Sin 3D, intro ni sonido (BR-006).
+- La referencia visual aprobada es el [prototipo](../../assets/identity-web/mockups/README.md).
 
-```text
-┌──────────────────────────────┐
-│            Yimall            │
-│        Inicia sesión         │
-│  Correo                      │
-│  [ ana@example.com         ] │
-│  Contraseña                  │
-│  [ ••••••••••••   Mostrar  ] │
-│  [ ] Recordarme              │
-│  ¿Olvidaste tu contraseña?   │
-│  [        Continuar        ] │
-│  Crear cuenta      Cancelar  │
-└──────────────────────────────┘
-```
+| Flujo | Pasos |
+| --- | --- |
+| Entrar | Correo → contraseña → segundo factor, si corresponde |
+| Crear cuenta | 1 Correo → 2 Nombre y apellidos → 3 Fecha de nacimiento → 4 Contraseña → 5 Revisión, alias y teléfono opcionales, y términos. Después, el código del correo |
 
 ## 10. Requisitos funcionales
 
@@ -179,7 +170,7 @@ Objetivos de este trabajo:
 
 | ID | Requisito | Justificación | Verificación |
 | --- | --- | --- | --- |
-| FR-011 | La pantalla de inicio de sesión deberá pedir el correo y la contraseña, y ofrecer «recordarme», recuperar la contraseña, crear cuenta y cancelar. | FR-022 de `authentication` | prueba |
+| FR-011 | La interfaz deberá pedir el correo en un primer paso y la contraseña en el siguiente, y ofrecer «recordarme», recuperar la contraseña, crear cuenta y cancelar. | FR-022 de `authentication` | prueba |
 | FR-012 | Cuando el paso traiga un correo sugerido, la interfaz deberá mostrarlo en el campo del correo. | FR-014 y FR-016 de `authentication` | prueba |
 | FR-013 | Si el motor rechaza las credenciales, entonces la interfaz deberá mostrar «credenciales incorrectas», conservar el correo y vaciar la contraseña. | FR-024 de `authentication`; BR-007 | prueba |
 | FR-014 | Si el motor responde que la cuenta está desactivada, entonces la interfaz deberá mostrar ese mensaje. | FR-025 de `authentication` | prueba |
@@ -187,6 +178,8 @@ Objetivos de este trabajo:
 | FR-016 | Cuando el motor indique que el navegador alcanzó el límite de cuentas, la interfaz deberá pedir cuál sesión cerrar antes de continuar. | FR-050 de `authentication` | prueba |
 | FR-017 | Cuando la persona cancele, la interfaz deberá pedir al motor que cancele la solicitud y seguir la dirección de retorno. | FR-004 de `authentication` | prueba |
 | FR-018 | La interfaz deberá permitir pegar y autocompletar en los campos de contraseña y de código, y mostrar u ocultar la contraseña. | WCAG 2.2, criterio 3.3.8 | prueba |
+| FR-066 | Cuando el navegador complete a la vez el correo y la contraseña en el primer paso, la interfaz deberá enviarlos sin mostrar el segundo. | Gestores de contraseñas; IDW-ADR-003 | prueba |
+| FR-067 | El primer paso del inicio de sesión no deberá consultar ni indicar si el correo tiene cuenta. | BR-007 | prueba |
 
 ### 10.3 Segundo factor e inscripción
 
@@ -219,6 +212,10 @@ Objetivos de este trabajo:
 | FR-033 | Cuando el correo quede verificado y la solicitud pendiente siga vigente, la interfaz deberá mostrar el inicio de sesión de esa solicitud. | FR-084 de `identity-and-accounts`; FR-095 de `authentication` | prueba |
 | FR-034 | Cuando el correo quede verificado sin una solicitud vigente, la interfaz deberá confirmar el alta e invitar a volver a la aplicación. | FR-085 de `identity-and-accounts` | prueba |
 | FR-035 | Cuando la persona elija «ya tengo cuenta», la interfaz deberá mostrar el inicio de sesión de la misma solicitud o, si no hay una vigente, abrir «Mi cuenta». | FR-100 y FR-106 de `identity-and-accounts` | prueba |
+| FR-068 | La interfaz deberá pedir el registro en cinco pasos, con un tema cada uno, e indicar en cuál está la persona. | Usuario, 2027-01-01; W3C, formularios de varias páginas | prueba |
+| FR-069 | Cuando la persona vuelva a un paso o lo edite desde la revisión, la interfaz deberá conservar lo que ya escribió. | W3C, formularios de varias páginas | prueba |
+| FR-070 | La interfaz deberá pedir la fecha de nacimiento con listas de día, mes y año que solo ofrezcan fechas que existen. | Usuario, 2027-01-01: sin texto libre | prueba |
+| FR-071 | Si el motor rechaza un dato del registro, entonces la interfaz deberá llevar a la persona al paso de ese dato y mostrar allí el error. | El motor valida todo al final; FR-007 | prueba |
 
 ### 10.6 Cierre de sesión
 
@@ -262,6 +259,8 @@ Objetivos de este trabajo:
 | FR-056 | La interfaz deberá mostrarse en tema claro u oscuro según la preferencia del sistema. | BR-006 | prueba |
 | FR-057 | Donde la persona haya pedido menos movimiento en su sistema, la interfaz deberá omitir las animaciones. | WCAG 2.2 | prueba |
 | FR-058 | Cuando cambie el paso, la interfaz deberá actualizar el título de la página y llevar el foco al encabezado. | Un lector de pantalla no percibe un cambio sin recarga | prueba |
+| FR-072 | Cuando la persona avance un paso, la interfaz deberá acercar las piezas del símbolo, y unirlas al terminar. | IDW-ADR-003 | demostración |
+| FR-073 | Donde la persona haya pedido menos transparencia o más contraste, la interfaz deberá mostrar opacas las superficies de vidrio. | IDW-ADR-003; WCAG 2.2, criterio 1.4.3 | prueba |
 
 ### 10.10 Protección en el navegador
 
@@ -269,7 +268,7 @@ Objetivos de este trabajo:
 | --- | --- | --- | --- |
 | FR-059 | La interfaz no deberá guardar contraseñas, códigos, secretos ni tokens en el almacenamiento del navegador, la URL o la consola. | BR-003 | prueba |
 | FR-060 | La interfaz no deberá cargar recursos ni enviar datos a otros orígenes, salvo el logo de la aplicación en la pantalla de consentimiento (FR-040). | Nadie más ve lo que pasa en estas páginas | prueba |
-| FR-061 | La interfaz deberá incluir el token CSRF del motor en toda petición que cambie estado. | NFR-011 de `authentication` | prueba |
+| FR-061 | La interfaz deberá incluir el token CSRF del motor en toda petición que cambie estado, salvo en el registro, la verificación del correo, el reenvío de su código y la cancelación del borrado. | NFR-011 de `authentication`; esas cuatro rutas no usan una sesión iniciada y el motor las protege de otra forma (sección 15); Usuario, 2027-01-01 | prueba |
 | FR-062 | Si el motor rechaza el token CSRF, entonces la interfaz deberá pedir uno nuevo y ofrecer repetir el envío. | El token puede haberse perdido con las cookies | prueba |
 | FR-063 | Las respuestas que entregan la interfaz deberán incluir las cabeceras de seguridad comunes del Identity Provider. | BR-010 de `audit-and-security` | prueba |
 
@@ -291,7 +290,7 @@ Objetivos de este trabajo:
 | BR-003 | La interfaz no recibe ni guarda tokens. Lo secreto que muestra (secreto TOTP, códigos de respaldo) vive solo en la memoria de la página. | FR-024, FR-059 | Derivada de ADR-006; aprobada por el usuario, 2027-01-01 |
 | BR-004 | Las pantallas requieren JavaScript. | FR-009 | Usuario, 2027-01-01 |
 | BR-005 | Las pantallas se muestran solo en español. | NFR-002 | Usuario, 2027-01-01 |
-| BR-006 | La apariencia es la marca en versión sobria, en claro y oscuro, sin 3D, intro ni sonido. | FR-056 | Usuario, 2027-01-01 |
+| BR-006 | La apariencia es la del portal, en claro y oscuro, con los campos siempre sobre blanco y sin 3D, intro ni sonido. | FR-056, FR-072, FR-073 | Usuario, 2027-01-01; modificada el mismo día |
 | BR-007 | Ningún mensaje revela si un correo tiene cuenta. | FR-013, FR-027, FR-032 | BR-012 de `authentication`; BR-006 de `identity-and-accounts` |
 | BR-008 | El paso a la interfaz se hace por grupos de rutas y se puede revertir mientras el motor conserve sus pantallas. | FR-064, FR-065 | Derivada de ADR-006; aprobada por el usuario, 2027-01-01 |
 
@@ -394,6 +393,15 @@ La interfaz no guarda datos. Los campos y sus validaciones son los de la secció
 | API de `identity-and-accounts` | Autorregistro y cuenta propia | FR-136 a FR-142 de [`identity-and-accounts`](../identity-provider/identity-and-accounts/SPEC.md) |
 | Caddy | TLS, archivos estáticos, cabeceras y reparto de rutas | [ADR-006](../../adr/ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md) |
 
+Rutas del motor sin token CSRF (FR-061) y qué impide que otro sitio las use desde el navegador de la persona:
+
+| Operación | Protección |
+| --- | --- |
+| Registro | Solo acepta `application/json`, que otro origen no puede enviar sin permiso del motor |
+| Verificación del correo | Lo mismo, y la cookie del alta es `SameSite=Strict` |
+| Reenvío del código | La cookie del alta es `SameSite=Strict`: sin ella no se envía nada |
+| Cancelación del borrado | Exige el `Origin` del emisor y el código del enlace |
+
 ## 16. Consideraciones de entrega
 
 - **Cambios exigidos en el motor** (aprobados en sus SPEC el 2027-01-01, sin implementar):
@@ -489,6 +497,14 @@ La interfaz no guarda datos. Los campos y sus validaciones son los de la secció
 | FR-063 | [US-015](user-stories/US-015-protect-credentials-in-browser.md) | cubierto |
 | FR-064 | [US-016](user-stories/US-016-move-routes-to-identity-web.md) | cubierto |
 | FR-065 | [US-016](user-stories/US-016-move-routes-to-identity-web.md) | cubierto |
+| FR-066 | [US-002](user-stories/US-002-sign-in-with-password.md) | cubierto |
+| FR-067 | [US-002](user-stories/US-002-sign-in-with-password.md) | cubierto |
+| FR-068 | [US-007](user-stories/US-007-create-account.md) | cubierto |
+| FR-069 | [US-007](user-stories/US-007-create-account.md) | cubierto |
+| FR-070 | [US-007](user-stories/US-007-create-account.md) | cubierto |
+| FR-071 | [US-007](user-stories/US-007-create-account.md) | cubierto |
+| FR-072 | [US-014](user-stories/US-014-appearance-and-accessibility.md) | cubierto |
+| FR-073 | [US-014](user-stories/US-014-appearance-and-accessibility.md) | cubierto |
 | BR-001 | [US-001](user-stories/US-001-follow-sign-in-steps.md) | cubierto |
 | BR-002 | [US-001](user-stories/US-001-follow-sign-in-steps.md) | cubierto |
 | BR-003 | [US-005](user-stories/US-005-enroll-second-factor.md), [US-015](user-stories/US-015-protect-credentials-in-browser.md) | cubierto |
@@ -523,3 +539,5 @@ La interfaz no guarda datos. Los campos y sus validaciones son los de la secció
 | --- | --- | --- | --- |
 | 0.1.0 | 2027-01-01 | Borrador inicial | `briancastro-bc` y Claude |
 | 1.0.0 | 2027-01-01 | El usuario aprueba la SPEC y las historias. Se responden OQ-001 a OQ-004: cambian FR-005, FR-040, FR-060, NFR-003 y NFR-004 | `briancastro-bc` |
+| 1.1.0 | 2027-01-01 | Flujos paso a paso y lenguaje visual del portal, según el prototipo aprobado: cambian FR-011 y BR-006, y se añaden FR-066 a FR-073. El usuario acepta IDW-ADR-003 y re-aprueba US-002, US-007 y US-014 | `briancastro-bc` y Claude |
+| 1.2.0 | 2027-01-01 | FR-061 exceptúa las cuatro rutas sin sesión iniciada, con su protección en la sección 15 (Usuario, 2027-01-01). Sin cambios en el código | `briancastro-bc` y Claude |

@@ -60,7 +60,7 @@ N/A — ninguna regla específica.
 
 ## Notas de UX/UI
 
-La foto de perfil no aparece (PROP-005). Requiere un mockup aprobado.
+La foto de perfil no aparece (PROP-005). Sigue el [prototipo](../../../assets/identity-web/mockups/README.md) aprobado.
 
 ## Datos e interfaces
 

@@ -61,7 +61,7 @@ N/A — ninguna regla específica.
 
 ## Notas de UX/UI
 
-«Permitir» y «Cancelar» tienen el mismo peso visual. Requiere un mockup aprobado. `offline_access` se muestra como «acceso cuando no estás presente».
+«Permitir» y «Cancelar» tienen el mismo peso visual. Sigue el [prototipo](../../../assets/identity-web/mockups/README.md) aprobado. `offline_access` se muestra como «acceso cuando no estás presente».
 
 ## Datos e interfaces
 

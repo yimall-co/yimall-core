@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | `ready` (aprobada el 2027-01-01) |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-056, FR-057, FR-058, NFR-001, NFR-002, NFR-005, BR-005, BR-006 |
+| Requisitos cubiertos | FR-056, FR-057, FR-058, FR-072, FR-073, NFR-001, NFR-002, NFR-005, BR-005, BR-006 |
 | Depende de | US-001 a US-013 |
 
 ## Historia
@@ -15,7 +15,7 @@
 
 ## Contexto
 
-Historia transversal: se verifica sobre todas las pantallas. El estilo lo fija [IDW-ADR-002](../../../adr/identity-web/IDW-ADR-002-compose-a-sober-ui-with-few-dependencies.md).
+Historia transversal: se verifica sobre todas las pantallas. El estilo lo fija [IDW-ADR-003](../../../adr/identity-web/IDW-ADR-003-use-the-portal-visual-language-with-stepped-flows.md).
 
 ## Criterios de aceptación
 
@@ -55,12 +55,23 @@ Característica: Apariencia y accesibilidad
 	Escenario: Navegadores
 		Cuando se recorren los flujos en las 2 últimas versiones de Chrome, Edge, Firefox y Safari
 		Entonces todos se completan en computador y en móvil
+
+	@FR-072
+	Escenario: El símbolo se arma
+		Cuando la persona completa el último paso
+		Entonces las tres piezas del símbolo encajan
+
+	@FR-073
+	Escenario: Menos transparencia
+		Dado un sistema con transparencia reducida
+		Cuando se abre una pantalla
+		Entonces no hay superficies translúcidas
 ```
 
 ## Reglas de negocio aplicadas
 
 - BR-005: solo español.
-- BR-006: marca sobria, clara y oscura, sin 3D, intro ni sonido.
+- BR-006: la apariencia del portal, clara y oscura, con los campos sobre blanco y sin 3D, intro ni sonido.
 
 ## Notas de UX/UI
 

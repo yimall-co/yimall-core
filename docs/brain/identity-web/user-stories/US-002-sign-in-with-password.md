@@ -2,9 +2,9 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | `ready` (aprobada el 2027-01-01) |
+| Estado | `ready` (re-aprobada el 2027-01-01) |
 | SPEC | [SPEC.md](../SPEC.md) |
-| Requisitos cubiertos | FR-011, FR-012, FR-013, FR-014, FR-017, FR-018, BR-007 |
+| Requisitos cubiertos | FR-011, FR-012, FR-013, FR-014, FR-017, FR-018, FR-066, FR-067, BR-007 |
 | Depende de | US-001 |
 
 ## Historia
@@ -24,10 +24,10 @@ Equivale a US-003 de `authentication`, que define las reglas. Esta historia cubr
 Característica: Inicio de sesión
 
 	@FR-011
-	Escenario: Contenido de la pantalla
+	Escenario: Un tema por paso
 		Cuando se muestra el inicio de sesión
-		Entonces se piden el correo y la contraseña
-		Y se ofrecen «recordarme», recuperar la contraseña, crear cuenta y cancelar
+		Entonces se pide solo el correo y se ofrecen crear cuenta y cancelar
+		Y al continuar se pide la contraseña, con «recordarme», recuperarla y cambiar el correo
 
 	@FR-011
 	Escenario: Credenciales correctas
@@ -62,6 +62,18 @@ Característica: Inicio de sesión
 		Cuando la persona pega o autocompleta la contraseña
 		Entonces el campo la acepta
 		Y puede mostrarla u ocultarla
+
+	@FR-066
+	Escenario: Gestor que completa los dos datos
+		Cuando el navegador completa el correo y la contraseña en el primer paso
+		Y la persona continúa
+		Entonces se envían sin mostrar el segundo paso
+
+	@FR-067 @BR-007
+	Escenario: Correo sin cuenta en el primer paso
+		Cuando la persona continúa con un correo sin cuenta
+		Entonces se pide la contraseña igual que con una cuenta existente
+		Y el motor no recibe ninguna consulta sobre ese correo
 ```
 
 ## Reglas de negocio aplicadas
@@ -70,7 +82,7 @@ Característica: Inicio de sesión
 
 ## Notas de UX/UI
 
-Ver el boceto de la sección 9 de la SPEC. Requiere un mockup aprobado.
+Pantalla «Entrar» del [prototipo](../../../assets/identity-web/mockups/README.md).
 
 ## Datos e interfaces
 

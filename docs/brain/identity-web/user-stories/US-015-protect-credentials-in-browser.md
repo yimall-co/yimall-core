@@ -36,8 +36,13 @@ Característica: Protección en el navegador
 
 	@FR-061
 	Escenario: Token CSRF
-		Cuando la interfaz envía un cambio
+		Cuando la interfaz envía un cambio que no es una excepción de FR-061
 		Entonces la petición lleva el token CSRF vigente
+
+	@FR-061
+	Escenario: Rutas sin token CSRF
+		Cuando la interfaz envía un registro, verifica el correo, pide otro código o cancela un borrado
+		Entonces la petición no lleva token CSRF
 
 	@FR-062
 	Escenario: Token CSRF rechazado

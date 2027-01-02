@@ -2,13 +2,13 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Aceptado |
+| Estado | Sustituido por IDW-ADR-003 |
 | Fecha | 2027-01-01 |
 | Propietario | `briancastro-bc` |
 | Interesados | — |
 | Prevalece sobre | — |
 | Sustituye a | — |
-| Sustituido por | — |
+| Sustituido por | [IDW-ADR-003](IDW-ADR-003-use-the-portal-visual-language-with-stepped-flows.md) |
 | Relacionado | [IDW-ADR-001](IDW-ADR-001-use-react-with-vite-as-static-files.md), [WEB-ADR-005](../web/WEB-ADR-005-compose-ui-with-shadcn-base-ui-and-react-bits.md), [WEB-ADR-016](../web/WEB-ADR-016-adopt-client-libraries-for-forms-data-and-motion.md), [WEB-ADR-018](../web/WEB-ADR-018-offer-light-and-dark-themes-and-a-scalable-language-picker.md) |
 
 ## Contexto
