@@ -119,70 +119,61 @@ Con `cargo run` contra el PostgreSQL local hace falta `IDP_DEV_MODE=true` en `.e
 
 ### Despliegue
 
-El IdP va detrás de un proxy inverso que publica la interfaz y el motor en un mismo origen. En Render: Caddy es un *web service* y el IdP un *private service*, que no es alcanzable desde internet.
+Todo va en Render ([ADR-007](../../docs/adr/ADR-007-host-the-identity-stack-on-render.md)) y se describe en [`render.yaml`](../../render.yaml):
 
-**Proxy.** Debe:
+| Recurso | Qué es |
+|---|---|
+| `identity-gateway` | *Web service*, lo único público: Caddy con las pantallas de `identity-web` y el paso hacia el motor ([`render.caddy`](../../docker/caddy/render.caddy)). |
+| `identity-provider` | *Private service*: este motor, sin acceso desde internet. |
+| `yimall-db` | PostgreSQL, solo en la red privada. |
 
-- conectarse por HTTPS al puerto 8443: el IdP solo atiende con TLS (NFR-004), también en la red privada;
-- **sobrescribir** `X-Forwarded-For` con la IP del cliente, no añadirse a lo que envió;
-- no publicar `/health/*`;
-- servir las pantallas: los archivos de `identity-web`, que su `Dockerfile` deja en `/srv/identity-web`. El motor no tiene pantallas propias.
+**Primera vez:**
 
-```caddyfile
-{
-	servers {
-		# Quién puede informar la IP del cliente a Caddy: el balanceador de Render.
-		trusted_proxies static private_ranges
-		trusted_proxies_strict
-	}
-}
+1. En Render, **New > Blueprint** con este repositorio. Crea los tres recursos. El primer despliegue de los dos servicios falla: todavía no tienen sus secretos.
+2. En `yimall-db`, agrega tu IP a **Access Control** y prepara la base y los secretos. Pide las URL externa e interna de la base y la del servidor de correo:
 
-(engine) {
-	reverse_proxy https://{$IDP_HOST}:8443 {
-		header_up Host {host}
-		header_up X-Forwarded-For {client_ip}
-		health_uri /health/ready
-		transport http {
-			tls_server_name {$IDP_TLS_NAME}
-			tls_trust_pool file /etc/caddy/idp-ca.pem
-		}
-	}
-}
+   ```bash
+   python scripts/prepare_render.py
+   ```
 
-# Copiar aquí, sin cambios, los bloques (common_headers) y (web) de
-# docker/caddy/Caddyfile: las cabeceras y la CSP de las pantallas.
+3. Con los archivos que deja en `~/.idp-render`, en **Environment** de cada servicio:
 
-:{$PORT} {
-	@health path /health/*
-	respond @health 404
+   | Servicio | Import from .env | Secret Files |
+   |---|---|---|
+   | `identity-provider` | `idp.env` | `idp.pem`, `idp.key` |
+   | `identity-gateway` | — | `idp.pem` |
 
-	handle_path /identity-web/* {
-		import common_headers
-		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
-		header /assets/* Cache-Control "public, max-age=31536000, immutable"
-		root /srv/identity-web
-		encode
-		file_server
-	}
-	handle /account/callback {
-		import engine
-	}
-	@screens path /signin /signin/* /account /account/*
-	handle @screens {
-		import web 'self'
-	}
-	handle /consent/requests/* {
-		import web "'self' https:"
-	}
-	handle {
-		import engine
-	}
-}
+   Guarda una copia de la carpeta en un gestor de secretos: sin `IDP_KEY_MASTER_KEY` e `IDP_ACCOUNTS_TOTP_KEY` no se recuperan las claves de firma ni los TOTP.
+4. Despliega `identity-provider` y, cuando esté en marcha, `identity-gateway`.
+5. Crea en el DNS el CNAME de `idp.yimall.co` que indica `identity-gateway`. Con el certificado emitido, desactiva su subdominio `onrender.com`.
+6. Registra los clientes, sin la aplicación de prueba. El token es el `IDP_ADMIN_TOKEN` de `idp.env`:
+
+   ```bash
+   python scripts/register_dev_clients.py --production --issuer https://idp.yimall.co \
+     --resource https://api.yimall.co --api-name "API de Yimall"
+   ```
+
+   Agrega a `identity-provider` las tres variables que imprime, borra `IDP_ADMIN_TOKEN` y despliega.
+7. Crea tu cuenta en `https://idp.yimall.co/account`, verifica el correo y nómbrala primer administrador. La URL es la externa, con el rol y la contraseña de `IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS`:
+
+   ```bash
+   docker build -t idp .
+   read -rs IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS && export IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS   # pega la URL
+   MSYS_NO_PATHCONV=1 docker run --rm -e IDP_DATABASE_URL_IDENTITY_AND_ACCOUNTS idp /bin/server grant-first-admin persona@ejemplo.co
+   ```
+
+8. Quita tu IP de **Access Control**.
+
+**Comprobar antes de abrir a usuarios:** que `idp_client_registry.registration_attempts` guarde tu IP pública, también en un `POST /register` con la cabecera falsa `CF-Connecting-IP: 203.0.113.7`: si guarda esa, cualquiera puede esquivar los límites. Render no documenta `CF-Connecting-IP`, de donde la toma Caddy, ni el rango de su red privada (`IDP_TRUSTED_PROXIES`). Si guarda una IP interna, todos los usuarios comparten límites y un solo bloqueo los deja fuera a todos.
+
+**Certificado interno.** Une a Caddy con el motor y vence a los 825 días. Para renovarlo, crea otro **fuera del repositorio**. Reemplaza `idp.pem` e `idp.key` en `identity-provider`, y solo `idp.pem` en `identity-gateway`: la clave nunca va en el servicio público. Despliega los dos; hay un corte breve.
+
+```bash
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
+  -keyout ~/.idp-render/idp.key -out ~/.idp-render/idp.pem -subj /CN=idp.internal -addext subjectAltName=DNS:idp.internal
 ```
 
-**Requisito previo:** reconocer la IP del cliente detrás del proxy (FR-088 a FR-090 y US-024 de `audit-and-security`) con `IDP_TRUSTED_PROXIES`. Sin eso todos los usuarios comparten la IP de Caddy y un solo bloqueo los deja fuera a todos. Render no documenta el rango de su red privada ni la cabecera con la que informa la IP: hay que comprobarlos en el primer despliegue, mirando que la auditoría guarde la IP real de una petición conocida.
-
-**Salud.** `GET /health/live` responde 200 mientras el proceso atiende; `GET /health/ready`, 200 si la base contesta en 2 segundos y 503 si no. Render solo hace chequeos TCP a un servicio privado: el puerto se abre cuando las migraciones terminaron, y `/health/ready` lo consulta Caddy. La imagen trae su `HEALTHCHECK`.
+**Salud.** `GET /health/live` responde 200 mientras el proceso atiende; `GET /health/ready`, 200 si la base contesta en 2 segundos y 503 si no. Render solo hace chequeos TCP a un servicio privado: el puerto se abre cuando las migraciones terminaron, así que una base caída se ve en los logs y en los errores 503, no en el estado del servicio. Caddy no publica `/health/*`; el suyo es `/gateway-health`. La imagen trae su `HEALTHCHECK`.
 
 **Apagado.** Con `SIGTERM` deja de aceptar conexiones, espera las peticiones en curso hasta 20 segundos y las tareas periódicas hasta 5. Cabe en los 30 segundos que Render da por defecto.
 
@@ -209,7 +200,7 @@ Puesta en marcha:
 
 ```bash
 cargo run -- grant-first-admin persona@ejemplo.co
-docker compose run --rm server /bin/server grant-first-admin persona@ejemplo.co
+MSYS_NO_PATHCONV=1 docker compose run --rm server /bin/server grant-first-admin persona@ejemplo.co
 ```
 
 5. Al iniciar sesión con `acr_values=mfa` inscribe su segundo factor. A los demás administradores los nombra con `PUT /admin/accounts/{sub}/admin-role`.

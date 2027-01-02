@@ -1,0 +1,65 @@
+# What the local gateway (Caddyfile) and the one on Render (render.caddy) share:
+# the routes, the headers and the way to the engine (ADR-006).
+#
+# identity-web answers the screens; the engine, everything else. The engine has
+# no screens of its own (FR-065 of identity-web).
+
+(engine) {
+	reverse_proxy https://{$IDP_HOST:server}:8443 {
+		# The client may send its own: only the address seen here counts (BR-029).
+		header_up X-Forwarded-For {client_ip}
+		header_up Host {http.request.hostport}
+		transport http {
+			tls_trust_pool file {$IDP_UPSTREAM_CA:/certs/cert.pem}
+			tls_server_name {$IDP_UPSTREAM_NAME:localhost}
+		}
+	}
+}
+
+(common_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+}
+
+# {args[0]}: the sources of images.
+(web) {
+	import common_headers
+	header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src {args[0]}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	header Cache-Control no-store
+	root /srv/identity-web
+	rewrite /index.html
+	file_server
+}
+
+(identity) {
+	handle_path /identity-web/* {
+		import common_headers
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		root /srv/identity-web
+		encode
+		file_server
+	}
+
+	# The way back of the OpenID Connect flow of «Mi cuenta».
+	handle /account/callback {
+		import engine
+	}
+
+	@screens path /signin /signin/* /account /account/*
+	handle @screens {
+		import web 'self'
+	}
+	# Only here: the logo of the application is on its own server (FR-040).
+	handle /consent/requests/* {
+		import web "'self' https:"
+	}
+
+	handle {
+		import engine
+	}
+}

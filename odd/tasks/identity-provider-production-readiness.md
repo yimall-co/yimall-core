@@ -17,6 +17,7 @@
 - **S9.** «Anular los inicios de sesión a medias al cambiar la contraseña».
 - **S10.** «CI», «Contenedor» y «Observabilidad: logs estructurados y métricas».
 - **S11.** «Conformidad OIDF y pruebas de carga».
+- **S13.** «Configura lo necesario para poder hacer el despliegue», con todo en Render (L14).
 - **S12.** «Términos: pedir la aceptación de una versión nueva».
 
 Fuera: pantallas y accesibilidad (`feat/oidc-app`), flujo de dispositivo y foto de perfil.
@@ -31,6 +32,7 @@ Fuera: pantallas y accesibilidad (`feat/oidc-app`), flujo de dispositivo y foto 
 | ADR-004 | El apagado deja terminar la entrega en curso del outbox |
 | IDP-ADR-002 (Aceptado) | `tracing` con JSON; `clippy` impide escribir directo en la salida; `domain` y `shared_kernel` no lo usan |
 | ADR-006 (Aceptado, en `feat/oidc-app`) | La IP del cliente la aporta esa rama y es previa al proxy; el IdP sigue sirviendo solo con TLS (NFR-004) |
+| ADR-007 (Aceptado) | `render.yaml`: motor privado, base sin acceso externo, ningún secreto en el repositorio |
 
 ## Tasks
 
@@ -41,6 +43,7 @@ Fuera: pantallas y accesibilidad (`feat/oidc-app`), flujo de dispositivo y foto 
 | T-03 | Seguridad: recuperación, contraseñas filtradas e inicios a medias | S7 a S9 | en curso: S7 y S9 hechas; S8 espera la lista pública |
 | T-04 | CI, contenedor y observabilidad | S10 | hecha; CI sin ejecutar en GitHub; métricas aplazadas (IDP-ADR-002) |
 | T-05 | Conformidad, carga y términos | S11, S12 | pendiente |
+| T-06 | Configuración del despliegue en Render | S13 | hecha, pendiente de revisión humana; sin desplegar |
 
 Ruta: inline.
 
@@ -68,3 +71,11 @@ Ruta: inline.
 - **L12 (2027-01-01), observabilidad.** IDP-ADR-002 (Propuesto), OP-006 a OP-009 y `src/app/telemetry.rs`. Los 80 mensajes que iban directo a la salida pasan por `tracing`. Pruebas en `tests/logs.rs`, escritas junto con el código (sin RED previo).
 - **Al integrar `feat/oidc-app`:** su `client_ip.rs` usa `eprintln!` y `clippy` lo rechazará: cambiarlo por `tracing::warn!`. `with_request_logs` debe quedar como la capa más externa, después de `behind_trusted_proxies`.
 - **L13 (2027-01-01), suite completa con observabilidad.** 98 binarios: 3623 correctas, 1 fallida, 1 ignorada. La fallida (`authn_session_lifecycle`, previa) leía con candado y soltaba la transacción sin cerrarla; bajo carga la limpieza saltaba esa fila. Corregido el ayudante de la prueba; su archivo pasa entero.
+- **L14 (2027-01-01, usuario, literal):** «Si, voy a ir con la alternativa de todo en Render; IDW, IDP, DB. Configura lo necesario para poder hacer el despliegue.»
+- **L15 (2027-01-01), T-06.** `render.yaml` (válido con el esquema oficial de Render), `docker/caddy/render.caddy`, `scripts/prepare_render.py` y ADR-007. El Caddy de Render y el local comparten `identity.caddy`. Defectos del ejemplo anterior del README: publicaba `/health/*`, porque `respond` corre después de `handle`, y podía tomar la IP de Cloudflare por la del cliente. La imagen del motor no podía leer los Secret Files, que exigen el grupo 1000.
+- **L16 (2027-01-01), prueba de T-06 en una réplica local.** Frente TLS que imita a Cloudflare, gateway, motor y PostgreSQL con TLS y un administrador que no es superusuario: roles, arranque, registro de clientes, `authorization` y «Mi cuenta» habilitados, `/health/*` cerrado y la IP del cliente guardada. **Sin verificar en Render:** la cabecera `CF-Connecting-IP`, el rango de la red privada, si el usuario de la base puede crear roles y el envío de correo.
+- **L17 (2027-01-01), verificador independiente de T-06.** Corregido: la renovación del certificado llevaba la clave privada al servicio público y la creaba dentro del repositorio; `prepare_render.py` cambiaba contraseñas y claves de una base en uso, y aceptaba URL de correo que el motor rechaza; un comando fallaba en Git Bash; faltaba comprobar una `CF-Connecting-IP` falsa. Sin cambiar: la interfaz se publica sin esperar al motor, así que un cambio de API se publica primero en el motor (ADR-006).
+- **L18 (2027-01-01, usuario, literal):** «Si, idp.yimall.co es el dominio definitivo para el IdP». Ya era el valor de `render.yaml`; se cierra la pregunta de ADR-007.
+- **L19 (2027-01-02, usuario, literal):** «Acepto la ADR». ADR-007 pasa a `Aceptado`.
+
+Risk: item 5 (despliegue e imágenes) y 2 (secretos).

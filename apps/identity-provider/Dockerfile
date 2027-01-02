@@ -59,6 +59,8 @@ RUN adduser \
     --no-create-home \
     --uid "${UID}" \
     appuser
+# Render only lets the group 1000 read the secret files (/etc/secrets).
+RUN addgroup -g 1000 render-secrets && addgroup appuser render-secrets
 USER appuser
 
 # Copy the executable from the "build" stage.

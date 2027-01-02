@@ -16,7 +16,7 @@ Interfaz de la cuenta Yimall: inicio de sesión, consentimiento y «Mi cuenta».
 | `pnpm build` | Comprobar tipos y generar `dist/` |
 | `pnpm e2e` | Compilar y recorrer las pantallas en Chrome con la CSP de producción y un motor simulado |
 | `pnpm exec playwright test full-stack --project=chrome` | Recorrido completo contra el motor real; las variables están en `e2e/full-stack.spec.ts` |
-| `node tests/gateway.check.mjs <puerto>` | Comprobar `docker/caddy/Caddyfile` contra un motor simulado |
+| `node tests/gateway.check.mjs <puerto> [render]` | Comprobar el gateway local, o el de Render, contra un motor simulado |
 
 ## Publicación local
 
@@ -25,6 +25,10 @@ Interfaz de la cuenta Yimall: inicio de sesión, consentimiento y «Mi cuenta».
 Para recorrerlo a mano, con una aplicación que pide permiso, ver [«Probar OpenID Connect y OAuth 2.0 completos»](../identity-provider/README.md#probar-openid-connect-y-oauth-20-completos).
 
 Si `localhost` no está en tu certificado de desarrollo, indica uno de sus nombres en `IDP_CERT_NAME`.
+
+## Publicación en Render
+
+La misma imagen, `docker build -f apps/identity-web/Dockerfile .` desde la raíz, arranca por defecto con `docker/caddy/render.caddy`. Los pasos están en [«Despliegue»](../identity-provider/README.md#despliegue) del motor.
 
 ## Textos e idiomas
 
@@ -58,4 +62,4 @@ Por ahora solo se muestra el español (BR-005). Qué decide el idioma de cada pe
 | `src/signin`, `src/consent`, `src/account` | Un flujo por carpeta |
 | `e2e` | Pruebas por historia, con las etiquetas de los requisitos |
 
-La CSP vive en `docker/caddy/Caddyfile`; las pruebas la leen de ahí.
+La CSP vive en `docker/caddy/identity.caddy`; las pruebas la leen de ahí.

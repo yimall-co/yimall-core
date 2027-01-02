@@ -27,6 +27,7 @@ Las ADR se organizan en dos niveles:
 | [ADR-004](ADR-004-use-transactional-outbox-with-in-process-relay-for-guaranteed-integration.md) | Adoptar Transactional Outbox por contexto con relay en proceso para la integración entre contextos con entrega garantizada | Aceptado | 2026-12-09 | — |
 | [ADR-005](ADR-005-access-postgresql-tables-through-seaorm-entities.md) | Acceder a las tablas PostgreSQL mediante entidades SeaORM en los servicios backend en Rust | Aceptado | 2026-12-16 | — |
 | [ADR-006](ADR-006-serve-identity-ui-apart-from-the-oidc-engine-on-one-origin.md) | Separar la interfaz de identidad del motor OIDC y servirlos en un mismo origen | Aceptado | 2027-01-01 | — |
+| [ADR-007](ADR-007-host-the-identity-stack-on-render.md) | Alojar el motor de identidad, su interfaz y PostgreSQL en Render | Aceptado | 2027-01-01 | — |
 
 ## ADR por aplicación
 

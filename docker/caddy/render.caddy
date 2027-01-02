@@ -1,0 +1,29 @@
+# One origin for the engine and its interface (ADR-006), on Render (ADR-007).
+#
+# Render ends the public TLS and delivers plain HTTP on PORT. The way to the
+# engine is always TLS, also on the private network (NFR-004).
+{
+	admin off
+	auto_https off
+	servers {
+		# Render delivers through its private network, with Cloudflare in front.
+		# X-Forwarded-For is not used: the client can write in it (BR-029).
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+import identity.caddy
+
+http://:{$PORT:10000} {
+	# Inside `handle`: a bare `respond` runs after every `handle` and never applies.
+	handle /gateway-health {
+		respond 200
+	}
+	@health path /health /health/*
+	handle @health {
+		respond 404
+	}
+
+	import identity
+}

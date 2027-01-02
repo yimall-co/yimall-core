@@ -1,12 +1,17 @@
-// Checks the gateway of docker/caddy against a stub of the engine that echoes
-// what it receives. Usage: node tests/gateway.check.mjs <https port>
+// Checks the gateways of docker/caddy against a stub of the engine that echoes
+// what it receives. Usage: node tests/gateway.check.mjs <port> [render]
+// Without `render`, the local gateway (HTTPS); with it, the one of Render (HTTP).
 import assert from "node:assert/strict";
-import { request } from "node:https";
+import http from "node:http";
+import https from "node:https";
 
 const port = Number(process.argv[2]);
+const render = process.argv[3] === "render";
+const { request } = render ? http : https;
+const HOST = render ? "idp.yimall.co" : "localhost:8443";
 const get = (path, headers = {}) =>
 	new Promise((resolve, reject) => {
-		request({ host: "127.0.0.1", port, path, headers: { host: "localhost:8443", ...headers }, servername: "localhost", rejectUnauthorized: false }, (response) => {
+		request({ host: "127.0.0.1", port, path, headers: { host: HOST, ...headers }, servername: "localhost", rejectUnauthorized: false }, (response) => {
 			let body = "";
 			response.on("data", (chunk) => (body += chunk));
 			response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body }));
@@ -22,8 +27,16 @@ for (const path of ["/authorize", "/authn/csrf", "/accounts/me", "/consent/inter
 
 // BR-029: one address, the one the gateway sees.
 const forged = await get("/authorize", { "x-forwarded-for": "203.0.113.7" });
-assert.match(forged.body, /host=localhost:8443 xff=\d+\.\d+\.\d+\.\d+$/);
+assert.match(forged.body, new RegExp(`host=${HOST} xff=\\d+\\.\\d+\\.\\d+\\.\\d+$`));
 assert.doesNotMatch(forged.body, /203\.0\.113\.7/);
+
+if (render) {
+	// Cloudflare writes this one; what the client put in the other does not count.
+	const real = await get("/authorize", { "x-forwarded-for": "203.0.113.7, 198.51.100.1", "cf-connecting-ip": "192.0.2.9" });
+	assert.match(real.body, / xff=192\.0\.2\.9$/);
+	assert.equal((await get("/gateway-health")).status, 200);
+	for (const path of ["/health", "/health/ready", "/health/live"]) assert.equal((await get(path)).status, 404, path);
+}
 
 for (const path of ["/signin/requests/r1", "/signin/logout?request=r1", "/signin/signed-out", "/consent/requests/r1", "/account", "/account/email", "/account/sign-in-failed"]) {
 	const { status, headers, body } = await get(path);

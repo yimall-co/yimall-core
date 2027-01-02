@@ -7,7 +7,7 @@ import { defineConfig } from "vitest/config";
 const SCREENS = /^\/(signin|consent\/requests|account)(\/|$|\?)/;
 /** The policy of production, read from its only source so that both agree (NFR-003). */
 const policy = (images: string) =>
-	(/Content-Security-Policy "(default-src 'none'; script-src[^"]+)"/.exec(readFileSync(new URL("../../docker/caddy/Caddyfile", import.meta.url), "utf8"))?.[1] ?? "").replace("{args[0]}", images);
+	(/Content-Security-Policy "(default-src 'none'; script-src[^"]+)"/.exec(readFileSync(new URL("../../docker/caddy/identity.caddy", import.meta.url), "utf8"))?.[1] ?? "").replace("{args[0]}", images);
 
 /** What Caddy does: the same page for every screen, with its headers. */
 const screens = (strict: boolean): Connect.NextHandleFunction => (request, response, next) => {

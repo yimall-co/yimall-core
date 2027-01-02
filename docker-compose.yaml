@@ -46,7 +46,10 @@ services:
   # la interfaz y todo lo demás, del motor.
   gateway:
     build:
-      context: ./apps/identity-web
+      context: .
+      dockerfile: apps/identity-web/Dockerfile
+    # La imagen arranca por defecto con la configuración de Render.
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
     restart: unless-stopped
     depends_on:
       - server
@@ -59,7 +62,7 @@ services:
       # Un nombre del certificado de desarrollo.
       IDP_UPSTREAM_NAME: ${IDP_CERT_NAME:-localhost}
     volumes:
-      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docker/caddy:/etc/caddy:ro
       - ${IDP_CERTS_DIR:-~/.idp-dev-certs}:/certs:ro
 
   # PostgreSQL general (ADR-002): una base, un esquema por contexto. Solo escucha
