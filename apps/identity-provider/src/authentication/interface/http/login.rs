@@ -21,8 +21,9 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 
 use super::cookies::{
-	browser_cookie, csrf_cookie, session_cookies, set_browser_cookie, set_csrf_cookie,
-	set_pending_login_cookie, set_session_cookie,
+	browser_cookie, clear_pending_login_cookie, clear_recovery_cookie, csrf_cookie,
+	session_cookies, set_browser_cookie, set_csrf_cookie, set_pending_login_cookie,
+	set_session_cookie,
 };
 use super::csrf;
 use super::error::{
@@ -240,7 +241,11 @@ pub(super) async fn cancel(
 		Err(response) => return *response,
 	};
 	match state.flow.cancel(&id).await {
-		Ok(step) => step_response(&state, &id, step),
+		// Nothing of the abandoned attempt stays in the browser.
+		Ok(step) => with_cookies(
+			step_response(&state, &id, step),
+			[clear_pending_login_cookie(), clear_recovery_cookie()],
+		),
 		Err(error) => request_error_response(error),
 	}
 }

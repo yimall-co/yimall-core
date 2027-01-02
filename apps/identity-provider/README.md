@@ -521,3 +521,20 @@ Las páginas son de 100 elementos e incluyen `has_more`.
 - Secretos y tokens (`client_secret`, initial/registration access tokens) solo se guardan como hash SHA-256 (valores de 256 bits generados por el sistema), nunca en auditoría ni logs; los tipos en claro son opacos y su `Debug` está redactado.
 - `jwks_uri` del cliente se consulta solo tras autenticar el token y comprobar el límite, con defensa SSRF (solo `https`, sin redirecciones ni proxy, rechazo de IP privadas/loopback/link-local con un resolver propio, límites de tamaño y tiempo).
 - La IP del límite sale del socket; `X-Forwarded-For` se ignora (D-21), salvo la de un proxy de `IDP_TRUSTED_PROXIES`, que resuelve una sola capa para toda la aplicación.
+
+## API para `identity-web`
+
+La interfaz separada (ADR-006) usa estas rutas con la sesión del navegador. Las que cambian algo exigen el `Origin` de `IDP_ISSUER` y `X-CSRF-Token`.
+
+| Ruta | Uso |
+| --- | --- |
+| `/authn/*` | Pasos de acceso, recuperación y cierre de sesión. El token CSRF sale de `GET /authn/csrf` |
+| `GET`, `POST /consent/interactions/{id}` | Leer y decidir el consentimiento. El token CSRF viene en la lectura |
+| `GET /accounts/me` | Cuenta propia, aplicaciones con acceso y token CSRF |
+| `GET /accounts/me/sensitive` | Si ya se puede iniciar una operación sensible; si no, 401 `insufficient_user_authentication` |
+| `PUT /accounts/me/profile`, `PUT /accounts/me/password` | Guardar el perfil o la contraseña |
+| `POST /accounts/me/email`, `…/confirm`, `…/resend` | Cambio de correo |
+| `POST /accounts/me/deletion`, `POST /accounts/cancel-deletion` | Borrar la cuenta y cancelar el borrado con el código del enlace |
+| `DELETE /accounts/me/applications/{client_id}` | Retirar el acceso de una aplicación |
+| `GET /accounts/sign-in?target=/account/email[&recent=true]` | Navegación que inicia sesión y vuelve a una pantalla de cuenta |
+| `GET /accounts/terms` | Términos y política de datos vigentes |
