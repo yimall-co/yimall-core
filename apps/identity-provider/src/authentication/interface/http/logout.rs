@@ -1,8 +1,7 @@
 //! JSON routes of the logout under `/authn/logout` (US-007). The route names,
 //! the field names and the actions are provisional: the SPEC defines none, and
-//! it does not say how `authorization` hands the browser over (doubt). HTML
-//! screens are out of scope (decision 4): every route answers with what the
-//! screen would show.
+//! it does not say how `authorization` hands the browser over (doubt). Every
+//! route answers with what `identity-web` shows (ADR-006).
 //!
 //! - Every route requires the CSRF protection (NFR-011).
 //! - Sessions are proved only by the slot cookies of the request; a `sid` in a

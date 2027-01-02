@@ -23,6 +23,8 @@ export function useStepForm<T extends FieldValues>(defaultValues: DefaultValues<
 		errorOf,
 		fail,
 		bind: (name: Name, group: Name[] = [name]) => register(name, { onChange: () => clearErrors(group) }),
+		/** For `CodeField`, whose boxes are one value. */
+		bindDigits: (name: Name) => ({ control, name, onEdit: () => clearErrors(name) }),
 		check: (schema: ZodMiniType): boolean => {
 			const result = schema.safeParse(getValues());
 			if (result.success) return true;

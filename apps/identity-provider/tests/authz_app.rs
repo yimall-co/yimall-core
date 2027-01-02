@@ -15,6 +15,8 @@ mod account_pages;
 mod consent;
 #[path = "identity_storage_contract/harness.rs"]
 mod harness;
+#[path = "authz_app/no_screens.rs"]
+mod no_screens;
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -144,25 +146,12 @@ impl Reply {
 			.map(|(_, value)| value.into_owned())
 	}
 
-	/// Where the `meta` refresh of the page goes.
-	fn refresh(&self) -> &str {
-		let tag = "<meta http-equiv=\"refresh\" content=\"0; url=";
-		let start = self
-			.text
-			.find(tag)
-			.unwrap_or_else(|| panic!("{}", self.text))
-			+ tag.len();
-		&self.text[start..start + self.text[start..].find('"').unwrap()]
-	}
-
-	fn hidden(&self, name: &str) -> &str {
-		let tag = format!("name=\"{name}\" value=\"");
-		let start = self
-			.text
-			.find(&tag)
-			.unwrap_or_else(|| panic!("{name}: {}", self.text))
-			+ tag.len();
-		&self.text[start..start + self.text[start..].find('"').unwrap()]
+	/// Where the engine sends the browser next, once a step is complete.
+	fn next(&self) -> String {
+		assert_eq!(self.status, StatusCode::OK, "{}", self.text);
+		let step = self.json();
+		assert_eq!(step["action"], "return_to_authorization", "{step}");
+		step["location"].as_str().unwrap().to_owned()
 	}
 }
 
@@ -463,7 +452,8 @@ async fn compose(database_url: Option<String>, enabled: bool) -> App {
 	}
 }
 
-/// A browser without JavaScript.
+/// A browser with `identity-web` (ADR-006): it navigates, and sends to the JSON
+/// API what its screens send.
 struct Browser<'a> {
 	router: &'a Router,
 	cookies: BTreeMap<String, String>,
@@ -477,21 +467,24 @@ impl<'a> Browser<'a> {
 		}
 	}
 
-	async fn send(&mut self, method: Method, uri: &str, form: Option<String>) -> Reply {
+	async fn send(
+		&mut self,
+		method: Method,
+		uri: &str,
+		headers: &[(&str, &str)],
+		body: String,
+	) -> Reply {
 		let cookies = self
 			.cookies
 			.iter()
 			.map(|(name, value)| format!("{name}={value}"))
 			.collect::<Vec<_>>()
 			.join("; ");
-		let mut headers: Vec<(&str, &str)> = Vec::new();
+		let mut headers = headers.to_vec();
 		if !cookies.is_empty() {
 			headers.push(("cookie", &cookies));
 		}
-		if form.is_some() {
-			headers.extend([("content-type", FORM), ("origin", ISSUER)]);
-		}
-		let reply = send(self.router, method, uri, &headers, form.unwrap_or_default()).await;
+		let reply = send(self.router, method, uri, &headers, body).await;
 		for value in reply.headers.get_all(header::SET_COOKIE) {
 			let pair = value.to_str().unwrap().split(';').next().unwrap();
 			let (name, value) = pair.split_once('=').unwrap();
@@ -505,7 +498,36 @@ impl<'a> Browser<'a> {
 	}
 
 	async fn get(&mut self, uri: &str) -> Reply {
-		self.send(Method::GET, uri, None).await
+		self.send(Method::GET, uri, &[], String::new()).await
+	}
+
+	/// A change, with the CSRF token that a part of the engine gave.
+	async fn change(&mut self, method: Method, uri: &str, csrf: &str, body: &Value) -> Reply {
+		let headers = [
+			("content-type", "application/json"),
+			("origin", ISSUER),
+			("x-csrf-token", csrf),
+		];
+		self.send(method, uri, &headers, body.to_string()).await
+	}
+
+	/// A call of the API of `authentication`.
+	async fn authn(&mut self, path: &str, body: Value) -> Reply {
+		let token = self.get("/authn/csrf").await.json();
+		let csrf = token["csrf_token"].as_str().unwrap();
+		self.change(Method::POST, &format!("/authn/{path}"), csrf, &body)
+			.await
+	}
+
+	/// What the sign-in of a request asks for.
+	async fn resolve(&mut self, id: &str) -> Reply {
+		self.authn(&format!("requests/{id}/resolve"), json!({}))
+			.await
+	}
+
+	async fn password(&mut self, id: &str, email: &str, password: &str) -> Reply {
+		let body = json!({"identifier": email, "password": password});
+		self.authn(&format!("requests/{id}/login"), body).await
 	}
 
 	/// `/authorize`: the identifier of the pending request.
@@ -536,22 +558,8 @@ impl<'a> Browser<'a> {
 			("prompt", "consent"),
 		];
 		let id = self.authorize(client_id, &asked).await;
-		let screen = self.get(&format!("/signin/requests/{id}")).await;
-		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
-		let form = encode(&[
-			("csrf_token", screen.hidden("csrf_token")),
-			("identifier", EMAIL),
-			("password", PASSWORD),
-		]);
-		let signed = self
-			.send(
-				Method::POST,
-				&format!("/signin/requests/{id}/login"),
-				Some(form),
-			)
-			.await;
-		assert_eq!(signed.status, StatusCode::OK, "{}", signed.text);
-		let back = signed.refresh().to_owned();
+		assert_eq!(self.resolve(&id).await.json()["action"], "login");
+		let back = self.password(&id, EMAIL, PASSWORD).await.next();
 		assert_eq!(back, format!("/authorize/resume/{id}"));
 		back
 	}
@@ -573,24 +581,10 @@ impl<'a> Browser<'a> {
 	async fn sign_in_administrator(&mut self, app: &App) -> String {
 		let asked = [("scope", "openid"), ("acr_values", "mfa")];
 		let id = self.authorize(&app.console.id, &asked).await;
-		let uri = format!("/signin/requests/{id}");
-		let screen = self.get(&uri).await;
-		let form = encode(&[
-			("csrf_token", screen.hidden("csrf_token")),
-			("identifier", ADMIN_EMAIL),
-			("password", PASSWORD),
-		]);
-		let factor = self
-			.send(Method::POST, &format!("{uri}/login"), Some(form))
-			.await;
-		let form = encode(&[("csrf_token", factor.hidden("csrf_token"))]);
-		let sent = self
-			.send(
-				Method::POST,
-				&format!("{uri}/second-factor/email-code"),
-				Some(form),
-			)
-			.await;
+		let factor = self.password(&id, ADMIN_EMAIL, PASSWORD).await;
+		assert_eq!(factor.json()["action"], "second_factor", "{}", factor.text);
+		let path = format!("requests/{id}/second-factor");
+		let sent = self.authn(&format!("{path}/email-code"), json!({})).await;
 		assert_eq!(sent.status, StatusCode::OK, "{}", sent.text);
 		let code = app
 			.mail
@@ -602,22 +596,15 @@ impl<'a> Browser<'a> {
 				EmailContent::SecurityNotice(_) => None,
 			})
 			.expect("a code by email");
-		let form = encode(&[
-			("csrf_token", sent.hidden("csrf_token")),
-			("factor", "email"),
-			("code", &code),
-		]);
-		let signed = self
-			.send(Method::POST, &format!("{uri}/second-factor"), Some(form))
-			.await;
-		assert_eq!(signed.status, StatusCode::OK, "{}", signed.text);
-		let answer = self.get(signed.refresh()).await;
+		let body = json!({"factor": "email", "code": code});
+		let back = self.authn(&path, body).await.next();
+		let answer = self.get(&back).await;
 		answer
 			.param("code")
 			.unwrap_or_else(|| panic!("{}", answer.text))
 	}
 
-	/// RP-initiated logout, confirmed on the screen of `authentication`.
+	/// RP-initiated logout, confirmed in `authentication`.
 	async fn log_out(&mut self, client_id: &str, id_token: &str) -> Reply {
 		let query = encode(&[
 			("id_token_hint", id_token),
@@ -632,18 +619,14 @@ impl<'a> Browser<'a> {
 			.strip_prefix("/signin/logout?request=")
 			.unwrap_or_else(|| panic!("{screen_uri}"))
 			.to_owned();
-		let screen = self.get(&screen_uri).await;
-		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
-		let form = encode(&[
-			("csrf_token", screen.hidden("csrf_token")),
-			("sid", screen.hidden("sid")),
-			("request", screen.hidden("request")),
-		]);
-		let done = self
-			.send(Method::POST, "/signin/logout/confirm", Some(form))
-			.await;
-		assert_eq!(done.status, StatusCode::OK, "{}", done.text);
-		assert_eq!(done.refresh(), format!("/logout/resume/{id}"));
+		let asked = self
+			.authn("logout/resolve", json!({"request": id}))
+			.await
+			.json();
+		assert_eq!(asked["action"], "confirm_logout", "{asked}");
+		let body = json!({"sid": asked["session"]["sid"], "request": id});
+		let back = self.authn("logout/confirm", body).await.next();
+		assert_eq!(back, format!("/logout/resume/{id}"));
 		self.get(&format!("/logout/resume/{id}")).await
 	}
 }
@@ -1603,8 +1586,7 @@ async fn account_lifecycle(app: &App) {
 	// No session is left: the browser is asked to sign in again.
 	let asked = [("scope", "openid")];
 	let id = browser.authorize(&app.web.id, &asked).await;
-	let screen = browser.get(&format!("/signin/requests/{id}")).await;
-	assert!(screen.text.contains("name=\"password\""), "{}", screen.text);
+	assert_eq!(browser.resolve(&id).await.json()["action"], "login");
 
 	// The revocation carries the state, so the receiver learns it (FR-054).
 	let signals = async || {

@@ -162,7 +162,7 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 		.map(|(_, value)| value)
 }
 
-/// El campo oculto de los formularios: atado a la sesión que los mostró.
+/// El token de la cabecera `X-CSRF-Token`: atado a la sesión que lo leyó.
 pub fn csrf_token(session: &SecretText) -> String {
 	derive("idp-account-csrf", session.expose())
 }
@@ -171,7 +171,7 @@ pub fn csrf_matches(session: &SecretText, submitted: &str) -> bool {
 	constant_time_eq(csrf_token(session).as_bytes(), submitted.as_bytes())
 }
 
-/// El único origen que puede enviar los formularios (NFR-011).
+/// El único origen que puede enviar cambios (NFR-011).
 #[derive(Clone)]
 pub struct AllowedOrigin(Option<String>);
 

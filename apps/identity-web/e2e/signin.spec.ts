@@ -160,7 +160,7 @@ test.describe("US-004 and US-005", () => {
 		await expect(page.getByRole("button", { name: "Usar mi app de códigos" })).toHaveCount(0);
 		await page.getByRole("button", { name: "Enviar código" }).click();
 		await expect(page.getByText(/Vale hasta las/)).toBeVisible();
-		await page.getByLabel("Código de 6 dígitos").fill("000000");
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("000000");
 		await page.keyboard.press("Enter");
 		await expect(page.getByText("El código no es válido o venció.")).toBeVisible();
 		await page.getByRole("button", { name: "Enviar otro código" }).click();
@@ -188,7 +188,7 @@ test.describe("US-004 and US-005", () => {
 		await page.getByRole("button", { name: "Con una app de códigos" }).click();
 		await expect(page.getByRole("img", { name: "Código QR" })).toBeVisible();
 		await expect(page.getByText("JBSW Y3DP EHPK 3PXP")).toBeVisible();
-		await page.getByLabel("Código de 6 dígitos").fill("492039");
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("492039");
 		await page.keyboard.press("Enter");
 		await expect(page.getByText("respaldo-9")).toBeVisible();
 		await expect(page.getByRole("button", { name: "Continuar" })).toBeDisabled();
@@ -198,4 +198,38 @@ test.describe("US-004 and US-005", () => {
 		await page.getByRole("button", { name: "Continuar" }).click();
 		await expect(page).toHaveURL(/resume/);
 	});
+});
+
+test("US-004 @FR-077 the code takes six digits, one per box, and nothing else", async ({ page, engine }) => {
+	engine.on(`POST ${R}/resolve`, { body: { action: "second_factor" } }).on(`GET ${R}/second-factor`, { body: { factors: ["totp"], backup_code: false } }).on(`POST ${R}/second-factor`, error(401, "invalid_code"), back());
+	await page.goto("/signin/requests/r1");
+	const boxes = page.locator("[data-digit]");
+	await expect(boxes).toHaveCount(6);
+	const typed = async () => (await boxes.evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value))).join("|");
+	await boxes.first().click();
+	await page.keyboard.type("4a9-2 0x39871");
+	// Past the sixth digit the last box is written again.
+	expect(await typed()).toMatch(/^4\|9\|2\|0\|3\|\d$/);
+	await page.keyboard.press("Backspace");
+	expect(await typed()).toBe("4|9|2|0|3|");
+	await page.getByRole("button", { name: "Confirmar" }).click();
+	await expect(page.getByText("Escribe los 6 dígitos.")).toBeVisible();
+	expect(engine.sent(`POST ${R}/second-factor`)).toEqual([]);
+	await expect(boxes.nth(5)).toBeFocused();
+	// Pasted as some e-mails show it.
+	await boxes.first().evaluate((e) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", "492 039");
+		(e as HTMLInputElement).focus();
+		e.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+	});
+	expect(await typed()).toBe("4|9|2|0|3|9");
+	await page.keyboard.press("Enter");
+	await expect(page.getByText("El código no es válido o venció.")).toBeVisible();
+	expect(await typed()).toBe("|||||");
+	await expect(boxes.first()).toBeFocused();
+	await page.keyboard.type("111111");
+	await page.keyboard.press("Enter");
+	await expect(page).toHaveURL(/resume/);
+	expect(engine.sent(`POST ${R}/second-factor`)).toEqual([{ factor: "totp", code: "492039" }, { factor: "totp", code: "111111" }]);
 });

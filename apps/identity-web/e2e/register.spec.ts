@@ -39,12 +39,12 @@ test.describe("US-007", () => {
 		await page.getByRole("button", { name: "Crear cuenta" }).click();
 		await expect(page.getByText("Enviamos un código a ana@example.com.")).toBeVisible();
 		expect(engine.sent("POST /accounts/register")).toEqual([{ email: "ana@example.com", given_name: "Ana María", family_name: "Restrepo", birth_date: "1994-03-14", password: "Camion#26", alias: null, phone: null, accept_terms: true }]);
-		await page.getByLabel("Código de 6 dígitos").fill("000000");
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("000000");
 		await page.keyboard.press("Enter");
 		await expect(page.getByText("El código no es válido o venció.")).toBeVisible();
 		await page.getByRole("button", { name: "Enviar otro código" }).click();
 		await expect(page.getByText("recibirás otro código")).toBeVisible();
-		await page.getByLabel("Código de 6 dígitos").fill("492039");
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("492039");
 		await page.keyboard.press("Enter");
 		await expect(heading(page, "Inicia sesión")).toBeVisible();
 		// @FR-061: these routes have no session, and no CSRF token.
@@ -119,8 +119,19 @@ test.describe("US-007", () => {
 		await fill(page);
 		await page.getByLabel(/Acepto los/).check();
 		await page.getByRole("button", { name: "Crear cuenta" }).click();
-		await page.getByLabel("Código de 6 dígitos").fill("492039");
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("492039");
 		await page.keyboard.press("Enter");
 		await expect(heading(page, "Tu cuenta está lista")).toBeVisible();
 	});
+});
+
+test("US-007 @FR-005 a step that cannot be downloaded is told, and can be asked again", async ({ page, engine }) => {
+	await start(page, engine);
+	await heading(page, "¿Cuál es tu correo?").waitFor();
+	await page.route(/assets\/register-/, (route) => route.abort());
+	await page.reload();
+	await expect(heading(page, "No pudimos conectar")).toBeVisible();
+	await page.unroute(/assets\/register-/);
+	await page.getByRole("button", { name: "Reintentar" }).click();
+	await expect(heading(page, "¿Cuál es tu correo?")).toBeVisible();
 });

@@ -18,6 +18,7 @@ import pathlib
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -77,6 +78,7 @@ def main() -> None:
         {
             "client_name": "Web de desarrollo",
             "redirect_uris": [args.callback],
+            "post_logout_redirect_uris": [urllib.parse.urljoin(args.callback, "/")],
             "grant_types": ["authorization_code", "refresh_token", "client_credentials"],
             "token_endpoint_auth_method": "client_secret_basic",
             "scope": "openid profile email offline_access ssf.manage",

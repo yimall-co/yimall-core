@@ -7,7 +7,17 @@
 	font-weight: 100 900;
 	font-display: swap;
 }
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* The chosen theme, or the one of the system if none was chosen (FR-076). */
+@custom-variant dark {
+	:root[data-theme="dark"] & {
+		@slot;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme]) & {
+			@slot;
+		}
+	}
+}
 /* Where the frame of the steps has two columns. */
 @theme {
 	--breakpoint-desk: 54rem;
@@ -62,32 +72,26 @@
 	--duration-converge: 900ms;
 }
 :root {
-	--canvas: var(--color-neutral);
-	--ink: var(--color-primary);
-	--glow: var(--color-raised);
-	--shade: var(--color-outline-subtle);
-	--glass: rgb(255 255 255 / 0.5);
-	--glass-line: rgb(255 255 255 / 0.85);
-	--glass-solid: var(--color-outline-subtle);
-	color-scheme: light;
+	--canvas: light-dark(var(--color-neutral), var(--color-primary));
+	--ink: light-dark(var(--color-primary), var(--color-neutral));
+	--glow: light-dark(var(--color-raised), color-mix(in srgb, var(--color-outline) 90%, transparent));
+	--shade: light-dark(var(--color-outline-subtle), var(--color-secondary));
+	--glass: light-dark(rgb(255 255 255 / 0.5), rgb(245 241 235 / 0.1));
+	--glass-line: light-dark(rgb(255 255 255 / 0.85), rgb(245 241 235 / 0.3));
+	--glass-solid: light-dark(var(--color-outline-subtle), var(--color-secondary));
+	color-scheme: light dark;
+	&[data-theme="light"] {
+		color-scheme: light;
+	}
+	&[data-theme="dark"] {
+		color-scheme: dark;
+	}
 }
 .scope-dark {
 	--canvas: var(--color-primary);
 	--ink: var(--color-neutral);
 	--glow: color-mix(in srgb, var(--color-outline) 80%, transparent);
 	--shade: var(--color-secondary);
-}
-@media (prefers-color-scheme: dark) {
-	:root {
-		--canvas: var(--color-primary);
-		--ink: var(--color-neutral);
-		--glow: color-mix(in srgb, var(--color-outline) 90%, transparent);
-		--shade: var(--color-secondary);
-		--glass: rgb(245 241 235 / 0.1);
-		--glass-line: rgb(245 241 235 / 0.3);
-		--glass-solid: var(--color-secondary);
-		color-scheme: dark;
-	}
 }
 @theme inline {
 	--color-canvas: var(--canvas);

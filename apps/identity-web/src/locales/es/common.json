@@ -1,0 +1,98 @@
+{
+	"documentTitle": "{{title}} · Yimall",
+	"loading": "Cargando",
+	"note": "Una sola cuenta para todos los productos de Yimall.",
+	"progress": "Paso {{step}} de {{total}}",
+	"actions": {
+		"back": "Atrás",
+		"cancel": "Cancelar",
+		"change": "Cambiar",
+		"confirm": "Confirmar",
+		"continue": "Continuar",
+		"createAccount": "Crear cuenta",
+		"goToAccount": "Ir a Mi cuenta",
+		"hide": "Ocultar",
+		"hidePassword": "Ocultar la contraseña",
+		"retry": "Reintentar",
+		"sendAnotherCode": "Enviar otro código",
+		"sendCode": "Enviar código",
+		"show": "Mostrar",
+		"showPassword": "Mostrar la contraseña",
+		"signOut": "Cerrar sesión"
+	},
+	"fields": {
+		"alias": "Alias (opcional)",
+		"birthDate": "Fecha de nacimiento",
+		"code": "Código de 6 dígitos",
+		"email": "Correo",
+		"familyName": "Apellidos",
+		"givenName": "Nombre",
+		"newPassword": "Contraseña nueva",
+		"password": "Contraseña",
+		"digit": "Dígito {{position}} de {{total}}"
+	},
+	"error": {
+		"over": {
+			"title": "No se puede continuar",
+			"help": "La solicitud venció o ya no está disponible. Vuelve a la aplicación e inténtalo de nuevo."
+		},
+		"offline": {
+			"title": "No pudimos conectar",
+			"help": "Revisa tu conexión e inténtalo de nuevo."
+		},
+		"correlationId": "Identificador:"
+	},
+	"problems": {
+		"unavailable": "No pudimos conectar con Yimall. Inténtalo de nuevo.",
+		"csrf": "Tu navegador perdió la sesión de esta página. Vuelve a intentarlo.",
+		"code_not_sent": "No pudimos enviar el correo. Inténtalo de nuevo o usa otra opción.",
+		"account_disabled": "Esta cuenta está desactivada.",
+		"other": "No pudimos completar la acción. Inténtalo de nuevo.",
+		"tooManyCodes": "Ya enviamos 3 códigos. Podrás volver a intentarlo en {{time}}.",
+		"tooManyAttempts": "Demasiados intentos. Podrás volver a intentarlo en {{time}}."
+	},
+	"rules": {
+		"required": "Escribe este dato.",
+		"too_short": "Es demasiado corto.",
+		"too_long": "Es demasiado largo.",
+		"invalid_format": "Revisa el formato.",
+		"underage": "Debes tener {{age}} años cumplidos.",
+		"taken": "Ya está en uso. Elige otro.",
+		"current": "Ya es el correo de tu cuenta.",
+		"other": "Revisa este dato."
+	},
+	"validation": {
+		"email": "Escribe un correo como nombre@ejemplo.com.",
+		"code": "Escribe los 6 dígitos.",
+		"invalidCode": "El código no es válido o venció. Revísalo o pide otro.",
+		"givenName": "Escribe tu nombre.",
+		"familyName": "Escribe tus apellidos.",
+		"password": "Escribe tu contraseña."
+	},
+	"password": {
+		"met": "cumplida",
+		"leaked": "Esta contraseña aparece en filtraciones conocidas. Elige otra.",
+		"incomplete": "Todavía no cumple todas las reglas.",
+		"missing": "Le falta: {{rules}}.",
+		"rules": {
+			"length": "De 8 a 64 caracteres",
+			"missing_uppercase": "Una mayúscula",
+			"missing_lowercase": "Una minúscula",
+			"missing_digit": "Un número",
+			"missing_symbol": "Un símbolo"
+		},
+		"missingRules": {
+			"length": "de 8 a 64 caracteres",
+			"missing_uppercase": "una mayúscula",
+			"missing_lowercase": "una minúscula",
+			"missing_digit": "un número",
+			"missing_symbol": "un símbolo"
+		}
+	},
+	"theme": {
+		"label": "Tema",
+		"system": "Sistema",
+		"light": "Claro",
+		"dark": "Oscuro"
+	}
+}

@@ -97,11 +97,21 @@ IDP_SMTP_FROM="Yimall <no-responder@yimall.localhost>"
 IDP_SMTP_ALLOW_PLAINTEXT=true
 ```
 
+Para enviar correos reales con Docker, define `IDP_SMTP_URL` e `IDP_SMTP_FROM` en `.env.local` y agrega el segundo archivo. Con la [retransmisión SMTP de Google Workspace](https://support.google.com/a/answer/2956491), autorizada por IP, no hay usuario ni clave; la ruta de la URL es el nombre con el que el motor se presenta (`EHLO`), que debe ser el dominio propio:
+
+```bash
+# IDP_SMTP_URL=smtp://smtp-relay.gmail.com:587/ejemplo.co?tls=required
+# IDP_SMTP_FROM="Yimall <persona@ejemplo.co>"
+docker compose -f docker-compose.yaml -f docker-compose.smtp.yaml up -d --wait server
+```
+
+En Render, las IP de salida se comparten entre todos los servicios de la región: autorizarlas dejaría enviar como el dominio a cualquiera de ellos. Hace falta una IP dedicada u otro modo de autenticarse.
+
 ### Probar OpenID Connect y OAuth 2.0 completos
 
-1. Con el IdP en marcha, `python scripts/register_dev_clients.py` registra un resource server, una aplicación web y el cliente de «Mi cuenta». Copia en `.env.local` las variables `IDP_AUTHZ_*` e `IDP_ACCOUNT_PAGES_CLIENT_ID` que imprime y recrea o reinicia el IdP (`docker compose up -d server`).
+1. Con el IdP en marcha, `python scripts/register_dev_clients.py` registra un resource server, una aplicación web y el cliente de «Mi cuenta». Copia en `.env.local` las variables `IDP_AUTHZ_*` e `IDP_ACCOUNT_PAGES_CLIENT_ID` que imprime y recrea o reinicia el IdP (`docker compose up -d server`). Si `authorization` ya está habilitado, el token estático se ignora: comenta antes las variables `IDP_AUTHZ_*`, recrea el IdP, registra los clientes y reemplázalas por las nuevas.
 2. `python scripts/oidc_flow.py --client-id <aplicación web>` recorre alta, código por correo, `authorize` con PKCE, inicio de sesión, segundo factor por correo, consentimiento, `token`, `userinfo`, refresh y revocación. Pide el secreto del cliente.
-3. Para hacerlo a mano en el navegador, `python scripts/oidc_flow.py` sin argumentos solo crea y verifica una cuenta (el autorregistro aún no tiene pantalla) e imprime sus credenciales; los códigos se leen en Mailpit.
+3. Para hacerlo a mano en el navegador, `python scripts/demo_app.py --client-id <aplicación web>` levanta una aplicación de prueba en <https://localhost:3000>: inicia sesión, pide el consentimiento, muestra los datos recibidos y cierra la sesión. Los códigos se leen en Mailpit. `python scripts/oidc_flow.py` sin argumentos crea una cuenta ya verificada.
 
 Un cliente de terceros solo recibe refresh token si pide `offline_access` con `prompt=consent`.
 
@@ -115,7 +125,8 @@ El IdP va detrás de un proxy inverso que publica la interfaz y el motor en un m
 
 - conectarse por HTTPS al puerto 8443: el IdP solo atiende con TLS (NFR-004), también en la red privada;
 - **sobrescribir** `X-Forwarded-For` con la IP del cliente, no añadirse a lo que envió;
-- no publicar `/health/*`.
+- no publicar `/health/*`;
+- servir las pantallas: los archivos de `identity-web`, que su `Dockerfile` deja en `/srv/identity-web`. El motor no tiene pantallas propias.
 
 ```caddyfile
 {
@@ -126,9 +137,7 @@ El IdP va detrás de un proxy inverso que publica la interfaz y el motor en un m
 	}
 }
 
-:{$PORT} {
-	@health path /health/*
-	respond @health 404
+(engine) {
 	reverse_proxy https://{$IDP_HOST}:8443 {
 		header_up Host {host}
 		header_up X-Forwarded-For {client_ip}
@@ -139,9 +148,39 @@ El IdP va detrás de un proxy inverso que publica la interfaz y el motor en un m
 		}
 	}
 }
+
+# Copiar aquí, sin cambios, los bloques (common_headers) y (web) de
+# docker/caddy/Caddyfile: las cabeceras y la CSP de las pantallas.
+
+:{$PORT} {
+	@health path /health/*
+	respond @health 404
+
+	handle_path /identity-web/* {
+		import common_headers
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		root /srv/identity-web
+		encode
+		file_server
+	}
+	handle /account/callback {
+		import engine
+	}
+	@screens path /signin /signin/* /account /account/*
+	handle @screens {
+		import web 'self'
+	}
+	handle /consent/requests/* {
+		import web "'self' https:"
+	}
+	handle {
+		import engine
+	}
+}
 ```
 
-**Requisito previo:** reconocer la IP del cliente detrás del proxy (FR-088 a FR-090 y US-024 de `audit-and-security`), que llega con la rama `feat/oidc-app`. Sin eso todos los usuarios comparten la IP de Caddy y un solo bloqueo los deja fuera a todos. Render no documenta el rango de su red privada ni la cabecera con la que informa la IP: hay que comprobarlos en el primer despliegue, mirando que la auditoría guarde la IP real de una petición conocida.
+**Requisito previo:** reconocer la IP del cliente detrás del proxy (FR-088 a FR-090 y US-024 de `audit-and-security`) con `IDP_TRUSTED_PROXIES`. Sin eso todos los usuarios comparten la IP de Caddy y un solo bloqueo los deja fuera a todos. Render no documenta el rango de su red privada ni la cabecera con la que informa la IP: hay que comprobarlos en el primer despliegue, mirando que la auditoría guarde la IP real de una petición conocida.
 
 **Salud.** `GET /health/live` responde 200 mientras el proceso atiende; `GET /health/ready`, 200 si la base contesta en 2 segundos y 503 si no. Render solo hace chequeos TCP a un servicio privado: el puerto se abre cuando las migraciones terminaron, y `/health/ready` lo consulta Caddy. La imagen trae su `HEALTHCHECK`.
 
@@ -177,7 +216,7 @@ docker compose run --rm server /bin/server grant-first-admin persona@ejemplo.co
 
 ### Mi cuenta
 
-Las páginas `/account` son un cliente OpenID Connect del propio IdP: público, `propio`, con PKCE, `scope` `openid` y `redirect_uri` `<IDP_ISSUER>/account/callback`. `scripts/register_dev_clients.py` lo registra; su `client_id` va en `IDP_ACCOUNT_PAGES_CLIENT_ID`. Sin esa variable, o sin `authorization`, las páginas no existen.
+«Mi cuenta» es un cliente OpenID Connect del propio IdP, cuyas pantallas son de `identity-web`: público, `propio`, con PKCE, `scope` `openid` y `redirect_uri` `<IDP_ISSUER>/account/callback`. `scripts/register_dev_clients.py` lo registra; su `client_id` va en `IDP_ACCOUNT_PAGES_CLIENT_ID`. Sin esa variable, o sin `authorization`, su API (`/accounts/me*`) no existe y las pantallas no pueden mostrar la cuenta.
 
 ### Variables de entorno
 
@@ -200,7 +239,7 @@ Las páginas `/account` son un cliente OpenID Connect del propio IdP: público, 
 | `IDP_SMTP_FROM` | con `IDP_SMTP_URL` | Remitente: `Yimall <no-responder@yimall.co>`. |
 | `IDP_SMTP_ALLOW_PLAINTEXT` | no | `true` admite un servidor sin TLS obligatorio. Solo para desarrollo: los códigos viajan en claro. |
 | `IDP_ISSUER` | sí | URL pública `https` del Identity Provider, sin consulta ni fragmento (p. ej. `https://idp.yimall.co`). Es el `issuer` del descubrimiento y de ella sale el `jwks_uri` (`<IDP_ISSUER>/jwks.json`). Ausente o inválida: el binario no arranca. |
-| `IDP_ACCOUNT_PAGES_CLIENT_ID` | no | `client_id` de «Mi cuenta» (ver «Mi cuenta»). Sin ella no se sirven las páginas `/account`. |
+| `IDP_ACCOUNT_PAGES_CLIENT_ID` | no | `client_id` de «Mi cuenta» (ver «Mi cuenta»). Sin ella «Mi cuenta» no funciona. |
 | `IDP_KEY_MASTER_KEY` | no (ver modo degradado) | Clave maestra de 32 bytes en base64 (`openssl rand -base64 32`) con la que se cifra el material privado (AES-256-GCM). Ausente o inválida: **modo degradado** (ver abajo), no error de arranque. Nunca se imprime. |
 
 ```bash
@@ -345,15 +384,10 @@ Cuentas de personas: autorregistro con verificación de correo, verificación de
 | `PUT` y `DELETE /admin/accounts/{sub}/admin-role` | administrador: otorga o retira el rol `admin` a otra cuenta activa, 204. Cuenta no activa → 409 `invalid_state_transition`; a sí mismo o al último administrador activo → 409 `conflict` |
 | `POST /admin/accounts/{sub}/deactivate`, `/reactivate` y `/cancel-deletion`; `DELETE /admin/accounts/{sub}` | administrador: 200 con `sub`, `state` y `deletion_due_at` (segundos Unix o `null`). Borrar da 30 días de gracia; una cuenta pendiente se elimina al instante. Estado que no lo permite → 409 `invalid_state_transition`; desactivarse o borrarse a sí mismo, o al último administrador activo → 409 `conflict`; inexistente o borrada → 404 |
 | `GET /admin/accounts/audit-events` | administrador: filtros `type`, `sub`, `ip`, `from`, `to`; más reciente primero; páginas de 100 con `?page=N` y `has_more`; cada consulta se audita (`audit_queried`) y, si no puede auditarse, responde 503 sin datos |
-| `GET /account`, `POST /account/profile` | la persona, con su sesión: sus datos y las aplicaciones con acceso |
-| `GET` y `POST /account/email` y `/account/email/code`, `POST /account/email/resend` | la persona: cambio de correo con código |
-| `GET` y `POST /account/password` | la persona: cambia la contraseña y cierra todas sus sesiones |
-| `GET` y `POST /account/deletion` | la persona: borra su cuenta. Un administrador ve por qué no puede (409) |
-| `GET` y `POST /account/deletion/cancel` | quien tenga el enlace del correo; abrirlo no cancela, hay que confirmarlo |
-| `POST /account/applications/revoke` | la persona: retira el acceso de una aplicación |
-| `GET /account/callback`, `GET /account/style.css` | vuelta de `authorization`; hoja de estilos |
+| `/accounts/me*`, `/accounts/sign-in`, `/accounts/cancel-deletion` | la persona, con su sesión o con el enlace del correo (ver [«API para `identity-web`»](#api-para-identity-web)) |
+| `GET /account/callback` | vuelta de `authorization`; si no puede terminar, lleva a `/account/sign-in-failed`, de la interfaz |
 
-La sesión de `/account` es el access token, en la cookie `__Host-idp_account`: se comprueba en cada petición y dura 15 minutos; se renueva sin pedir credenciales mientras siga abierta la sesión de `authentication`. Pedir el cambio de correo, cambiar la contraseña y borrar la cuenta exigen una autenticación de 300 segundos o menos, con el segundo factor si la cuenta tiene uno.
+La sesión de «Mi cuenta» es el access token, en la cookie `__Host-idp_account`: se comprueba en cada petición y dura 15 minutos; se renueva sin pedir credenciales mientras siga abierta la sesión de `authentication`. Pedir el cambio de correo, cambiar la contraseña y borrar la cuenta exigen una autenticación de 300 segundos o menos, con el segundo factor si la cuenta tiene uno.
 
 Los casos de uso de credenciales, consulta de cuentas y factores no tienen ruta HTTP: son puertos de entrada en proceso para `authentication` y `authorization` (`IdentityAdapters::verify_credentials()`, `query_account()`, `verify_totp()`…).
 
@@ -393,8 +427,8 @@ La actual es provisional, escrita a mano.
 
 - `second_factor_enrolled`/`second_factor_confirmed`/`backup_codes_generated` se señalan a SSF como cambio de credencial `totp` (`CredentialType` no distingue factor por correo ni códigos de respaldo); los `credentials_rejected` y `totp_rejected` alimentan la detección de «una IP, muchas cuentas»/«una cuenta, muchas IP», pero el selector de inicios fallidos admite un solo origen, así que los fallos de `authentication` no se cuentan junto con ellos.
 - Un código de respaldo rechazado no tiene literal en el catálogo y no se audita ni se cuenta.
-- La foto de perfil (US-005) no se guarda: espera un almacén de objetos ([IDP-ADR-001](../../docs/adr/identity-provider/IDP-ADR-001-store-profile-pictures-in-an-object-store.md), propuesto). El autorregistro sigue sin pantalla.
-- Sin probar: «Mi cuenta» en un navegador real y su accesibilidad con herramientas; NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
+- La foto de perfil (US-005) no se guarda: espera un almacén de objetos ([IDP-ADR-001](../../docs/adr/identity-provider/IDP-ADR-001-store-profile-pictures-in-an-object-store.md), propuesto).
+- Sin probar: NFR-001 a NFR-003 (rendimiento y disponibilidad), NFR-007 (homogeneidad estadística de tiempos) y NFR-009 a NFR-012 y NFR-015 (pantallas y copias de seguridad).
 
 ## `authentication`
 
@@ -412,31 +446,11 @@ Con `authorization` habilitado (ver su sección) el contrato es el real: la soli
 | Inicio de sesión (pasan por `reject_blocked_ip`): `POST /authn/requests/{id}/login`; `…/second-factor` (GET, POST) y `…/second-factor/email-code`; `…/enrollment`, `…/enrollment/totp`, `…/enrollment/email-code`; `…/recovery`, `…/recovery/code`, `…/recovery/second-factor` (GET, POST), `…/recovery/second-factor/email-code`, `…/recovery/password` | usuario final |
 | `GET /admin/authn/audit-events` | administrador |
 
-Toda petición que cambia estado exige `X-CSRF-Token` y un `Origin` igual al de `IDP_ISSUER`. Una IP bloqueada recibe 429 con `Retry-After` en los endpoints de inicio de sesión (JSON en la API, pantalla de bloqueo en las pantallas); si la consulta falla o tarda más de 2 s, la petición se atiende (FR-108).
+Toda petición que cambia estado exige `X-CSRF-Token` y un `Origin` igual al de `IDP_ISSUER`. Una IP bloqueada recibe 429 con `Retry-After` en los endpoints de inicio de sesión; si la consulta falla o tarda más de 2 s, la petición se atiende (FR-108).
 
-### Pantallas HTML (`/signin`, BR-021)
+### Pantallas (BR-021)
 
-Servidas por el propio servicio, en español y sin JavaScript. Usan los mismos casos de uso y cookies que la API JSON, que no cambia.
-
-| Ruta | Pantalla |
-| --- | --- |
-| `GET /signin/requests/{id}` | Entrada desde `authorization`: inicio de sesión, selección de cuenta, segundo factor o final |
-| `POST /signin/requests/{id}/account`, `/login`, `/cancel` | Selección de cuenta, inicio de sesión y cancelación |
-| `POST …/second-factor`, `…/second-factor/email-code` | Segundo factor (TOTP, código por correo o de respaldo) |
-| `POST …/enrollment`, `…/enrollment/totp`, `…/enrollment/email-code` | Inscripción (QR como SVG en línea y clave en texto) y códigos de respaldo |
-| `GET /signin/requests/{id}/recovery` | Recuperación: identificador (enlace «¿olvidaste tu contraseña?») |
-| `POST …/recovery`, `…/recovery/code` | Código por correo; la misma pantalla para cualquier identificador |
-| `POST …/recovery/second-factor`, `…/recovery/second-factor/email-code` | Segundo factor de la recuperación |
-| `POST …/recovery/password` | Nueva contraseña (reglas visibles, reglas incumplidas, contraseña filtrada) y final |
-| `GET /signin/logout?sid=&sub=&logout_hint=` | Confirmar el cierre, elegir la sesión o «no hay sesión» (parámetros opcionales y provisionales) |
-| `POST /signin/logout/confirm`, `/reject` | Cierre hecho o rechazado |
-| `GET /signin/style.css` | Única hoja de estilos |
-
-- Los formularios llevan el token CSRF en el campo `csrf_token` (misma cookie). `Referrer-Policy: no-referrer` hace que el navegador envíe `Origin: null`; solo se acepta junto con `Sec-Fetch-Site: same-origin`.
-- `Content-Security-Policy`: `default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`.
-- Las rutas de recuperación pasan por `reject_blocked_ip`; las de cierre de sesión, no.
-- La página de error (mensaje genérico e identificador de correlación) la usan todas las pantallas.
-- Pendiente: el enlace «crear cuenta» (el autorregistro no tiene pantalla a la que ir); el rechazo del cierre de sesión no se comunica a `authorization` (decisión D-07).
+Son de [`identity-web`](../identity-web/README.md) (ADR-006): este contexto entrega por su API el paso que sigue. Las rutas de recuperación pasan por `reject_blocked_ip`; las de cierre de sesión, no. El rechazo del cierre de sesión no se comunica a `authorization` (decisión D-07).
 
 ### Variables
 
@@ -452,7 +466,7 @@ Relay del `outbox` hacia la copia central y mantenimiento de sesiones (cierra la
 
 - La recuperación espera a que el servidor SMTP acepte el código (hasta 2 s) solo si la cuenta existe: el tiempo de respuesta puede revelarlo (NFR-006). Hay que resolverlo antes de producción.
 - Un envío que supere 2 s se da por fallido, aunque el correo pueda llegar.
-- Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); las pantallas en un navegador real; NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
+- Sin probar: NFR-001, NFR-002 (rendimiento), NFR-003 (disponibilidad), NFR-004 (rechazo de HTTP en claro, solo por construcción del servidor), NFR-006 (homogeneidad de tiempos), NFR-008 (accesibilidad: sin revisión manual ni herramienta automática) y NFR-009 (solo inspección); NFR-007 sin búsqueda automática sobre los logs; el arranque completo contra PostgreSQL y la red real contra la API de contraseñas filtradas.
 
 ## `authorization`
 
@@ -486,7 +500,7 @@ Cada llamada de `authorization` a `client-registry`, `identity-and-accounts`, `k
 
 - **Sin medir ni verificar:** NFR-001 (rendimiento), NFR-002 (disponibilidad) y NFR-006 (conformidad OpenID; además, PKCE obligatorio probablemente haga fallar «Basic OP» y «Dynamic OP»).
 - **Solo por inspección:** NFR-005 (el binario solo sirve TLS) y NFR-007 (valores de 256 bits del generador del sistema).
-- **Parcial:** FR-039 (no se pide re-aceptar términos), FR-106 (por consulta y barrido), FR-112 (no filtra por estado de la cuenta), FR-127 (el autorregistro no tiene pantalla), FR-137 (solo en proceso), FR-140 (si el aviso de sesión cerrada llega antes que el de baja, ningún evento lleva el estado), NFR-004 (los registros de operación no se examinan en pruebas).
+- **Parcial:** FR-039 (no se pide re-aceptar términos), FR-106 (por consulta y barrido), FR-112 (no filtra por estado de la cuenta), FR-137 (solo en proceso), FR-140 (si el aviso de sesión cerrada llega antes que el de baja, ningún evento lleva el estado), NFR-004 (los registros de operación no se examinan en pruebas).
 
 ### Pendiente
 
@@ -498,12 +512,11 @@ Pide el consentimiento del usuario para los clientes de terceros, guarda una con
 
 **Habilitarlo:** se habilita junto con `authorization`; no tiene variables propias. Un cliente propio no pide consentimiento.
 
-### Rutas (todas con `no-store` y las cabeceras comunes, salvo la caché de la hoja de estilos)
+### Rutas (todas con `no-store` y las cabeceras comunes)
 
 | Ruta | Quién |
 | --- | --- |
-| `GET`/`POST /consent/requests/{id}` | navegador del usuario, con su sesión (`decision=accept` o `reject`, con token CSRF) |
-| `GET /consent/style.css` | pública |
+| `GET`/`POST /consent/interactions/{id}` | navegador del usuario, con su sesión (`decision`: `accept` o `reject`, con token CSRF). La pantalla es `/consent/requests/{id}`, de `identity-web` |
 | `GET /consent/grants` (`?page=N`), `DELETE /consent/grants/{client_id}` | usuario final (access token dirigido a este Identity Provider y emitido para un cliente `propio`; otro → 403) |
 | `GET /admin/consent/grants` (`sub`, `client_id` o ambos; `?page=N`) | administrador (access token con `acr=mfa`; **no** `IDP_ADMIN_TOKEN`) |
 | `DELETE /admin/consent/grants/{sub}/{client_id}` | administrador, igual que arriba |
@@ -548,7 +561,7 @@ Las páginas son de 100 elementos e incluyen `has_more`.
 
 ## API para `identity-web`
 
-La interfaz separada (ADR-006) usa estas rutas con la sesión del navegador. Las que cambian algo exigen el `Origin` de `IDP_ISSUER` y `X-CSRF-Token`.
+Todas las pantallas son de la interfaz separada (ADR-006); el único HTML de este servicio es la página de error de `authorization`. La interfaz usa estas rutas con la sesión del navegador. Las que cambian algo exigen el `Origin` de `IDP_ISSUER` y `X-CSRF-Token`.
 
 | Ruta | Uso |
 | --- | --- |

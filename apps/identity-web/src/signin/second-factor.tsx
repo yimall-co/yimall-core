@@ -1,25 +1,25 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import * as z from "zod/mini";
+import { i18n } from "../i18n";
+import { timeOf } from "../i18n/format";
 import { useStepForm } from "../lib/form";
 import { code as codeRule, digitsOf, filled } from "../lib/rules";
+import { useSend } from "../lib/send";
 import { Button } from "../ui/button";
-import { CodeField, Field } from "../ui/field";
+import { CodeField } from "../ui/code-field";
+import { Field } from "../ui/field";
 import { codeOf, failureOf, Problem, useCooldown } from "../ui/problem";
 import { Actions, Links, Step } from "../ui/stage";
 import { SessionLimit, type StepProps } from "./common";
 import { type Factor, readFactors, readSessions, send, sendTo } from "./engine";
 
 const digits = z.object({ code: codeRule });
-const backup = z.object({ code: filled("Escribe uno de tus códigos de respaldo.") });
+const backup = z.object({ backup: filled(() => i18n.t("signin:secondFactor.backupCodeMissing")) });
 
-const TEXTS: Record<Factor, { title: string; help: string; link: string }> = {
-	totp: { title: "Confirma que eres tú", help: "Abre tu app de códigos y escribe el que aparece.", link: "Usar mi app de códigos" },
-	email: { title: "Revisa tu correo", help: "Te enviaremos un código para confirmar que eres tú.", link: "Recibir un código por correo" },
-	backup_code: { title: "Usa un código de respaldo", help: "Cada código sirve una sola vez.", link: "Usar un código de respaldo" },
-};
-const time = new Intl.DateTimeFormat("es-CO", { hour: "numeric", minute: "2-digit" });
-export const validUntil = (epochSecs: unknown) => (typeof epochSecs === "number" ? ` Vale hasta las ${time.format(epochSecs * 1000)}.` : "");
+/** That a code was sent, and until when it is good if the engine says so. */
+export const codeSent = (epochSecs: unknown) => (typeof epochSecs === "number" ? i18n.t("signin:secondFactor.codeSentUntil", { time: timeOf(epochSecs) }) : i18n.t("signin:secondFactor.codeSent"));
 
 type Props = StepProps & {
 	/** `second-factor`, or the one of a recovery. */
@@ -32,10 +32,13 @@ type Props = StepProps & {
 };
 
 export function SecondFactor({ id, direction, path, onDone, onExpired, onGone }: Props) {
+	const { t } = useTranslation(["signin", "common"]);
 	const factors = useQuery({ queryKey: ["factors", id, path], queryFn: () => readFactors(id, path), gcTime: 0 });
 	const [chosen, setChosen] = useState<Factor>();
-	const { bind, check, errorOf, fail, getValues, setValue } = useStepForm<{ code: string }>({ code: "" });
+	const { bind, bindDigits, check, errorOf, fail, getValues, setValue } = useStepForm<{ code: string; backup: string }>({ code: "", backup: "" });
 	const factor = chosen ?? factors.data?.[0];
+	/** Two fields, as they are typed in different ways. */
+	const typed = factor === "backup_code" ? "backup" : "code";
 
 	/** Until when the last code sent is good. Asking for another does not forget it. */
 	const [sent, setSent] = useState<{ until: unknown }>();
@@ -47,21 +50,21 @@ export function SecondFactor({ id, direction, path, onDone, onExpired, onGone }:
 		else return false;
 		return true;
 	};
-	const verify = useMutation({
-		mutationFn: () => sendTo(id, path, { factor, code: factor === "backup_code" ? getValues("code").trim() : digitsOf(getValues("code")) }),
+	const verify = useSend({
+		mutationFn: () => sendTo(id, path, { factor, code: factor === "backup_code" ? getValues("backup").trim() : digitsOf(getValues("code")) }),
 		onSuccess: onDone,
 		onError: (error) => {
 			if (over(error) || codeOf(error) !== "invalid_code") return;
-			setValue("code", "");
-			fail([["code", "El código no es válido o venció. Revísalo o pide otro."]]);
+			setValue(typed, "");
+			fail([[typed, t("common:validation.invalidCode")]]);
 		},
 	});
-	const mail = useMutation({ mutationFn: () => sendTo(id, `${path}/email-code`), onSuccess: (body) => setSent({ until: body.expires_at }), onError: (error) => void over(error) });
-	const room = useMutation({
+	const mail = useSend({ mutationFn: () => sendTo(id, `${path}/email-code`), onSuccess: (body) => setSent({ until: body.expires_at }), onError: (error) => void over(error) });
+	const room = useSend({
 		mutationFn: (sid: string) => send("/authn/logout/confirm", { sid }),
 		onSuccess: () => {
 			verify.reset();
-			setValue("code", "");
+			setValue(typed, "");
 		},
 	});
 	const left = useCooldown(verify.error);
@@ -75,19 +78,19 @@ export function SecondFactor({ id, direction, path, onDone, onExpired, onGone }:
 
 	if (unreadable) {
 		return (
-			<Step direction={direction} title="No pudimos continuar">
+			<Step direction={direction} title={t("secondFactor.unavailable")}>
 				<Problem error={unreadable} left={block} known={["gone", "login_expired", "recovery_expired"]} />
 				{codeOf(unreadable) !== "account_disabled" && (
 					<Actions>
 						<Button disabled={factors.isFetching || block > 0} onClick={() => void factors.refetch()}>
-							Reintentar
+							{t("common:actions.retry")}
 						</Button>
 					</Actions>
 				)}
 			</Step>
 		);
 	}
-	if (!factor) return <p role="status" className="sr-only">Cargando</p>;
+	if (!factor) return <p role="status" className="sr-only">{t("common:loading")}</p>;
 
 	const failure = verify.error ? failureOf(verify.error) : null;
 	if (failure?.kind === "refused" && failure.code === "session_limit_reached") {
@@ -105,35 +108,35 @@ export function SecondFactor({ id, direction, path, onDone, onExpired, onGone }:
 	const choose = (next: Factor) => {
 		setChosen(next);
 		setValue("code", "");
+		setValue("backup", "");
 		// A block lasts whatever the factor.
 		if (!left) verify.reset();
 		if (next === "email" && !sent) mail.mutate();
 	};
 	const unsent = factor === "email" && !sent;
-	const { title, help } = TEXTS[factor];
 	return (
 		<form className="flex flex-1 flex-col" noValidate onSubmit={submit}>
-			<Step key={`${factor}${unsent}`} direction={chosen || sent ? 1 : direction} title={title} help={factor === "email" && sent ? `Enviamos un código a tu correo.${validUntil(sent.until)}` : help}>
+			<Step key={`${factor}${unsent}`} direction={chosen || sent ? 1 : direction} title={t(`secondFactor.${factor}.title`)} help={factor === "email" && sent ? codeSent(sent.until) : t(`secondFactor.${factor}.help`)}>
 				<Problem error={verify.error} left={left} known={["invalid_code"]} />
 				<Problem error={mail.error} left={wait} />
 				{unsent ? (
 					<Actions>
 						<Button disabled={mail.isPending || wait > 0} onClick={() => mail.mutate()}>
-							Enviar código
+							{t("common:actions.sendCode")}
 						</Button>
 					</Actions>
 				) : (
 					<>
 						<div className="mt-6">
 							{factor === "backup_code" ? (
-								<Field label="Código de respaldo" autoComplete="off" autoCapitalize="none" spellCheck={false} {...bind("code")} error={errorOf("code")} />
+								<Field label={t("secondFactor.backupCode")} autoComplete="off" autoCapitalize="none" spellCheck={false} {...bind("backup")} error={errorOf("backup")} />
 							) : (
-								<CodeField {...bind("code")} error={errorOf("code")} />
+								<CodeField {...bindDigits("code")} error={errorOf("code")} />
 							)}
 						</div>
 						<Actions>
 							<Button type="submit" disabled={verify.isPending || left > 0}>
-								Confirmar
+								{t("common:actions.confirm")}
 							</Button>
 						</Actions>
 					</>
@@ -141,14 +144,14 @@ export function SecondFactor({ id, direction, path, onDone, onExpired, onGone }:
 				<Links>
 					{factor === "email" && sent && (
 						<Button variant="quiet" disabled={mail.isPending || wait > 0} onClick={() => mail.mutate()}>
-							Enviar otro código
+							{t("common:actions.sendAnotherCode")}
 						</Button>
 					)}
 					{factors.data
 						?.filter((other) => other !== factor)
 						.map((other) => (
 							<Button key={other} variant="quiet" onClick={() => choose(other)}>
-								{TEXTS[other].link}
+								{t(`secondFactor.${other}.link`)}
 							</Button>
 						))}
 				</Links>

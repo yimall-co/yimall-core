@@ -1,15 +1,22 @@
+import "../i18n/account";
 import { Dialog } from "@base-ui/react/dialog";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import * as z from "zod/mini";
+import { i18n } from "../i18n";
+import { longDay } from "../i18n/format";
 import { request } from "../lib/api";
 import { useStepForm } from "../lib/form";
 import { code as codeRule, digitsOf, email as emailRule, fieldMessage, filled, newPassword, passwordMessage } from "../lib/rules";
+import { useSend } from "../lib/send";
 import { PasswordRules } from "../signin/common";
 import { Button, buttonClass, type Variant } from "../ui/button";
-import { CodeField, Field, PasswordField } from "../ui/field";
+import { CodeField } from "../ui/code-field";
+import { Field, PasswordField } from "../ui/field";
 import { codeOf, failureOf, Problem, useCooldown } from "../ui/problem";
-import { isSignedOut, isStale, longDay, type OwnAccount, readSensitive, signIn } from "./engine";
+import { Actions } from "../ui/stage";
+import { isSignedOut, isStale, type OwnAccount, readSensitive, signIn } from "./engine";
 
 export type Change = { name: "profile" | "email" | "password" | "deletion" } | { name: "access"; clientId: string; application: string };
 type Body = { account: OwnAccount; onClose: (message?: string) => void };
@@ -34,6 +41,7 @@ export function ChangeDialog({ change, account, onClose }: Body & { change: Chan
 
 /** Asks for a recent authentication before asking for anything else (FR-047). */
 function Sensitive({ path, onClose, children }: { path: string; onClose: () => void; children: (due: string) => ReactNode }) {
+	const { t } = useTranslation(["account", "common"]);
 	const ready = useQuery({ queryKey: ["sensitive", path], queryFn: readSensitive, gcTime: 0, staleTime: 0 });
 	const again = isStale(ready.error);
 	const out = isSignedOut(ready.error);
@@ -43,21 +51,21 @@ function Sensitive({ path, onClose, children }: { path: string; onClose: () => v
 	if (ready.data) return children(ready.data.deletion_due_at);
 	return (
 		<>
-			<Dialog.Title className="text-[28px] leading-[1.1] font-extrabold">Un momento</Dialog.Title>
+			<Dialog.Title className="text-[28px] leading-[1.1] font-extrabold">{t("session.wait")}</Dialog.Title>
 			<p role="status" className="mt-3 text-secondary">
-				{again || out ? "Te pediremos que confirmes que eres tú." : "Comprobamos tu sesión."}
+				{t(again || out ? "session.confirm" : "session.checking")}
 			</p>
 			{ready.error && !again && !out && (
 				<>
 					<Problem error={ready.error} />
-					<div className="flex gap-3 pt-6">
+					<Actions className="pt-6">
 						<Button variant="soft" onClick={onClose}>
-							Cancelar
+							{t("common:actions.cancel")}
 						</Button>
-						<Button className="flex-1" onClick={() => void ready.refetch()}>
-							Reintentar
+						<Button onClick={() => void ready.refetch()}>
+							{t("common:actions.retry")}
 						</Button>
-					</div>
+					</Actions>
 				</>
 			)}
 		</>
@@ -67,6 +75,7 @@ function Sensitive({ path, onClose, children }: { path: string; onClose: () => v
 type SheetProps = { title: string; help?: ReactNode; action: string; kind?: Variant; error: unknown; known?: string[]; messages?: Record<string, string>; pending: boolean; path: string; onSubmit: () => void; onClose: () => void; children?: ReactNode; extra?: ReactNode };
 
 function Sheet({ title, help, action, kind, error, known = [], messages, pending, path, onSubmit, onClose, children, extra }: SheetProps) {
+	const { t } = useTranslation(["account", "common"]);
 	const left = useCooldown(error);
 	const lost = isSignedOut(error) || isStale(error);
 	const queries = useQueryClient();
@@ -84,20 +93,20 @@ function Sheet({ title, help, action, kind, error, known = [], messages, pending
 			<Dialog.Title className="text-[28px] leading-[1.1] font-extrabold tracking-[-0.02em] text-balance wrap-anywhere">{title}</Dialog.Title>
 			{help && <Dialog.Description className="mt-3 text-secondary wrap-anywhere">{help}</Dialog.Description>}
 			{/* The change was not saved: the person decides when to leave the page (FR-044). */}
-			<Problem error={error} left={left} known={known} messages={{ ...messages, unauthenticated: "Tu sesión venció y el cambio no se guardó.", insufficient_user_authentication: "Pasó demasiado tiempo y el cambio no se guardó. Confirma que eres tú." }} />
+			<Problem error={error} left={left} known={known} messages={{ ...messages, unauthenticated: t("session.expired"), insufficient_user_authentication: t("session.stale") }} />
 			{children && <div className="mt-6 grid gap-4">{children}</div>}
-			<div className="flex gap-3 pt-7 *:flex-1">
+			<Actions className="pt-7">
 				<Button variant="soft" onClick={onClose}>
-					Cancelar
+					{t("common:actions.cancel")}
 				</Button>
 				{lost ? (
-					<Button onClick={() => signIn(path, isStale(error))}>Volver a entrar</Button>
+					<Button onClick={() => signIn(path, isStale(error))}>{t("session.signInAgain")}</Button>
 				) : (
 					<Button type="submit" variant={kind} disabled={pending || left > 0}>
 						{action}
 					</Button>
 				)}
-			</div>
+			</Actions>
 			{extra}
 		</form>
 	);
@@ -105,34 +114,36 @@ function Sheet({ title, help, action, kind, error, known = [], messages, pending
 
 const change = (account: OwnAccount, method: "POST" | "PUT" | "DELETE", path: string, body?: Record<string, unknown>) => request(method, `/accounts/me${path}`, { csrf: account.csrf_token, body });
 
-const PROFILE = z.object({ given_name: filled("Escribe tu nombre."), family_name: filled("Escribe tus apellidos."), birth_date: filled("Elige tu fecha de nacimiento.") });
+const PROFILE = z.object({ given_name: filled(() => i18n.t("validation.givenName")), family_name: filled(() => i18n.t("validation.familyName")), birth_date: filled(() => i18n.t("account:profile.birthMissing")) });
 type ProfileValues = { given_name: string; family_name: string; birth_date: string; alias: string; phone: string };
 
 function Profile({ account, onClose }: Body) {
+	const { t } = useTranslation(["account", "common"]);
 	const { bind, check, errorOf, fail, getValues } = useStepForm<ProfileValues>({ given_name: account.given_name, family_name: account.family_name, birth_date: account.birth_date, alias: account.alias ?? "", phone: account.phone ?? "" });
-	const save = useMutation({
+	const save = useSend({
 		mutationFn: () => change(account, "PUT", "/profile", getValues()),
-		onSuccess: () => onClose("Guardamos tus datos."),
+		onSuccess: () => onClose(t("profile.saved")),
 		onError: (error) => {
 			const failure = failureOf(error);
 			if (failure.kind === "invalid") fail(failure.issues.map(({ field, rule }) => [field as keyof ProfileValues, fieldMessage(rule)]));
 		},
 	});
 	return (
-		<Sheet title="Edita tus datos" action="Guardar" error={save.error} known={["invalid"]} pending={save.isPending} path="/account" onSubmit={() => check(PROFILE) && save.mutate()} onClose={() => onClose()}>
-			<Field label="Nombre" autoComplete="given-name" {...bind("given_name")} error={errorOf("given_name")} />
-			<Field label="Apellidos" autoComplete="family-name" {...bind("family_name")} error={errorOf("family_name")} />
-			<Field label="Fecha de nacimiento" type="date" autoComplete="bday" {...bind("birth_date")} error={errorOf("birth_date")} />
-			<Field label="Alias (opcional)" autoComplete="nickname" autoCapitalize="none" {...bind("alias")} error={errorOf("alias")} />
-			<Field label="Teléfono con indicativo (opcional)" type="tel" inputMode="tel" autoComplete="tel" {...bind("phone")} error={errorOf("phone")} />
+		<Sheet title={t("profile.title")} action={t("profile.save")} error={save.error} known={["invalid"]} pending={save.isPending} path="/account" onSubmit={() => check(PROFILE) && save.mutate()} onClose={() => onClose()}>
+			<Field label={t("common:fields.givenName")} autoComplete="given-name" {...bind("given_name")} error={errorOf("given_name")} />
+			<Field label={t("common:fields.familyName")} autoComplete="family-name" {...bind("family_name")} error={errorOf("family_name")} />
+			<Field label={t("common:fields.birthDate")} type="date" autoComplete="bday" {...bind("birth_date")} error={errorOf("birth_date")} />
+			<Field label={t("common:fields.alias")} autoComplete="nickname" autoCapitalize="none" {...bind("alias")} error={errorOf("alias")} />
+			<Field label={t("profile.phoneField")} type="tel" inputMode="tel" autoComplete="tel" {...bind("phone")} error={errorOf("phone")} />
 		</Sheet>
 	);
 }
 
 function Email({ account, onClose }: Body) {
-	const { bind, check, errorOf, fail, getValues, setFocus, setValue } = useStepForm<{ email: string; code: string }>({ email: "", code: "" });
+	const { t } = useTranslation(["account", "common"]);
+	const { bind, bindDigits, check, errorOf, fail, getValues, setFocus, setValue } = useStepForm<{ email: string; code: string }>({ email: "", code: "" });
 	const [sent, setSent] = useState(account.pending_email);
-	const ask = useMutation({
+	const ask = useSend({
 		mutationFn: () => change(account, "POST", "/email", { email: getValues("email").trim() }),
 		onSuccess: () => setSent(getValues("email").trim()),
 		onError: (error) => {
@@ -140,16 +151,16 @@ function Email({ account, onClose }: Body) {
 			if (failure.kind === "invalid") fail([["email", fieldMessage(failure.issues[0]?.rule ?? "")]]);
 		},
 	});
-	const confirm = useMutation({
+	const confirm = useSend({
 		mutationFn: () => change(account, "POST", "/email/confirm", { code: digitsOf(getValues("code")) }),
-		onSuccess: () => onClose("Cambiamos el correo de tu cuenta."),
+		onSuccess: () => onClose(t("email.changed")),
 		onError: (error) => {
 			if (codeOf(error) !== "invalid_code") return;
 			setValue("code", "");
-			fail([["code", "El código no es válido o venció. Revísalo o pide otro."]]);
+			fail([["code", t("common:validation.invalidCode")]]);
 		},
 	});
-	const again = useMutation({ mutationFn: () => change(account, "POST", "/email/resend") });
+	const again = useSend({ mutationFn: () => change(account, "POST", "/email/resend") });
 	const taken = codeOf(confirm.error) === "conflict";
 	const asking = Boolean(sent && !taken);
 	const first = useRef(true);
@@ -161,9 +172,9 @@ function Email({ account, onClose }: Body) {
 	if (asking) {
 		return (
 			<Sheet
-				title="Confirma tu correo nuevo"
-				help={`Enviamos un código a ${sent}. Seguirás entrando con ${account.email} hasta que lo confirmes.`}
-				action="Confirmar"
+				title={t("email.confirmTitle")}
+				help={t("email.confirmHelp", { pending: sent, email: account.email })}
+				action={t("common:actions.confirm")}
 				error={confirm.error ?? again.error}
 				known={["invalid_code"]}
 				pending={confirm.isPending}
@@ -173,26 +184,26 @@ function Email({ account, onClose }: Body) {
 				extra={
 					<div className="-mx-2.5 mt-3 flex flex-wrap justify-between">
 						<Button variant="quiet" disabled={again.isPending} onClick={() => again.mutate()}>
-							Enviar otro código
+							{t("common:actions.sendAnotherCode")}
 						</Button>
 						<Button variant="quiet" onClick={() => setSent(null)}>
-							Usar otro correo
+							{t("email.other")}
 						</Button>
 					</div>
 				}
 			>
-				<CodeField {...bind("code")} error={errorOf("code")} />
+				<CodeField {...bindDigits("code")} error={errorOf("code")} />
 			</Sheet>
 		);
 	}
 	return (
 		<Sheet
-			title="Cambia tu correo"
-			help={`Ahora usas ${account.email}. Seguirá activo hasta que confirmes el nuevo.`}
-			action="Enviar código"
+			title={t("email.title")}
+			help={t("email.help", { email: account.email })}
+			action={t("common:actions.sendCode")}
 			error={ask.error ?? (taken ? confirm.error : null)}
 			known={["invalid"]}
-			messages={{ conflict: "No se pudo cambiar el correo; inténtalo con otro." }}
+			messages={{ conflict: t("email.conflict") }}
 			pending={ask.isPending}
 			path="/account/email"
 			onSubmit={() => {
@@ -201,7 +212,7 @@ function Email({ account, onClose }: Body) {
 			}}
 			onClose={() => onClose()}
 		>
-			<Field label="Correo nuevo" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} {...bind("email")} error={errorOf("email")} />
+			<Field label={t("email.new")} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} {...bind("email")} error={errorOf("email")} />
 		</Sheet>
 	);
 }
@@ -213,7 +224,7 @@ const Ended = ({ title, text, link, href }: { title: string; text: string; link?
 			{text}
 		</p>
 		{href && (
-			<a href={href} className={buttonClass("solid", "mt-7")}>
+			<a href={href} className={buttonClass("solid", "mt-7 max-sm:w-full")}>
 				{link}
 			</a>
 		)}
@@ -221,20 +232,21 @@ const Ended = ({ title, text, link, href }: { title: string; text: string; link?
 );
 
 function Password({ account, onClose }: Body) {
+	const { t } = useTranslation(["account", "common"]);
 	const { bind, check, control, errorOf, fail, getValues } = useStepForm<{ password: string }>({ password: "" });
-	const save = useMutation({
+	const save = useSend({
 		mutationFn: () => change(account, "PUT", "/password", { password: getValues("password") }),
 		onError: (error) => {
 			const failure = failureOf(error);
 			if (failure.kind === "invalid") fail([["password", passwordMessage(failure.issues.map(({ rule }) => rule))]]);
 		},
 	});
-	if (save.isSuccess) return <Ended title="Cambiaste tu contraseña" text="Estamos cerrando todas tus sesiones. Entra otra vez con la nueva." link="Iniciar sesión" href="/accounts/sign-in?target=/account" />;
+	if (save.isSuccess) return <Ended title={t("password.doneTitle")} text={t("password.done")} link={t("password.signIn")} href="/accounts/sign-in?target=/account" />;
 	return (
-		<Sheet title="Cambia tu contraseña" help="Se cerrarán todas tus sesiones, también esta." action="Cambiar contraseña" error={save.error} known={["invalid"]} pending={save.isPending} path="/account/password" onSubmit={() => check(z.object({ password: newPassword })) && save.mutate()} onClose={() => onClose()}>
+		<Sheet title={t("password.title")} help={t("password.help")} action={t("password.submit")} error={save.error} known={["invalid"]} pending={save.isPending} path="/account/password" onSubmit={() => check(z.object({ password: newPassword })) && save.mutate()} onClose={() => onClose()}>
 			<div>
 				<input type="email" autoComplete="username" value={account.email} readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
-				<PasswordField label="Contraseña nueva" autoComplete="new-password" {...bind("password")} error={errorOf("password")} />
+				<PasswordField label={t("common:fields.newPassword")} autoComplete="new-password" {...bind("password")} error={errorOf("password")} />
 				<PasswordRules control={control} name="password" />
 			</div>
 		</Sheet>
@@ -242,21 +254,23 @@ function Password({ account, onClose }: Body) {
 }
 
 function Access({ account, onClose, clientId, application }: Body & { clientId: string; application: string }) {
-	const retire = useMutation({ mutationFn: () => change(account, "DELETE", `/applications/${encodeURIComponent(clientId)}`), onSuccess: () => onClose(`${application} ya no tiene acceso a tu cuenta.`) });
-	return <Sheet title={`¿Retirar el acceso de ${application}?`} help="Dejará de ver tus datos. Podrás volver a permitirlo cuando la uses." action="Retirar acceso" error={retire.error} pending={retire.isPending} path="/account" onSubmit={retire.mutate} onClose={() => onClose()} />;
+	const { t } = useTranslation(["account", "common"]);
+	const retire = useSend({ mutationFn: () => change(account, "DELETE", `/applications/${encodeURIComponent(clientId)}`), onSuccess: () => onClose(t("applications.removed", { application })) });
+	return <Sheet title={t("applications.title", { application })} help={t("applications.help")} action={t("applications.submit")} error={retire.error} pending={retire.isPending} path="/account" onSubmit={retire.mutate} onClose={() => onClose()} />;
 }
 
 function Deletion({ account, onClose, due }: Body & { due: string }) {
-	const remove = useMutation({ mutationFn: () => change(account, "POST", "/deletion") });
-	if (remove.isSuccess) return <Ended title="Tu cuenta se borrará" text={`Hasta el ${longDay(String(remove.data.due_at))} puedes recuperarla con el enlace que te enviamos por correo.`} />;
+	const { t } = useTranslation(["account", "common"]);
+	const remove = useSend({ mutationFn: () => change(account, "POST", "/deletion") });
+	if (remove.isSuccess) return <Ended title={t("deletion.doneTitle")} text={t("deletion.done", { date: longDay(String(remove.data.due_at)) })} />;
 	return (
 		<Sheet
-			title="¿Borrar tu cuenta?"
-			help={`Desde hoy no podrás entrar en las aplicaciones de Yimall. Hasta el ${longDay(due)} puedes recuperarla con el enlace que te enviaremos por correo. Después se eliminan tus datos.`}
-			action="Borrar mi cuenta"
+			title={t("deletion.title")}
+			help={t("deletion.help", { date: longDay(due) })}
+			action={t("deletion.open")}
 			kind="danger"
 			error={remove.error}
-			messages={{ conflict: "Un administrador no puede borrar su propia cuenta." }}
+			messages={{ conflict: t("deletion.conflict") }}
 			pending={remove.isPending}
 			path="/account/deletion"
 			onSubmit={remove.mutate}

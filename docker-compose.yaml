@@ -1,4 +1,4 @@
-# Entorno local: el identity-provider, su PostgreSQL y un buzón de correo.
+# Entorno local: el identity-provider, su interfaz, PostgreSQL y un buzón de correo.
 #
 #   docker compose up -d --build --wait     # todo, en https://localhost:8443
 #   docker compose up -d --wait postgres mailpit   # base y buzón, para usar `cargo run`
@@ -42,10 +42,8 @@ services:
     volumes:
       - ${IDP_CERTS_DIR:-~/.idp-dev-certs}:/certs:ro
 
-  # Un solo origen para el motor e identity-web (ADR-006). Cada grupo de
-  # pantallas lo responde `engine` (las HTML del motor) o `web` (identity-web):
-  #
-  #   IDW_SIGNIN=web docker compose up -d gateway
+  # Un solo origen para el motor e identity-web (ADR-006): las pantallas son de
+  # la interfaz y todo lo demás, del motor.
   gateway:
     build:
       context: ./apps/identity-web
@@ -58,9 +56,6 @@ services:
       edge:
         ipv4_address: 172.30.53.2
     environment:
-      IDW_SIGNIN: ${IDW_SIGNIN:-engine}
-      IDW_CONSENT: ${IDW_CONSENT:-engine}
-      IDW_ACCOUNT: ${IDW_ACCOUNT:-engine}
       # Un nombre del certificado de desarrollo.
       IDP_UPSTREAM_NAME: ${IDP_CERT_NAME:-localhost}
     volumes:

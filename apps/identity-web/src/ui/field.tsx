@@ -1,4 +1,5 @@
 import { type ComponentProps, type ReactNode, type Ref, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./button";
 import { cn } from "./cn";
 
@@ -20,9 +21,9 @@ export function Alert({ children, id, className }: { children?: ReactNode; id?: 
 	);
 }
 
-type FieldProps = Omit<ComponentProps<"input">, "ref"> & { label: string; error?: string; trailing?: ReactNode; big?: boolean; ref?: Ref<HTMLInputElement> };
+type FieldProps = Omit<ComponentProps<"input">, "ref"> & { label: string; error?: string; trailing?: ReactNode; ref?: Ref<HTMLInputElement> };
 
-export function Field({ label, error, trailing, big, className, ...input }: FieldProps) {
+export function Field({ label, error, trailing, className, ...input }: FieldProps) {
 	const id = useId();
 	return (
 		<div>
@@ -35,7 +36,7 @@ export function Field({ label, error, trailing, big, className, ...input }: Fiel
 					data-field=""
 					aria-invalid={error ? true : undefined}
 					aria-describedby={`${id}-error`}
-					className={cn("h-13 min-w-0 flex-1 rounded-md bg-transparent px-4 outline-none", big ? "pl-7 text-center font-mono text-[28px] font-semibold tracking-[0.42em]" : "text-lg", className)}
+					className={cn("h-13 min-w-0 flex-1 rounded-md bg-transparent px-4 text-lg outline-none", className)}
 					{...input}
 				/>
 				{trailing}
@@ -50,6 +51,7 @@ export function Field({ label, error, trailing, big, className, ...input }: Fiel
 /** Pasting and password managers work, and it can be shown (FR-018). */
 export function PasswordField(props: Omit<FieldProps, "type" | "trailing">) {
 	const [shown, setShown] = useState(false);
+	const { t } = useTranslation();
 	return (
 		<Field
 			{...props}
@@ -57,15 +59,13 @@ export function PasswordField(props: Omit<FieldProps, "type" | "trailing">) {
 			autoCapitalize="none"
 			spellCheck={false}
 			trailing={
-				<Button variant="quiet" className="mr-1.5 flex-none" tabIndex={props.tabIndex} aria-label={shown ? "Ocultar la contraseña" : "Mostrar la contraseña"} onClick={() => setShown(!shown)}>
-					{shown ? "Ocultar" : "Mostrar"}
+				<Button variant="quiet" className="mr-1.5 flex-none" tabIndex={props.tabIndex} aria-label={t(shown ? "actions.hidePassword" : "actions.showPassword")} onClick={() => setShown(!shown)}>
+					{t(shown ? "actions.hide" : "actions.show")}
 				</Button>
 			}
 		/>
 	);
 }
-
-export const CodeField = (props: Omit<FieldProps, "label" | "big">) => <Field label="Código de 6 dígitos" big inputMode="numeric" autoComplete="one-time-code" {...props} />;
 
 type Options = readonly { value: string; text: string }[];
 

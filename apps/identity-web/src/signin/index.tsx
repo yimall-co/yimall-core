@@ -1,18 +1,23 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
+import { useSend } from "../lib/send";
 import type { Step as Next } from "../lib/steps";
 import { art, ErrorScreen, Loading } from "../screens/error";
 import { Button, buttonClass } from "../ui/button";
+import { part } from "../ui/part";
 import { codeOf, failureOf, Problem } from "../ui/problem";
 import { Actions, type Direction, Stage, Step } from "../ui/stage";
 import { Row, Rows } from "./common";
 import { act, follow } from "./engine";
-import { BackupCodes, Enroll } from "./enroll";
 import { Login } from "./login";
-import { Recover } from "./recover";
-import { Register } from "./register";
-import { SecondFactor } from "./second-factor";
+
+const SecondFactor = part("second-factor", () => import("./second-factor").then((m) => m.SecondFactor));
+const Enroll = part("enroll", () => import("./enroll").then((m) => m.Enroll));
+const BackupCodes = part("backup-codes", () => import("./enroll").then((m) => m.BackupCodes));
+const Recover = part("recover", () => import("./recover").then((m) => m.Recover));
+const Register = part("register", () => import("./register").then((m) => m.Register));
 
 type View =
 	| { name: "login"; hint: string; notice?: string }
@@ -21,7 +26,6 @@ type View =
 	| { name: "recover"; hint: string }
 	| { name: "backup"; codes: string[]; location: unknown };
 
-const NOTE = "Una sola cuenta para todos los productos de Yimall.";
 const PROGRESS: Partial<Record<View["name"], number>> = { "second-factor": 2 / 3, enroll: 2 / 3, backup: 2 / 3, recover: 0.25 };
 const DONE: View["name"][] = ["leaving", "password-changed", "account-created"];
 
@@ -54,6 +58,7 @@ const viewOf = (next: Next): View => {
 };
 
 function Flow({ id, first }: { id: string; first: Next }) {
+	const { t } = useTranslation(["signin", "common"]);
 	const [view, setView] = useState<View>(() => viewOf(first));
 	const [direction, setDirection] = useState<Direction>(0);
 	const [progress, setProgress] = useState(0);
@@ -66,13 +71,13 @@ function Flow({ id, first }: { id: string; first: Next }) {
 	const gone = () => show({ name: "broken" });
 	const advance = (next: Next) => show(viewOf(next));
 	/** Actions of the flow itself: cancel, choose an account, go to register and back. */
-	const move = useMutation({
+	const move = useSend({
 		mutationFn: ({ step, body }: { step: string; body?: Record<string, unknown> }) => act(id, step, body),
 		onSuccess: advance,
 		onError: (error, { step }) => step !== "registration-return" && codeOf(error) === "gone" && gone(),
 	});
 	const leave = (body: Record<string, unknown>) => show({ name: follow(body.location) ? "leaving" : "broken" });
-	const restart = () => show({ name: "login", hint: "", notice: "Pasó demasiado tiempo. Empieza de nuevo." }, -1);
+	const restart = () => show({ name: "login", hint: "", notice: t("login.expired") }, -1);
 	/** Back to the sign-in of this request, if it is still alive (FR-033 to FR-035). */
 	const back = (otherwise: () => void) =>
 		move.mutate({ step: "registration-return" }, { onError: (error) => failureOf(error).kind === "gone" && otherwise() });
@@ -80,7 +85,7 @@ function Flow({ id, first }: { id: string; first: Next }) {
 	if (view.name === "broken") return <ErrorScreen direction={direction} />;
 	const problem = <Problem error={move.error} known={["gone"]} className="mb-6" />;
 	return (
-		<Stage art={art(progress, DONE.includes(view.name))} note={view.name === "register" ? "Cinco pasos cortos. Nada se guarda hasta el final." : NOTE}>
+		<Stage art={art(progress, DONE.includes(view.name))} note={t(view.name === "register" ? "register.note" : "common:note")}>
 			{problem}
 			{view.name === "login" && (
 				<Login
@@ -98,7 +103,7 @@ function Flow({ id, first }: { id: string; first: Next }) {
 				/>
 			)}
 			{view.name === "select" && (
-				<Step direction={direction} title="Elige una cuenta" help="Estas cuentas ya están abiertas en este navegador.">
+				<Step direction={direction} title={t("select.title")} help={t("select.help")}>
 					<Rows>
 						{view.accounts.map(({ sub, email }) => (
 							<Row key={sub} disabled={move.isPending} onClick={() => move.mutate({ step: "account", body: { sub } })}>
@@ -108,7 +113,7 @@ function Flow({ id, first }: { id: string; first: Next }) {
 					</Rows>
 					<Actions>
 						<Button variant="soft" disabled={move.isPending} onClick={() => move.mutate({ step: "account", body: { other: true } })}>
-							Usar otra cuenta
+							{t("select.other")}
 						</Button>
 					</Actions>
 				</Step>
@@ -129,7 +134,7 @@ function Flow({ id, first }: { id: string; first: Next }) {
 						body.action === "password_changed"
 							? show({ name: "password-changed" })
 							: body.action === "login"
-								? show({ name: "login", hint: view.hint, notice: "Tu contraseña cambió. Inicia sesión con la nueva." })
+								? show({ name: "login", hint: view.hint, notice: t("login.passwordChanged") })
 								: leave(body)
 					}
 				/>
@@ -137,13 +142,13 @@ function Flow({ id, first }: { id: string; first: Next }) {
 			{view.name === "register" && (
 				<Register busy={move.isPending} direction={direction} onProgress={setProgress} onLogin={() => back(() => window.location.assign("/account"))} onVerified={() => back(() => show({ name: "account-created" }))} />
 			)}
-			{view.name === "leaving" && <Step direction={1} title="Listo" help={<p role="status">Te llevamos de vuelta a la aplicación.</p>} />}
-			{view.name === "password-changed" && <Step direction={1} title="Tu contraseña cambió" help={<p role="status">Ya puedes volver a la aplicación desde la que llegaste.</p>} />}
+			{view.name === "leaving" && <Step direction={1} title={t("done.leaving.title")} help={<p role="status">{t("done.leaving.help")}</p>} />}
+			{view.name === "password-changed" && <Step direction={1} title={t("done.passwordChanged.title")} help={<p role="status">{t("done.passwordChanged.help")}</p>} />}
 			{view.name === "account-created" && (
-				<Step direction={1} title="Tu cuenta está lista" help={<p role="status">Vuelve a la aplicación desde la que llegaste para iniciar sesión.</p>}>
+				<Step direction={1} title={t("done.accountCreated.title")} help={<p role="status">{t("done.accountCreated.help")}</p>}>
 					<Actions>
 						<a href="/account" className={buttonClass("soft")}>
-							Ir a Mi cuenta
+							{t("common:actions.goToAccount")}
 						</a>
 					</Actions>
 				</Step>

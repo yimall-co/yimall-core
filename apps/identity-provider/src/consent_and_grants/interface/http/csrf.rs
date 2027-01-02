@@ -1,6 +1,6 @@
-//! CSRF protection of the form (NFR-007): the `Origin` of the request must be
-//! this Identity Provider and the hidden field must repeat the random token of
-//! the cookie (double submit; the `__Host-` prefix keeps a sibling subdomain
+//! CSRF protection of the decision (NFR-007): the `Origin` of the request must
+//! be this Identity Provider and its header must repeat the random token of the
+//! cookie (double submit; the `__Host-` prefix keeps a sibling subdomain
 //! from planting it). Both are required.
 
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -13,14 +13,12 @@ use crate::consent_and_grants::application::ports::{Entropy, random};
 use crate::shared_kernel::{DomainError, constant_time_eq};
 
 pub const CSRF_COOKIE: &str = "__Host-idp_consent_csrf";
-/// The hidden field of the form.
-pub(super) const CSRF_FIELD: &str = "csrf_token";
 
 const TOKEN_BYTES: usize = 32;
 /// 32 bytes in base64url without padding.
 const TOKEN_CHARS: usize = 43;
 
-/// The only origin that can post the form. Without a readable issuer, none.
+/// The only origin that can send a decision. Without a readable issuer, none.
 #[derive(Clone)]
 pub(super) struct AllowedOrigin(Option<String>);
 
@@ -93,7 +91,7 @@ impl CsrfToken {
 	}
 }
 
-/// Did the form come from the screen this browser was shown?
+/// Did the decision come from the screen this browser was shown?
 pub(super) fn verify(headers: &HeaderMap, allowed: &AllowedOrigin, submitted: &str) -> bool {
 	allowed.sent(headers)
 		&& match (CsrfToken::from_cookie(headers), CsrfToken::parse(submitted)) {

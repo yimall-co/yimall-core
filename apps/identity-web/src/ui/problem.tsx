@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ApiError, type Failure } from "../lib/api";
 import { Alert } from "./field";
 
@@ -28,22 +29,18 @@ export function useCooldown(error: unknown): number {
 
 const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 
-const COMMON: Record<string, string> = {
-	unavailable: "No pudimos conectar con Yimall. Inténtalo de nuevo.",
-	csrf: "Tu navegador perdió la sesión de esta página. Vuelve a intentarlo.",
-	code_not_sent: "No pudimos enviar el correo. Inténtalo de nuevo o usa otra opción.",
-	account_disabled: "Esta cuenta está desactivada.",
-};
+const COMMON = ["unavailable", "csrf", "code_not_sent", "account_disabled"] as const;
 
 /** The message of a failure that belongs to no field. `known` are those a field already shows. */
 export function Problem({ error, left = 0, known = [], messages = {}, className = "mt-6" }: { error: unknown; left?: number; known?: string[]; messages?: Record<string, string>; className?: string }) {
+	const { t } = useTranslation();
 	const code = codeOf(error);
 	let text: string | undefined;
 	if (code && !known.includes(code)) {
 		if (code === "limited") {
 			const sends = (failureOf(error) as { code?: string }).code === "too_many_codes";
-			if (left) text = `${sends ? "Ya enviamos 3 códigos." : "Demasiados intentos."} Podrás volver a intentarlo en ${clock(left)}.`;
-		} else text = messages[code] ?? COMMON[code] ?? "No pudimos completar la acción. Inténtalo de nuevo.";
+			if (left) text = t(sends ? "problems.tooManyCodes" : "problems.tooManyAttempts", { time: clock(left) });
+		} else text = messages[code] ?? t(`problems.${COMMON.find((known) => known === code) ?? "other"}`);
 	}
 	return <Alert className={text ? className : undefined}>{text}</Alert>;
 }

@@ -2,7 +2,6 @@
 //! per scope of the catalog of `client-registry` and per standard claim of
 //! OpenID Connect Core 5.1 (SPEC, section 16): a new scope needs its entry.
 
-use super::markup::Html;
 use crate::consent_and_grants::domain::Permissions;
 
 pub const DESCRIBED_SCOPES: [(&str, &str); 5] = [
@@ -57,7 +56,8 @@ pub const DESCRIBED_CLAIMS: [(&str, &str); 23] = [
 	("amr", "acceso a los métodos con que iniciaste sesión"),
 ];
 
-/// One text per permission, for the account pages.
+/// One text per permission. One without an entry is shown by its name: the
+/// user must see everything that is granted (decision C-12).
 pub fn describe(permissions: &Permissions) -> Vec<String> {
 	let text = |known: &[(&str, &str)], name: &str| {
 		known
@@ -77,28 +77,4 @@ pub fn describe(permissions: &Permissions) -> Vec<String> {
 		.iter()
 		.map(|claim| text(&DESCRIBED_CLAIMS, claim.as_str()));
 	scopes.chain(claims).collect()
-}
-
-/// One item per permission. One without an entry is shown by its name: the
-/// user must see everything that is granted (decision C-12).
-pub(super) fn items(permissions: &Permissions) -> Html {
-	let item = |known: &[(&str, &'static str)], name: &str| match known
-		.iter()
-		.find(|(described, _)| *described == name)
-	{
-		Some((_, description)) => Html::fill("<li>{}</li>", &[description]),
-		None => Html::fill(
-			"<li>permiso «<bdi>{}</bdi>», sin descripción disponible</li>",
-			&[&name],
-		),
-	};
-	let scopes = permissions
-		.scopes()
-		.iter()
-		.map(|scope| item(&DESCRIBED_SCOPES, scope.as_str()));
-	let claims = permissions
-		.claims()
-		.iter()
-		.map(|claim| item(&DESCRIBED_CLAIMS, claim.as_str()));
-	Html::join(scopes.chain(claims))
 }

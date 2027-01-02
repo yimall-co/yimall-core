@@ -28,7 +28,7 @@ use super::login::{
 	bad, guard, read_object, request_context, request_id, return_to_authorization, text_field,
 	with_cookies,
 };
-use super::screens::qr::symbol;
+use super::qr::symbol;
 use super::state::AuthnHttpState;
 use crate::authentication::application::ports::FactorKind;
 use crate::authentication::application::{Completed, SecondFactorKind, StepContext, StepError};

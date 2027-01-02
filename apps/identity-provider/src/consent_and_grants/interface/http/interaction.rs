@@ -1,6 +1,8 @@
 //! `GET` and `POST /consent/interactions/{id}`: the consent in JSON, for
-//! `identity-web` (US-014, FR-058 to FR-060). The same use case, session and
-//! CSRF token as the screen; the token travels in the `X-CSRF-Token` header.
+//! `identity-web` (US-003 to US-006, US-014, FR-058 to FR-060). The CSRF token
+//! travels in the `X-CSRF-Token` header.
+
+use std::fmt::Write;
 
 use axum::Json;
 use axum::body::Bytes;
@@ -14,13 +16,36 @@ use url::Url;
 
 use super::csrf::{self, CsrfToken};
 use super::descriptions::describe;
-use super::screen::{call, correlation};
+use super::request::{context, cookies};
 use super::state::ConsentHttpState;
+use crate::consent_and_grants::application::ports::random;
 use crate::consent_and_grants::application::{
-	ScreenOutcome, ScreenRefusal, ScreenView, UserDecision,
+	ScreenCall, ScreenOutcome, ScreenRefusal, ScreenView, UserDecision,
 };
 
 const CSRF_HEADER: &str = "x-csrf-token";
+
+/// Ties an error the user sees to its entry in the operation log.
+fn correlation(state: &ConsentHttpState) -> String {
+	random::<16>(state.entropy.as_ref()).map_or_else(
+		|_| "no disponible".to_owned(),
+		|bytes| {
+			bytes.iter().fold(String::new(), |mut hex, byte| {
+				let _ = write!(hex, "{byte:02x}");
+				hex
+			})
+		},
+	)
+}
+
+/// An identifier that cannot be read is one that does not exist.
+fn call(id: Result<Path<String>, PathRejection>, parts: &Parts) -> ScreenCall {
+	ScreenCall {
+		id: id.map(|Path(id)| id).unwrap_or_default(),
+		cookies: cookies(&parts.headers),
+		context: context(parts),
+	}
+}
 
 fn error(
 	state: &ConsentHttpState,

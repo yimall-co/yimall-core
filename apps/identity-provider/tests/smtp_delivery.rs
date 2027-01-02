@@ -226,3 +226,38 @@ async fn an_invalid_configuration_prevents_the_start() {
 	let error = AuthnInitError::Smtp(SmtpConfigError::MissingSender);
 	assert!(error.to_string().contains(SMTP_FROM_VAR));
 }
+
+// A relay that trusts an address, as the one of Google Workspace: no
+// credentials, and a greeting with the own domain and not with `localhost`.
+#[test]
+fn the_url_of_a_relay_needs_no_credentials_and_carries_the_name_of_the_greeting() {
+	let relay = "smtp://smtp-relay.gmail.com:587/yimall.co?tls=required";
+	let mailer = SmtpMailer::from_lookup(|name| match name {
+		SMTP_URL_VAR => Some(relay.to_owned()),
+		SMTP_FROM_VAR => Some("Yimall <hola@yimall.co>".to_owned()),
+		_ => None,
+	});
+	assert!(mailer.unwrap().is_some(), "without allowing plaintext");
+
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let port = listener.local_addr().unwrap().port();
+	let greeting = thread::spawn(move || {
+		let (mut stream, _) = listener.accept().unwrap();
+		stream.write_all(b"220 fake ESMTP\r\n").unwrap();
+		let mut line = String::new();
+		BufReader::new(stream).read_line(&mut line).unwrap();
+		line
+	});
+	let mailer = SmtpMailer::from_lookup(|name| match name {
+		SMTP_URL_VAR => Some(format!("smtp://127.0.0.1:{port}/yimall.co")),
+		SMTP_FROM_VAR => Some("hola@yimall.co".to_owned()),
+		SMTP_ALLOW_PLAINTEXT_VAR => Some("true".to_owned()),
+		_ => None,
+	})
+	.unwrap()
+	.unwrap();
+	let runtime = tokio::runtime::Runtime::new().unwrap();
+	// The server hangs up after the greeting: only what it heard matters.
+	let _ = runtime.block_on(mailer.send_text("ana@yimall.co", "Hola", "Hola".to_owned()));
+	assert_eq!(greeting.join().unwrap().trim_end(), "EHLO yimall.co");
+}

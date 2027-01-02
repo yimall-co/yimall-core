@@ -87,7 +87,7 @@ test.describe("US-010 to US-013", () => {
 			await page.getByLabel("Correo nuevo").fill("ana.r@example.com");
 			await page.getByRole("button", { name: "Enviar código" }).click();
 			await expect(page.getByText("Seguirás entrando con ana@example.com")).toBeVisible();
-			await page.getByLabel("Código de 6 dígitos").fill("492039");
+			await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("492039");
 			await page.getByRole("button", { name: "Confirmar" }).click();
 			if (!i) await expect(page.getByText("No se pudo cambiar el correo; inténtalo con otro.")).toBeVisible();
 		}
@@ -144,4 +144,13 @@ test.describe("US-010 to US-013", () => {
 		await page.getByRole("button", { name: "Recuperar mi cuenta" }).click();
 		await expect(heading(page, "No se puede continuar")).toBeVisible();
 	});
+});
+
+test("US-010 @FR-075 a sign-in that did not finish is told, and only repeats when asked", async ({ page, engine }) => {
+	engine.on("GET /accounts/me", error(401, "unauthenticated"));
+	await page.goto("/account/sign-in-failed");
+	await expect(heading(page, "No pudimos iniciar tu sesión")).toBeVisible();
+	expect(engine.calls).toEqual([]);
+	await page.getByRole("link", { name: "Intentar de nuevo" }).click();
+	await expect(page).toHaveURL(/\/accounts\/sign-in\?target=%2Faccount$/);
 });

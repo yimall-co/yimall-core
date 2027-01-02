@@ -1,6 +1,8 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
+import { useSend } from "../lib/send";
 import { art, ErrorScreen, Loading } from "../screens/error";
 import { Button } from "../ui/button";
 import { failureOf, Problem } from "../ui/problem";
@@ -31,14 +33,30 @@ function viewOf(body: Record<string, unknown>): View {
 	}
 }
 
+function Ended({ direction, as }: { direction: 0 | 1; as: "closed" | "kept" | "none" | "leaving" }) {
+	const { t } = useTranslation("signin");
+	return <Step direction={direction} title={t(`logout.ended.${as}.title`)} help={<p role="status">{t(`logout.ended.${as}.help`)}</p>} />;
+}
+
+/** Where the engine sends the browser after a logout with nowhere to go back to (FR-074). */
+export function SignedOut() {
+	const { t } = useTranslation("signin");
+	return (
+		<Stage art={art(1, true)} note={t("logout.note")}>
+			<Ended direction={0} as="closed" />
+		</Stage>
+	);
+}
+
 /** FR-036 to FR-038. `request` is the logout an application asked for. */
 export function Logout() {
+	const { t } = useTranslation(["signin", "common"]);
 	const [query] = useSearchParams();
 	const asked = query.get("request");
 	const request = asked ? { request: asked } : {};
 	const first = useQuery({ queryKey: ["logout", asked], queryFn: async () => viewOf(await send("/authn/logout/resolve", request)) });
 	const [next, setNext] = useState<View>();
-	const act = useMutation({ mutationFn: ({ path, body }: { path: string; body?: Record<string, unknown> }) => send(path, body), onSuccess: (body) => setNext(viewOf(body)) });
+	const act = useSend({ mutationFn: ({ path, body }: { path: string; body?: Record<string, unknown> }) => send(path, body), onSuccess: (body) => setNext(viewOf(body)) });
 	if (first.isPending) return <Loading />;
 	if (first.error) {
 		const { kind } = failureOf(first.error);
@@ -50,28 +68,27 @@ export function Logout() {
 	const close = (sid: string) => act.mutate({ path: "/authn/logout/confirm", body: { sid, ...request } });
 	const keep = (
 		<Button variant="soft" disabled={act.isPending} onClick={() => act.mutate({ path: "/authn/logout/reject" })}>
-			No cerrar
+			{t("logout.keep")}
 		</Button>
 	);
-	const ended = { closed: ["Cerraste la sesión", "Ya puedes cerrar esta página."], kept: ["Tu sesión sigue abierta", "Vuelve a la aplicación desde la que llegaste."], none: ["No hay ninguna sesión abierta", "Ya puedes cerrar esta página."], leaving: ["Listo", "Te llevamos de vuelta a la aplicación."] };
 	return (
-		<Stage art={art(1, view.name === "closed" || view.name === "leaving")} note="Cerrar la sesión también la cierra en las aplicaciones que la usan.">
+		<Stage art={art(1, view.name === "closed" || view.name === "leaving")} note={t("logout.note")}>
 			{view.name === "confirm" ? (
-				<Step direction={direction} title="¿Cerrar sesión?" help={`Cuenta: ${view.session.email}`}>
+				<Step direction={direction} title={t("logout.title")} help={t("logout.account", { email: view.session.email })}>
 					<Problem error={act.error} />
 					<Actions>
 						{keep}
 						<Button disabled={act.isPending} onClick={() => close(view.session.sid)}>
-							Cerrar sesión
+							{t("common:actions.signOut")}
 						</Button>
 					</Actions>
 				</Step>
 			) : view.name === "select" ? (
-				<Step direction={direction} title="¿Qué sesión quieres cerrar?">
+				<Step direction={direction} title={t("logout.selectTitle")}>
 					<Problem error={act.error} />
 					<Rows>
 						{view.sessions.map(({ sid, email }) => (
-							<Row key={sid} disabled={act.isPending} aria-label={`Cerrar la sesión de ${email}`} onClick={() => close(sid)}>
+							<Row key={sid} disabled={act.isPending} aria-label={t("closeSessionOf", { email })} onClick={() => close(sid)}>
 								{email}
 							</Row>
 						))}
@@ -79,7 +96,7 @@ export function Logout() {
 					<Actions>{keep}</Actions>
 				</Step>
 			) : (
-				<Step direction={direction} title={ended[view.name][0] ?? ""} help={<p role="status">{ended[view.name][1]}</p>} />
+				<Ended direction={direction} as={view.name} />
 			)}
 		</Stage>
 	);

@@ -30,57 +30,48 @@ pub(super) async fn third_party(app: &App) -> Registered {
 	.await
 }
 
-/// The form of a consent screen with a decision.
-fn consent_form(screen: &Reply, decision: &str) -> String {
-	encode(&[
-		("csrf_token", screen.hidden("csrf_token")),
-		("shown_to", screen.hidden("shown_to")),
-		("decision", decision),
-	])
+/// What `identity-web` sends with a decision.
+fn decision(shown: &Value, decision: &str) -> Value {
+	json!({"decision": decision, "shown_to": shown["shown_to"]})
 }
 
 impl Browser<'_> {
-	/// Signs in on the screen of a request, unless there is a session already.
+	/// Signs in for a request, unless there is a session already.
 	pub(super) async fn log_in(&mut self, id: &str) -> Reply {
-		let back = format!("/authorize/resume/{id}");
-		let screen = self.get(&format!("/signin/requests/{id}")).await;
-		if screen.status == StatusCode::SEE_OTHER {
-			assert_eq!(screen.location(), back);
-			return self.get(&back).await;
+		let step = self.resolve(id).await;
+		if step.json()["action"] == "login" {
+			self.sign_in_as(EMAIL, id).await;
+		} else {
+			assert_eq!(step.next(), format!("/authorize/resume/{id}"));
 		}
-		self.sign_in_as(EMAIL, id, &screen).await;
-		self.get(&back).await
+		self.get(&format!("/authorize/resume/{id}")).await
 	}
 
-	/// Posts the sign-in screen of a request, wherever the request is now.
-	pub(super) async fn sign_in_as(&mut self, email: &str, id: &str, screen: &Reply) {
-		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
-		let form = encode(&[
-			("csrf_token", screen.hidden("csrf_token")),
-			("identifier", email),
-			("password", PASSWORD),
-		]);
-		let uri = format!("/signin/requests/{id}/login");
-		let signed = self.send(Method::POST, &uri, Some(form)).await;
-		assert_eq!(signed.status, StatusCode::OK, "{}", signed.text);
+	/// Signs in for a request, wherever the request is now.
+	pub(super) async fn sign_in_as(&mut self, email: &str, id: &str) {
+		self.password(id, email, PASSWORD).await.next();
 	}
 
-	/// Posts the consent screen that was shown.
-	async fn post_consent(&mut self, id: &str, screen: &Reply, decision: &str) -> Reply {
-		assert_eq!(screen.status, StatusCode::OK, "{}", screen.text);
-		let form = consent_form(screen, decision);
-		let uri = format!("/consent/requests/{id}");
-		self.send(Method::POST, &uri, Some(form)).await
+	/// What the consent screen shows.
+	async fn consent(&mut self, id: &str) -> Value {
+		let shown = self.get(&format!("/consent/interactions/{id}")).await;
+		assert_eq!(shown.status, StatusCode::OK, "{}", shown.text);
+		shown.json()
+	}
+
+	async fn decide(&mut self, id: &str, shown: &Value, answer: &str) -> Reply {
+		let uri = format!("/consent/interactions/{id}");
+		let csrf = text(shown, "csrf_token");
+		self.change(Method::POST, &uri, csrf, &decision(shown, answer))
+			.await
 	}
 
 	/// The answer of the consent screen, back in `authorization`.
-	pub(super) async fn answer(&mut self, id: &str, decision: &str) -> Reply {
-		let uri = format!("/consent/requests/{id}");
-		let screen = self.get(&uri).await;
-		let done = self.post_consent(id, &screen, decision).await;
-		assert_eq!(done.status, StatusCode::OK, "{}", done.text);
-		assert_eq!(done.refresh(), format!("/authorize/consent/{id}"));
-		self.get(&format!("/authorize/consent/{id}")).await
+	pub(super) async fn answer(&mut self, id: &str, answer: &str) -> Reply {
+		let shown = self.consent(id).await;
+		let back = self.decide(id, &shown, answer).await.next();
+		assert_eq!(back, format!("/authorize/consent/{id}"));
+		self.get(&back).await
 	}
 }
 
@@ -166,14 +157,18 @@ async fn whole_flow(app: &App) {
 	// Accepted: a code whose tokens carry what was consented.
 	let id = browser.authorize(&shop.id, &ASKED).await;
 	browser.log_in(&id).await;
-	let screen = browser.get(&format!("/consent/requests/{id}")).await;
-	assert!(screen.text.contains("Tienda &lt;externa&gt;"));
-	assert!(screen.text.contains("acceso cuando no estás presente"));
+	let shown = browser.consent(&id).await;
+	assert_eq!(shown["client"]["name"], "Tienda <externa>");
+	assert!(
+		shown
+			.to_string()
+			.contains("acceso cuando no estás presente")
+	);
 	// Another browser cannot see it, not even with the address.
 	let stranger = Browser::new(&app.router)
-		.get(&format!("/consent/requests/{id}"))
+		.get(&format!("/consent/interactions/{id}"))
 		.await;
-	assert_eq!(stranger.status, StatusCode::BAD_REQUEST);
+	assert_eq!(stranger.status, StatusCode::NOT_FOUND);
 	assert!(!stranger.text.contains("Tienda"));
 	let answer = browser.answer(&id, "accept").await;
 	let code = answer
@@ -198,14 +193,10 @@ async fn whole_flow(app: &App) {
 	let id = browser.authorize(&shop.id, &more).await;
 	let sent = browser.log_in(&id).await;
 	assert_eq!(sent.location(), format!("/consent/requests/{id}"));
-	let screen = browser.get(&format!("/consent/requests/{id}")).await;
 	assert_eq!(
-		screen.text.matches("acceso a ").count(),
-		1,
-		"{}",
-		screen.text
+		browser.consent(&id).await["permissions"],
+		json!(["acceso a tu fecha de nacimiento"])
 	);
-	assert!(screen.text.contains("acceso a tu fecha de nacimiento"));
 	let answer = browser.answer(&id, "accept").await;
 	let code = answer.param("code").expect("a code");
 	let with_claim = app.exchange_for(&shop, &code).await;
@@ -272,12 +263,11 @@ async fn switched_user(app: &App) {
 	// Luis signs in while the screen of Ana is open.
 	let mut browser = Browser::new(&app.router);
 	let id = browser.authorize(&shop.id, &ASKED).await;
-	let sign_in = browser.get(&format!("/signin/requests/{id}")).await;
 	browser.log_in(&id).await;
-	let of_ana = browser.get(&format!("/consent/requests/{id}")).await;
-	browser.sign_in_as(OTHER_EMAIL, &id, &sign_in).await;
-	let refused = browser.post_consent(&id, &of_ana, "accept").await;
-	assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
+	let of_ana = browser.consent(&id).await;
+	browser.sign_in_as(OTHER_EMAIL, &id).await;
+	let refused = browser.decide(&id, &of_ana, "accept").await;
+	assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.text);
 	let nothing = browser.get(&format!("/authorize/consent/{id}")).await;
 	assert_eq!(nothing.param("code"), None, "{}", nothing.location());
 	// Luis sees his own screen and decides.
@@ -290,15 +280,17 @@ async fn switched_user(app: &App) {
 	// Luis signs in after Ana accepted, before the way back.
 	let mut browser = Browser::new(&app.router);
 	let id = browser.authorize(&shop.id, &ASKED).await;
-	let sign_in = browser.get(&format!("/signin/requests/{id}")).await;
 	browser.log_in(&id).await;
-	let of_ana = browser.get(&format!("/consent/requests/{id}")).await;
-	let accepted = browser.post_consent(&id, &of_ana, "accept").await;
+	let of_ana = browser.consent(&id).await;
+	let accepted = browser.decide(&id, &of_ana, "accept").await;
 	assert_eq!(accepted.status, StatusCode::OK, "{}", accepted.text);
-	browser.sign_in_as(OTHER_EMAIL, &id, &sign_in).await;
-	for uri in ["/consent/requests", "/authorize/consent"] {
+	browser.sign_in_as(OTHER_EMAIL, &id).await;
+	for (uri, status) in [
+		("/consent/interactions", StatusCode::NOT_FOUND),
+		("/authorize/consent", StatusCode::BAD_REQUEST),
+	] {
 		let reply = browser.get(&format!("{uri}/{id}")).await;
-		assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{uri}");
+		assert_eq!(reply.status, status, "{uri}");
 	}
 }
 
@@ -429,17 +421,16 @@ async fn stalled(app: &App, server: &DatabaseConnection) {
 		let mut browser = Browser::new(&app.router);
 		let id = browser.authorize(&shop.id, &ASKED).await;
 		browser.log_in(&id).await;
-		let uri = format!("/consent/requests/{id}");
-		let screen = browser.get(&uri).await;
-		let form = consent_form(&screen, "accept");
+		let uri = format!("/consent/interactions/{id}");
+		let view = browser.consent(&id).await;
 		let lock = stall(server, table).await;
 		let shown = answered(table, browser.get(&uri)).await;
 		assert_eq!(shown.status, StatusCode::SERVICE_UNAVAILABLE, "{table}");
-		let posted = answered(table, browser.send(Method::POST, &uri, Some(form.clone()))).await;
+		let posted = answered(table, browser.decide(&id, &view, "accept")).await;
 		assert_eq!(posted.status, StatusCode::SERVICE_UNAVAILABLE, "{table}");
 		lock.rollback().await.unwrap();
 		// Still undecided: the same screen can be answered.
-		let done = browser.send(Method::POST, &uri, Some(form)).await;
+		let done = browser.decide(&id, &view, "accept").await;
 		assert_eq!(done.status, StatusCode::OK, "{table}: {}", done.text);
 	}
 	// The decision itself.
@@ -447,7 +438,11 @@ async fn stalled(app: &App, server: &DatabaseConnection) {
 	let back = browser.until_return(&shop.id).await;
 	let lock = stall(server, "idp_consent_and_grants.grants").await;
 	let id = back.rsplit('/').next().unwrap();
-	let answer = answered("grants", browser.get(&format!("/consent/requests/{id}"))).await;
+	let answer = answered(
+		"grants",
+		browser.get(&format!("/consent/interactions/{id}")),
+	)
+	.await;
 	// With `prompt=consent` the grant is not needed to show the screen.
 	assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
 	let id = browser.authorize(&shop.id, &[("scope", "openid")]).await;
@@ -478,12 +473,12 @@ async fn a_stalled_dependency_of_consent_fails_closed_on_postgresql() {
 /// browser, sent at 50 per second whether or not the previous ones finished.
 async fn p95(
 	browser: &Browser<'_>,
-	requests: Vec<(String, Option<String>)>,
+	requests: Vec<(String, Option<Value>)>,
 	expected: StatusCode,
 ) -> f64 {
 	let mut ticks = tokio::time::interval(Duration::from_millis(20));
 	let mut calls = tokio::task::JoinSet::new();
-	for (uri, form) in requests {
+	for (uri, shown) in requests {
 		ticks.tick().await;
 		let (router, cookies) = (browser.router.clone(), browser.cookies.clone());
 		calls.spawn(async move {
@@ -491,13 +486,14 @@ async fn p95(
 				router: &router,
 				cookies,
 			};
-			let method = if form.is_some() {
-				Method::POST
-			} else {
-				Method::GET
-			};
 			let start = std::time::Instant::now();
-			let reply = browser.send(method, &uri, form).await;
+			let reply = match shown {
+				Some(shown) => {
+					let id = uri.rsplit('/').next().unwrap();
+					browser.decide(id, &shown, "accept").await
+				}
+				None => browser.get(&uri).await,
+			};
 			let elapsed = start.elapsed();
 			assert_eq!(reply.status, expected, "{uri}: {}", reply.text);
 			elapsed.as_secs_f64() * 1_000.0
@@ -525,8 +521,7 @@ async fn at_fifty_requests_per_second_the_answers_are_on_time() {
 		let mut ids = Vec::new();
 		for _ in 0..REQUESTS {
 			let id = browser.authorize(&shop.id, &ASKED[..1]).await;
-			let entry = browser.get(&format!("/signin/requests/{id}")).await;
-			assert_eq!(entry.status, StatusCode::SEE_OTHER);
+			browser.resolve(&id).await.next();
 			ids.push(id);
 		}
 		let get = |path: &str| {
@@ -536,12 +531,11 @@ async fn at_fifty_requests_per_second_the_answers_are_on_time() {
 		};
 		// The whole return to `authorization`, of which the decision is a part.
 		let decision = p95(&browser, get("/authorize/resume"), StatusCode::SEE_OTHER).await;
-		let screen = p95(&browser, get("/consent/requests"), StatusCode::OK).await;
+		let screen = p95(&browser, get("/consent/interactions"), StatusCode::OK).await;
 		let mut posts = Vec::new();
 		for id in &ids {
-			let uri = format!("/consent/requests/{id}");
-			let form = consent_form(&browser.get(&uri).await, "accept");
-			posts.push((uri, Some(form)));
+			let shown = browser.consent(id).await;
+			posts.push((format!("/consent/interactions/{id}"), Some(shown)));
 		}
 		let accept = p95(&browser, posts, StatusCode::OK).await;
 		println!("p95 ms: decision {decision:.1}, screen {screen:.1}, accept {accept:.1}");

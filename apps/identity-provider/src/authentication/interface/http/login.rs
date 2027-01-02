@@ -1,6 +1,6 @@
 //! JSON routes of the login flow under `/authn` (US-001, US-002, US-003,
-//! US-010). HTML screens are out of scope (decision 4): every route answers
-//! with the next step the screen would show.
+//! US-010). Every route answers with the next step, which `identity-web` shows
+//! (ADR-006).
 //!
 //! - The client IP comes from the socket (`ConnectInfo`), never from
 //!   `X-Forwarded-For`. Without it the lockout cannot be applied and the

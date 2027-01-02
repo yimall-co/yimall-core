@@ -1,7 +1,7 @@
 """Recorre OpenID Connect y OAuth 2.0 contra el Identity Provider local.
 
-Sin --client-id solo crea y verifica una cuenta, para seguir a mano en el
-navegador. Con --client-id (el de la aplicación web que imprime
+Usa la API que usan las pantallas de identity-web. Sin --client-id solo crea y
+verifica una cuenta, para entrar con ella en el navegador. Con --client-id (el de la aplicación web que imprime
 register_dev_clients.py) recorre todo: alta, código por correo, authorize con
 PKCE, inicio de sesión, segundo factor por correo, consentimiento, token,
 userinfo, refresh y revocación. Lee los correos en Mailpit.
@@ -30,7 +30,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 
 PASSWORD = "Prueba-Local-" + secrets.token_hex(4) + "!"
@@ -45,35 +44,6 @@ def prefer_ipv4() -> None:
         return sorted(resolve(*args, **kwargs), key=lambda found: found[0] != socket.AF_INET)
 
     socket.getaddrinfo = ipv4_first
-
-
-class Page(HTMLParser):
-    """Formularios, enlaces y meta refresh de una pantalla."""
-
-    def __init__(self, html: str) -> None:
-        super().__init__()
-        self.forms: list[dict] = []
-        self.links: list[str] = []
-        self.refresh: str | None = None
-        self.feed(html)
-
-    def handle_starttag(self, tag: str, attrs: list) -> None:
-        values = {name: value or "" for name, value in attrs}
-        if tag == "form":
-            self.forms.append({"action": values["action"], "fields": {}})
-        elif tag == "input" and self.forms and values.get("type") != "checkbox":
-            self.forms[-1]["fields"][values["name"]] = values.get("value", "")
-        elif tag == "a":
-            self.links.append(values.get("href", ""))
-        elif tag == "meta" and values.get("http-equiv") == "refresh":
-            self.refresh = values["content"].split("url=", 1)[1]
-
-    def form(self, suffix: str, **match: str) -> dict | None:
-        for form in self.forms:
-            same = all(form["fields"].get(name) == value for name, value in match.items())
-            if form["action"].endswith(suffix) and same:
-                return form
-        return None
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -104,13 +74,20 @@ class Browser:
         with reply:
             return reply.status, reply.headers, reply.read().decode()
 
-    def submit(self, form: dict, **fields: str):
-        body = urllib.parse.urlencode({**form["fields"], **fields}).encode()
-        return self.send(
-            form["action"],
-            body,
-            {"Content-Type": "application/x-www-form-urlencoded", "Origin": self.issuer},
-        )
+    def call(self, path: str, body: dict | None = None, token: str = "") -> dict:
+        """Una llamada a la API como la hace la interfaz; con `body`, un cambio."""
+        headers, data = {}, None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers = {
+                "Content-Type": "application/json",
+                "Origin": self.issuer,
+                "X-CSRF-Token": token,
+            }
+        status, _, text = self.send(path, data, headers)
+        if status != 200:
+            sys.exit(f"{path}: {status} {text}")
+        return json.loads(text)
 
     def post_json(self, path: str, body: dict, expected: int) -> None:
         status, _, text = self.send(
@@ -172,39 +149,54 @@ def create_account(browser: Browser, mailbox: Mailbox) -> str:
     return email
 
 
+def authenticate(browser: Browser, mailbox: Mailbox, email: str, request: str) -> str:
+    """Los pasos de `authentication`; devuelve la dirección de retorno."""
+    token = browser.call("/authn/csrf")["csrf_token"]
+    base = f"/authn/requests/{request}"
+
+    def send(step: str, **body: str) -> dict:
+        return browser.call(f"{base}/{step}", body, token)
+
+    answer = send("resolve")
+    if answer["action"] == "login":
+        answer = send("login", identifier=email, password=PASSWORD)
+        step("Contraseña enviada")
+    if answer["action"] == "factor_enrollment":
+        send("enrollment/email-code")
+        code = mailbox.code(email, "activar la verificación")
+        answer = send("enrollment", factor="email", code=code)
+        step("Segundo factor inscrito con el código recibido por correo")
+    if answer["action"] != "return_to_authorization":
+        sys.exit(f"Paso inesperado: {answer['action']}")
+    return answer["location"]
+
+
+def consent(browser: Browser, request: str) -> str:
+    path = f"/consent/interactions/{request}"
+    asked = browser.call(path)
+    if asked["action"] == "consent":
+        decision = {"decision": "accept", "shown_to": asked["shown_to"]}
+        asked = browser.call(path, decision, asked["csrf_token"])
+        step("Consentimiento aceptado")
+    return asked["location"]
+
+
 def sign_in(browser: Browser, mailbox: Mailbox, email: str, url: str, callback: str) -> dict:
     """Navega desde `url` hasta el callback del cliente y devuelve su consulta."""
-    reply = browser.send(url)
     for _ in range(20):
-        status, headers, text = reply
-        page = Page(text)
-        target = headers.get("Location") or page.refresh
-        if target is None and "respaldo" in text and not page.forms:
-            step("Segundo factor inscrito; se muestran los códigos de respaldo")
-            target = page.links[-1]
-        if target:
-            if target.startswith(callback):
-                query = urllib.parse.urlsplit(target).query
-                return dict(urllib.parse.parse_qsl(query))
-            reply = browser.send(target)
-        elif form := page.form("/login"):
-            if 'role="alert"' in text:
-                sys.exit(f"El inicio de sesión fue rechazado: {status}")
-            reply = browser.submit(form, identifier=email, password=PASSWORD)
-            step("Contraseña enviada")
-        elif form := page.form("/enrollment", factor="email"):
-            code = mailbox.code(email, "activar la verificación")
-            reply = browser.submit(form, code=code)
-            step("Código por correo del segundo factor enviado")
-        elif form := page.form("/enrollment/email-code"):
-            reply = browser.submit(form)
-        elif page.forms and "decision" in text:
-            reply = browser.submit(page.forms[0], decision="accept")
-            step("Consentimiento aceptado")
+        path = urllib.parse.urlsplit(url).path
+        if url.startswith(callback):
+            return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+        if path.startswith("/signin/requests/"):
+            url = authenticate(browser, mailbox, email, path.rsplit("/", 1)[1])
+        elif path.startswith("/consent/requests/"):
+            url = consent(browser, path.rsplit("/", 1)[1])
         else:
-            title = re.search(r"<title>(.*?)</title>", text)
-            sys.exit(f"Pantalla inesperada: {status} {title.group(1) if title else text[:300]}")
-    sys.exit("Demasiadas pantallas sin llegar al callback")
+            status, headers, text = browser.send(url)
+            if not headers.get("Location"):
+                sys.exit(f"Respuesta inesperada de {path}: {status} {text[:300]}")
+            url = headers["Location"]
+    sys.exit("Demasiados pasos sin llegar al callback")
 
 
 def decode_claims(token: str) -> dict:

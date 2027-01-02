@@ -31,6 +31,12 @@ const SCREENS: Record<string, Screen> = {
 			await page.getByLabel("Mes").selectOption("septiembre"); await page.getByRole("button", { name: "Siguiente" }).click();
 		},
 	},
+	code: {
+		path: "/signin/requests/r1",
+		ready: "Confirma que eres tú",
+		engine: (e) => void e.on(`POST ${R}/resolve`, { body: { action: "second_factor" } }).on(`GET ${R}/second-factor`, { body: { factors: ["totp"], backup_code: true } }),
+		act: async (page) => { await page.locator("[data-digit]").first().click(); await page.keyboard.type("492"); await page.keyboard.press("Enter"); await page.getByText("Escribe los 6 dígitos.").waitFor(); },
+	},
 	consent: { path: "/consent/requests/r1", ready: /quiere acceder/, engine: (e) => void e.on("GET /consent/interactions/r1", { body: { action: "consent", csrf_token: "c", shown_to: "s", client: { name: "Rutas", logo_uri: null, client_uri: null, policy_uri: "https://rutas.example/p", tos_uri: "https://rutas.example/t" }, permissions: ["acceso a tu correo electrónico"] } }) },
 	account: { path: "/account", ready: "Hola, Ana", engine: account },
 	"change password": { path: "/account/password", ready: "Hola, Ana", engine: account, act: async (page) => void (await page.getByLabel("Contraseña nueva").waitFor()) },
@@ -54,16 +60,17 @@ for (const scheme of ["light", "dark"] as const) {
 	}
 }
 
-test("US-014 no step overflows at 320 px", async ({ page, engine }) => {
-	await page.setViewportSize({ width: 320, height: 640 });
-	for (const screen of Object.values(SCREENS)) {
+for (const [name, screen] of Object.entries(SCREENS)) {
+	test(`US-014 ${name} does not overflow at 320 px`, async ({ page, engine }) => {
+		await page.setViewportSize({ width: 320, height: 640 });
 		screen.engine(engine);
 		await page.goto(screen.path);
 		await screen.act?.(page);
+		await page.locator("h1", { hasText: screen.ready }).waitFor();
 		await page.waitForTimeout(300);
-		expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), screen.path).toBeLessThanOrEqual(0);
-	}
-});
+		expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+	});
+}
 
 test("US-014 @FR-057 @FR-058 @FR-072 @FR-073 steps, symbol and preferences", async ({ page, engine }) => {
 	login(engine);
@@ -79,6 +86,57 @@ test("US-014 @FR-057 @FR-058 @FR-072 @FR-073 steps, symbol and preferences", asy
 	await page.emulateMedia({ reducedMotion: "reduce", contrast: "more" });
 	expect(await piece.evaluate((e) => getComputedStyle(e).transitionDuration)).toBe("0s");
 	expect(await page.locator(".glass").evaluate((e) => getComputedStyle(e).backdropFilter)).toBe("none");
+});
+
+test("US-014 @FR-078 on a phone the buttons take the whole width, the main one first", async ({ page, engine }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	for (const name of ["password", "consent", "account", "change password"]) {
+		const screen = SCREENS[name]!;
+		screen.engine(engine);
+		await page.goto(screen.path);
+		await screen.act?.(page);
+		const main = { password: ["Entrar", "Atrás"], consent: ["Permitir", "Cancelar"], account: ["Editar mis datos"], "change password": ["Cambiar contraseña", "Cancelar"] }[name]!;
+		let bottom = 0;
+		for (const text of main) {
+			const button = page.getByRole("button", { name: text, exact: true });
+			const { width, room, y } = await button.evaluate((e) => {
+				const parent = e.parentElement!;
+				const style = getComputedStyle(parent);
+				return { width: (e as HTMLElement).offsetWidth, room: parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), y: e.getBoundingClientRect().top };
+			});
+			expect(Math.abs(width - room), `${name}: ${text}`).toBeLessThanOrEqual(1);
+			expect(y, `${name}: ${text}`).toBeGreaterThan(bottom);
+			bottom = y;
+		}
+	}
+});
+
+test("US-014 @FR-056 @FR-076 the chosen theme wins over the system and is remembered", async ({ page, engine }) => {
+	login(engine);
+	await page.emulateMedia({ colorScheme: "light" });
+	await page.goto("/signin/requests/r1");
+	const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+	const [light, dark] = ["rgb(245, 241, 235)", "rgb(28, 8, 50)"];
+	const theme = page.getByLabel("Tema");
+	await expect(theme).toHaveValue("system");
+	expect(await canvas()).toBe(light);
+	await theme.selectOption("Oscuro");
+	expect(await canvas()).toBe(dark);
+	// Applied before the application runs: no flash of the other theme.
+	await page.route(/assets\/index-.*\.js/, (route) => route.abort());
+	await page.reload();
+	expect(await canvas()).toBe(dark);
+	await page.unroute(/assets\/index-.*\.js/);
+	await page.reload();
+	await theme.selectOption("Sistema");
+	expect(await canvas()).toBe(light);
+	await page.emulateMedia({ colorScheme: "dark" });
+	expect(await canvas()).toBe(dark);
+	await theme.selectOption("Claro");
+	expect(await canvas()).toBe(light);
+	account(engine);
+	await page.goto("/account");
+	await expect(page.getByLabel("Tema")).toHaveValue("light");
 });
 
 test("US-015 @FR-059 @FR-060 nothing secret stays and nobody else is called", async ({ page, engine, baseURL }) => {

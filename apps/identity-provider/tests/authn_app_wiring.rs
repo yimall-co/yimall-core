@@ -395,40 +395,6 @@ async fn an_unconfigured_administrator_is_denied() {
 	}
 }
 
-// FR-107 on the HTML screens: the real «is this IP blocked?» guard answers
-// them with the block screen, without processing the request
-#[tokio::test(flavor = "multi_thread")]
-async fn a_blocked_ip_sees_the_block_screen_on_the_html_sign_in_routes() {
-	let app = full().await;
-	app.block_the_ip().await;
-	for path in [
-		"login",
-		"second-factor",
-		"second-factor/email-code",
-		"enrollment",
-		"enrollment/totp",
-		"enrollment/email-code",
-	] {
-		let reply = app
-			.send(
-				Method::POST,
-				&format!("/signin/requests/r1/{path}"),
-				&[("content-type", "application/x-www-form-urlencoded")],
-				"",
-			)
-			.await;
-		assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS, "{path}");
-		assert_eq!(
-			reply.headers[header::CONTENT_TYPE],
-			"text/html; charset=utf-8",
-			"{path}"
-		);
-		assert!(reply.headers.contains_key(header::RETRY_AFTER), "{path}");
-		assert!(reply.text.contains("Acceso bloqueado temporalmente"));
-		assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
-	}
-}
-
 // NFR-011: only the origin of `IDP_ISSUER` may change state
 #[tokio::test(flavor = "multi_thread")]
 async fn another_origin_is_refused() {
@@ -768,37 +734,6 @@ async fn an_unreachable_database_fails_the_start() {
 		.err()
 		.expect("it must not start");
 	assert!(!format!("{error} {error:?}").contains("hunter2pw"));
-}
-
-// FR-107: the recovery screens refuse a blocked IP like the JSON routes; the
-// logout screens do not
-#[tokio::test]
-async fn a_blocked_ip_gets_the_block_screen_on_the_recovery_screens_only() {
-	let full = full().await;
-	full.pending("req-1");
-	full.block_the_ip().await;
-	for (method, tail) in [
-		(Method::GET, "recovery"),
-		(Method::POST, "recovery"),
-		(Method::POST, "recovery/code"),
-		(Method::POST, "recovery/second-factor"),
-		(Method::POST, "recovery/second-factor/email-code"),
-		(Method::POST, "recovery/password"),
-	] {
-		let uri = format!("/signin/requests/req-1/{tail}");
-		let reply = full.send(method.clone(), &uri, &[], "").await;
-		assert_eq!(
-			reply.status,
-			StatusCode::TOO_MANY_REQUESTS,
-			"{method} {uri}"
-		);
-		assert!(
-			reply.text.contains("Acceso bloqueado temporalmente"),
-			"{uri}"
-		);
-	}
-	let logout = full.send(Method::GET, "/signin/logout", &[], "").await;
-	assert_eq!(logout.status, StatusCode::OK, "{}", logout.text);
 }
 
 // US-024 (FR-088, FR-090): behind the proxy of ADR-006 a block stops only its

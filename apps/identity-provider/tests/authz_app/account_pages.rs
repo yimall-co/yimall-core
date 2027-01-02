@@ -10,57 +10,72 @@ use identity_provider::identity_and_accounts::interface::http::pages::{
 use super::*;
 
 const NEW_PASSWORD: &str = "Ruta#Nueva26";
+/// The screen of a sign-in that did not finish (FR-075 of `identity-web`).
+const FAILED: &str = "/account/sign-in-failed";
 
 impl Browser<'_> {
-	/// Follows the redirects of this site until a page.
-	async fn follow(&mut self, uri: &str) -> (String, Reply) {
+	/// Navigates as `identity-web` does, until a screen that needs the person.
+	async fn follow(&mut self, uri: &str) -> String {
 		let mut uri = uri.to_owned();
-		for _ in 0..8 {
-			let reply = self.get(&uri).await;
-			if reply.status != StatusCode::SEE_OTHER {
-				return (uri, reply);
+		for _ in 0..10 {
+			if let Some(id) = uri.strip_prefix("/signin/requests/") {
+				let step = self.resolve(id).await;
+				if step.json()["action"] != "return_to_authorization" {
+					return uri;
+				}
+				uri = step.next();
+			} else if uri.starts_with("/account") && !is_engine(&uri) {
+				return uri;
+			} else {
+				let reply = self.get(&uri).await;
+				assert_eq!(reply.status, StatusCode::SEE_OTHER, "{uri}: {}", reply.text);
+				let next = reply.location();
+				uri = next.strip_prefix(ISSUER).unwrap_or(next).to_owned();
 			}
-			let next = reply.location();
-			uri = next.strip_prefix(ISSUER).unwrap_or(next).to_owned();
 		}
 		panic!("too many redirects: {uri}");
 	}
 
-	/// Opens a page of the account, signing in when it is asked for.
-	async fn open_as(&mut self, uri: &str, email: &str, password: &str) -> Reply {
-		let (at, screen) = self.follow(uri).await;
-		let Some(id) = at.strip_prefix("/signin/requests/") else {
-			return screen;
-		};
-		let form = encode(&[
-			("csrf_token", screen.hidden("csrf_token")),
-			("identifier", email),
-			("password", password),
-		]);
-		let login = format!("/signin/requests/{id}/login");
-		let signed = self.send(Method::POST, &login, Some(form)).await;
-		assert_eq!(signed.status, StatusCode::OK, "{}", signed.text);
-		let (at, page) = self.follow(signed.refresh()).await;
-		assert_eq!(at, uri);
-		page
+	/// Opens a screen of the account, signing in when it is asked for.
+	async fn open_as(&mut self, target: &str, email: &str, password: &str) -> Reply {
+		let mut at = self
+			.follow(&format!("/accounts/sign-in?target={target}"))
+			.await;
+		if let Some(id) = at.strip_prefix("/signin/requests/") {
+			let back = self.password(id, email, password).await.next();
+			at = self.follow(&back).await;
+		}
+		assert_eq!(at, target);
+		let account = self.get("/accounts/me").await;
+		assert_eq!(account.status, StatusCode::OK, "{}", account.text);
+		account
 	}
 
-	async fn open(&mut self, uri: &str) -> Reply {
-		self.open_as(uri, EMAIL, PASSWORD).await
+	async fn open(&mut self, target: &str) -> Reply {
+		self.open_as(target, EMAIL, PASSWORD).await
 	}
 
-	/// Submits a form of the page that was shown.
-	async fn submit(&mut self, page: &Reply, uri: &str, fields: &[(&str, &str)]) -> Reply {
-		let mut all = vec![("csrf_token", page.hidden("csrf_token"))];
-		all.extend_from_slice(fields);
-		self.send(Method::POST, uri, Some(encode(&all))).await
+	/// A change of the account that was shown.
+	async fn submit(&mut self, account: &Reply, method: Method, uri: &str, body: Value) -> Reply {
+		let account = account.json();
+		let csrf = account["csrf_token"].as_str().unwrap();
+		self.change(method, uri, csrf, &body).await
 	}
 
 	/// Is the browser asked for its credentials to see its account?
 	async fn must_sign_in(&mut self) -> bool {
-		let (at, page) = self.follow("/account").await;
-		at.starts_with("/signin/requests/") && page.text.contains("name=\"password\"")
+		if self.get("/accounts/me").await.status == StatusCode::OK {
+			return false;
+		}
+		self.follow("/accounts/sign-in?target=/account")
+			.await
+			.starts_with("/signin/requests/")
 	}
+}
+
+/// What the gateway sends to the engine under `/account`.
+fn is_engine(uri: &str) -> bool {
+	uri.starts_with("/accounts/") || uri.starts_with("/account/callback")
 }
 
 impl App {
@@ -74,7 +89,7 @@ impl App {
 // FR-020, FR-021, FR-131, FR-132
 async fn session(app: &App) {
 	let mut browser = Browser::new(&app.router);
-	let started = browser.get("/account").await;
+	let started = browser.get("/accounts/sign-in?target=/account").await;
 	assert_eq!(started.param("client_id").as_deref(), Some(&*app.pages.id));
 	assert_eq!(
 		started.param("code_challenge_method").as_deref(),
@@ -82,8 +97,7 @@ async fn session(app: &App) {
 	);
 	assert_eq!(started.param("max_age"), None);
 	let page = browser.open("/account").await;
-	assert_eq!(page.status, StatusCode::OK, "{}", page.text);
-	assert!(page.text.contains(EMAIL));
+	assert_eq!(page.json()["email"], EMAIL);
 	assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
 	assert!(!browser.cookies.contains_key(LOGIN_COOKIE));
 	let token = browser.cookies[SESSION_COOKIE].clone();
@@ -91,9 +105,11 @@ async fn session(app: &App) {
 
 	// The cookie is gone and the session of Yimall is not: no credentials.
 	browser.cookies.remove(SESSION_COOKIE);
-	let (at, page) = browser.follow("/account").await;
+	let missing = browser.get("/accounts/me").await;
+	assert_eq!(missing.status, StatusCode::UNAUTHORIZED);
+	let at = browser.follow("/accounts/sign-in?target=/account").await;
 	assert_eq!(at, "/account");
-	assert!(page.text.contains(EMAIL));
+	assert_eq!(browser.get("/accounts/me").await.json()["email"], EMAIL);
 
 	// The token of another client is not a session, although it is first party.
 	let mut other = Browser::new(&app.router);
@@ -119,25 +135,25 @@ async fn session(app: &App) {
 async fn a_sign_in_ends_only_in_the_browser_that_started_it() {
 	let app = compose(None, true).await;
 	let mut ana = Browser::new(&app.router);
-	let (at, screen) = ana.follow("/account").await;
+	let at = ana.follow("/accounts/sign-in?target=/account").await;
 	let id = at.strip_prefix("/signin/requests/").unwrap();
-	ana.sign_in_as(EMAIL, id, &screen).await;
+	ana.sign_in_as(EMAIL, id).await;
 	let answer = ana.get(&format!("/authorize/resume/{id}")).await;
 	let callback = answer.location().strip_prefix(ISSUER).unwrap().to_owned();
 
 	let mut victim = Browser::new(&app.router);
 	let refused = victim.get(&callback).await;
-	assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
-	victim.get("/account").await;
+	assert_eq!(refused.location(), FAILED, "{}", refused.text);
+	victim.get("/accounts/sign-in?target=/account").await;
 	let refused = victim.get(&callback).await;
-	assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
+	assert_eq!(refused.location(), FAILED, "{}", refused.text);
 	assert!(!victim.cookies.contains_key(SESSION_COOKIE));
 
 	let done = ana.get(&callback).await;
 	assert_eq!(done.location(), "/account", "{}", done.text);
 	// A code is used once.
 	let again = ana.get(&callback).await;
-	assert_eq!(again.status, StatusCode::BAD_REQUEST, "{}", again.text);
+	assert_eq!(again.location(), FAILED, "{}", again.text);
 }
 
 // FR-023, FR-027, FR-028 and FR-101, FR-075 of `authentication`
@@ -149,15 +165,21 @@ async fn password(app: &App) {
 	// Too old: `authorization` is asked for a new authentication.
 	app.identity_clock.set(now());
 	app.identity_clock.advance_secs(400);
-	let old = first.get("/account/password").await;
+	let stale = first.get("/accounts/me/sensitive").await;
+	assert_eq!(stale.json()["error"], "insufficient_user_authentication");
+	let old = first
+		.get("/accounts/sign-in?target=/account/password&recent=true")
+		.await;
 	assert_eq!(old.param("max_age").as_deref(), Some("300"));
 	app.identity_clock.advance_secs(-400);
 
 	let page = first.open("/account/password").await;
 	app.identity_clock.set(now());
-	let fields = [("password", NEW_PASSWORD)];
-	let done = first.submit(&page, "/account/password", &fields).await;
-	assert_eq!(done.status, StatusCode::OK, "{}", done.text);
+	let body = json!({"password": NEW_PASSWORD});
+	let done = first
+		.submit(&page, Method::PUT, "/accounts/me/password", body)
+		.await;
+	assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.text);
 	app.deliver().await;
 	for browser in [&mut first, &mut second] {
 		assert!(browser.must_sign_in().await);
@@ -183,11 +205,13 @@ async fn deletion(app: &App) {
 	app.identity_clock.set(now());
 	let page = browser.open("/account/deletion").await;
 	let kept = browser.cookies[SESSION_COOKIE].clone();
-	let done = browser.submit(&page, "/account/deletion", &[]).await;
+	let done = browser
+		.submit(&page, Method::POST, "/accounts/me/deletion", json!({}))
+		.await;
 	assert_eq!(done.status, StatusCode::OK, "{}", done.text);
 	browser.cookies.insert(SESSION_COOKIE.to_owned(), kept);
-	let gone = browser.get("/account").await;
-	assert_eq!(gone.status, StatusCode::SEE_OTHER, "{}", gone.text);
+	let gone = browser.get("/accounts/me").await;
+	assert_eq!(gone.status, StatusCode::UNAUTHORIZED, "{}", gone.text);
 	app.deliver().await;
 	assert!(browser.must_sign_in().await);
 
@@ -200,11 +224,13 @@ async fn deletion(app: &App) {
 			_ => None,
 		})
 		.expect("the link");
-	let screen = browser.get(link.strip_prefix(ISSUER).unwrap()).await;
-	let form = encode(&[("token", screen.hidden("token"))]);
-	let uri = "/account/deletion/cancel";
-	let done = browser.send(Method::POST, uri, Some(form)).await;
-	assert_eq!(done.status, StatusCode::OK, "{}", done.text);
+	let (screen, token) = link.split_once("?token=").unwrap();
+	assert_eq!(screen, format!("{ISSUER}/account/deletion/cancel"));
+	let uri = "/accounts/cancel-deletion";
+	let done = browser
+		.change(Method::POST, uri, "", &json!({"token": token}))
+		.await;
+	assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.text);
 	let page = browser.open("/account").await;
 	assert!(page.text.contains(EMAIL), "{}", page.text);
 }
@@ -232,19 +258,15 @@ async fn applications(app: &App) {
 	assert!(app.is_active(&access).await);
 
 	let page = browser.open("/account").await;
-	assert!(
-		page.text.contains("Tienda &lt;externa&gt;"),
-		"{}",
-		page.text
-	);
+	let shown = &page.json()["applications"]["items"][0];
+	assert_eq!(shown["name"], "Tienda <externa>");
 	assert!(page.text.contains("acceso a tu correo electrónico"));
-	let uri = "/account/applications/revoke";
-	let fields = [("client_id", shop.id.as_str())];
-	let done = browser.submit(&page, uri, &fields).await;
-	assert_eq!(done.location(), "/account?done=access", "{}", done.text);
+	let uri = format!("/accounts/me/applications/{}", shop.id);
+	let done = browser.submit(&page, Method::DELETE, &uri, json!({})).await;
+	assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.text);
 	app.relay_consent().await;
 	assert!(!app.is_active(&access).await);
-	let page = browser.get("/account").await;
+	let page = browser.get("/accounts/me").await;
 	assert!(!page.text.contains("Tienda"), "{}", page.text);
 }
 
@@ -283,10 +305,10 @@ in_both!(
 		the_applications_of_the_user_are_retired_on_postgresql;
 );
 
-// Without its client the pages do not exist.
+// Without its client the account does not exist.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_authorization_there_are_no_pages() {
+async fn without_authorization_there_is_no_account() {
 	let app = compose(None, false).await;
-	let reply = send(&app.router, Method::GET, "/account", &[], String::new()).await;
+	let reply = send(&app.router, Method::GET, "/accounts/me", &[], String::new()).await;
 	assert_eq!(reply.status, StatusCode::NOT_FOUND);
 }

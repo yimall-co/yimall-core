@@ -49,29 +49,6 @@ pub(super) fn error_page(status: StatusCode, correlation_id: &str) -> Response {
 		.into_response()
 }
 
-/// Where a logout ends when there is nowhere registered to go back to
-/// (FR-104).
-pub(super) fn signed_out_page() -> Response {
-	const BODY: &str = "<!doctype html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n\
-		<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-		<title>Sesión cerrada</title>\n</head>\n<body>\n<main>\n<h1>Sesión cerrada</h1>\n\
-		<p>Ya puedes cerrar esta ventana.</p>\n</main>\n</body>\n</html>\n";
-	(
-		[
-			(
-				header::CONTENT_TYPE,
-				HeaderValue::from_static("text/html; charset=utf-8"),
-			),
-			(
-				header::CONTENT_SECURITY_POLICY,
-				HeaderValue::from_static(POLICY),
-			),
-		],
-		BODY,
-	)
-		.into_response()
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;

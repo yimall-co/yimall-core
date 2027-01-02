@@ -1,8 +1,10 @@
-import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import * as z from "zod/mini";
+import { i18n } from "../i18n";
 import { useStepForm } from "../lib/form";
 import { email as emailRule, filled } from "../lib/rules";
+import { useSend } from "../lib/send";
 import type { Step as Next } from "../lib/steps";
 import { Button } from "../ui/button";
 import { Check, Field, PasswordField } from "../ui/field";
@@ -12,7 +14,7 @@ import { Chip, SessionLimit, type StepProps } from "./common";
 import { act, readSessions } from "./engine";
 
 const emailStep = z.object({ email: emailRule });
-const passwordStep = z.object({ password: filled("Escribe tu contraseña.") });
+const passwordStep = z.object({ password: filled(() => i18n.t("validation.password")) });
 
 type Props = StepProps & {
 	hint: string;
@@ -34,10 +36,11 @@ type Props = StepProps & {
  * (FR-066). The first step asks nothing to the engine (FR-067).
  */
 export function Login({ id, direction, hint, notice, onNext, onPassword, onRecover, onRegister, onCancel, onGone, busy }: Props) {
+	const { t } = useTranslation(["signin", "common"]);
 	const { bind, check, errorOf, fail, getValues, setValue } = useStepForm<{ email: string; password: string; remember: boolean }>({ email: hint, password: "", remember: false });
 	const [asking, setAsking] = useState<"email" | "password">("email");
 	const [move, setMove] = useState<Direction>(direction);
-	const login = useMutation({
+	const login = useSend({
 		mutationFn: (close?: string) => {
 			const { email, password, remember } = getValues();
 			return act(id, "login", { identifier: email.trim(), password, remember, ...(close ? { close_session: close } : {}) });
@@ -50,7 +53,7 @@ export function Login({ id, direction, hint, notice, onNext, onPassword, onRecov
 			// FR-013: the e-mail stays and the password goes.
 			if (asking === "email") show("password", 1);
 			setValue("password", "");
-			if (code === "invalid_credentials") fail([["password", "Credenciales incorrectas. Revisa el correo y la contraseña."]]);
+			if (code === "invalid_credentials") fail([["password", t("login.invalidCredentials")]]);
 		},
 	});
 	const left = useCooldown(login.error);
@@ -80,8 +83,8 @@ export function Login({ id, direction, hint, notice, onNext, onPassword, onRecov
 			<Step
 				key={asking}
 				direction={move}
-				title={onEmail ? "Inicia sesión" : "Escribe tu contraseña"}
-				help={onEmail ? "Escribe el correo de tu cuenta Yimall." : undefined}
+				title={t(onEmail ? "login.title" : "login.passwordTitle")}
+				help={onEmail ? t("login.help") : undefined}
 				before={onEmail ? undefined : <Chip text={getValues("email")} onChange={() => show("email", -1)} />}
 			>
 				{notice && onEmail && (
@@ -92,16 +95,16 @@ export function Login({ id, direction, hint, notice, onNext, onPassword, onRecov
 				<Problem error={login.error} left={left} known={["invalid_credentials", "session_limit_reached"]} />
 				<div className="mt-6 grid gap-4">
 					<div className={onEmail ? undefined : "sr-only"} inert={!onEmail}>
-						<Field label="Correo" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} enterKeyHint="next" {...bind("email")} error={errorOf("email")} />
+						<Field label={t("common:fields.email")} type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} enterKeyHint="next" {...bind("email")} error={errorOf("email")} />
 					</div>
 					<div className={onEmail ? "sr-only" : undefined} aria-hidden={onEmail || undefined}>
-						<PasswordField label="Contraseña" autoComplete="current-password" tabIndex={onEmail ? -1 : undefined} enterKeyHint="go" {...bind("password")} error={errorOf("password")} />
+						<PasswordField label={t("common:fields.password")} autoComplete="current-password" tabIndex={onEmail ? -1 : undefined} enterKeyHint="go" {...bind("password")} error={errorOf("password")} />
 					</div>
 					{!onEmail && (
 						<div className="-my-2 flex flex-wrap items-center justify-between gap-x-4">
-							<Check {...bind("remember")}>Recordarme</Check>
+							<Check {...bind("remember")}>{t("login.remember")}</Check>
 							<Button variant="quiet" className="-mr-2.5" onClick={() => onRecover(getValues("email"))}>
-								¿La olvidaste?
+								{t("login.forgot")}
 							</Button>
 						</div>
 					)}
@@ -109,20 +112,20 @@ export function Login({ id, direction, hint, notice, onNext, onPassword, onRecov
 				<Actions>
 					{!onEmail && (
 						<Button variant="soft" data-narrow="" onClick={() => show("email", -1)}>
-							Atrás
+							{t("common:actions.back")}
 						</Button>
 					)}
 					<Button type="submit" disabled={login.isPending || busy || left > 0}>
-						{onEmail ? "Continuar" : "Entrar"}
+						{t(onEmail ? "common:actions.continue" : "login.submit")}
 					</Button>
 				</Actions>
 				{onEmail && (
 					<Links>
 						<Button variant="quiet" disabled={busy} onClick={onRegister}>
-							Crear cuenta
+							{t("common:actions.createAccount")}
 						</Button>
 						<Button variant="quiet" disabled={busy} onClick={onCancel}>
-							Cancelar
+							{t("common:actions.cancel")}
 						</Button>
 					</Links>
 				)}

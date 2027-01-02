@@ -1,8 +1,7 @@
 # One origin for the engine and its interface (ADR-006).
 #
-# IDW_SIGNIN, IDW_CONSENT and IDW_ACCOUNT choose who answers each group of
-# screens: `engine` (default) or `web`. Change one and restart to move a group
-# or to take it back (FR-064 of identity-web).
+# identity-web answers the screens; the engine, everything else. The engine has
+# no screens of its own (FR-065 of identity-web).
 {
 	admin off
 	auto_https disable_redirects
@@ -42,27 +41,6 @@
 	file_server
 }
 
-# Who answers the screens of each group.
-(signin_engine) {
-	import engine
-}
-(signin_web) {
-	import web 'self'
-}
-(consent_engine) {
-	import engine
-}
-(consent_web) {
-	# Only here: the logo of the application is on its own server (FR-040).
-	import web "'self' https:"
-}
-(account_engine) {
-	import engine
-}
-(account_web) {
-	import web 'self'
-}
-
 {$IDP_PUBLIC_ADDRESS:https://localhost:8443} {
 	tls {$IDP_TLS_CERT:/certs/cert.pem} {$IDP_TLS_KEY:/certs/key.pem}
 
@@ -75,24 +53,18 @@
 		file_server
 	}
 
-	# Always of the engine: the way back of the OpenID Connect flow, and the
-	# styles of its error pages, which must work without the interface.
-	@always path /account/callback /account/style.css /signin/style.css /consent/style.css
-	handle @always {
+	# The way back of the OpenID Connect flow of «Mi cuenta».
+	handle /account/callback {
 		import engine
 	}
 
-	@signin path /signin /signin/*
-	handle @signin {
-		import signin_{$IDW_SIGNIN:engine}
+	@screens path /signin /signin/* /account /account/*
+	handle @screens {
+		import web 'self'
 	}
-	@consent path /consent/requests/*
-	handle @consent {
-		import consent_{$IDW_CONSENT:engine}
-	}
-	@account path /account /account/*
-	handle @account {
-		import account_{$IDW_ACCOUNT:engine}
+	# Only here: the logo of the application is on its own server (FR-040).
+	handle /consent/requests/* {
+		import web "'self' https:"
 	}
 
 	handle {

@@ -1,7 +1,9 @@
+import "../i18n/account";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
-import { longDate } from "../lib/rules";
+import { longDate, longDay } from "../i18n/format";
 import { ErrorScreen, Loading } from "../screens/error";
 import { buttonClass } from "../ui/button";
 import { Button } from "../ui/button";
@@ -9,8 +11,9 @@ import { cn } from "../ui/cn";
 import { useLiquid } from "../ui/liquid";
 import { Logo } from "../ui/logo";
 import { Element } from "../ui/symbol";
+import { ThemeSelect } from "../ui/theme-select";
 import { type Change, ChangeDialog } from "./changes";
-import { type Application, isSignedOut, longDay, readAccount, signIn } from "./engine";
+import { type Application, isSignedOut, readAccount, signIn } from "./engine";
 
 const CHANGES: Record<string, Change> = { "/account/email": { name: "email" }, "/account/password": { name: "password" }, "/account/deletion": { name: "deletion" } };
 const cell = "flex flex-col rounded-lg bg-raised p-6 text-primary shadow-soft scheme-light";
@@ -37,6 +40,7 @@ const Datum = ({ label, value }: { label: string; value: string }) => (
 
 /** «Mi cuenta», as a bento: who the person is leads, and each other cell has one action. */
 export function Account() {
+	const { t } = useTranslation(["account", "common"]);
 	const account = useQuery({ queryKey: ["account"], queryFn: readAccount });
 	const { pathname } = useLocation();
 	const navigate = useNavigate();
@@ -46,8 +50,8 @@ export function Account() {
 	const signedOut = isSignedOut(account.error);
 
 	useEffect(() => {
-		document.title = "Mi cuenta · Yimall";
-	}, []);
+		document.title = t("common:documentTitle", { title: t("title") });
+	}, [t]);
 	useEffect(() => {
 		if (signedOut) signIn(pathname);
 	}, [signedOut, pathname]);
@@ -68,7 +72,7 @@ export function Account() {
 		setDone("");
 		setLocal(next);
 	};
-	const soft = (className = "") => buttonClass("soft", cn("mt-5 self-start min-h-11! px-4.5!", className));
+	const soft = (className = "") => buttonClass("soft", cn("mt-5 min-h-11! px-4.5! sm:self-start", className));
 	const name = (app: Application) => app.name?.trim() || app.client_id;
 	const applications = own.applications;
 	return (
@@ -76,9 +80,12 @@ export function Account() {
 			{filter}
 			<header ref={bar} className="glass fixed inset-x-3 top-3 z-10 mx-auto flex min-h-16 max-w-280 items-center justify-between rounded-full py-2 pr-2.5 pl-5.5 sm:inset-x-6 sm:top-5">
 				<Logo className="w-26" />
-				<a href="/signin/logout" className={buttonClass("quiet", "px-4! text-ink! hover:bg-ink/12!")}>
-					Cerrar sesión
-				</a>
+				<div className="flex items-center gap-1">
+					<ThemeSelect />
+					<a href="/signin/logout" className={buttonClass("quiet", "px-4! text-ink! hover:bg-ink/12!")}>
+						{t("common:actions.signOut")}
+					</a>
+				</div>
 			</header>
 			<main className="mx-auto max-w-292 px-4 pt-25 pb-16 sm:px-6 sm:pt-28">
 				<p role="status" className={cn(done && "mb-4 rounded-full bg-raised px-5 py-3 text-sm font-semibold text-success shadow-soft")}>
@@ -88,34 +95,33 @@ export function Account() {
 					<section aria-labelledby="hello" className="scope-dark mesh flex flex-col overflow-hidden rounded-[40px_0] px-6 py-7 text-ink desk:col-span-6 desk:row-span-2 desk:rounded-[64px_0] desk:p-9">
 						<Element className="absolute -right-17 -bottom-27 -z-1 w-75 fill-neutral opacity-10" />
 						<h1 id="hello" className="text-[clamp(36px,4.6vw,56px)] leading-[1.02] font-extrabold tracking-[-0.02em] text-balance wrap-anywhere">
-							Hola, {own.given_name.split(" ")[0]}
+							{t("hello", { name: own.given_name.split(" ")[0] })}
 						</h1>
 						<dl className="my-7 grid grid-cols-2 gap-x-5 gap-y-4">
-							<Datum label="Nombre" value={`${own.given_name} ${own.family_name}`} />
-							<Datum label="Alias" value={own.alias ?? "Sin alias"} />
-							<Datum label="Nacimiento" value={longDate(own.birth_date)} />
-							<Datum label="Teléfono" value={own.phone ?? "Sin teléfono"} />
+							<Datum label={t("profile.name")} value={`${own.given_name} ${own.family_name}`} />
+							<Datum label={t("profile.alias")} value={own.alias ?? t("profile.noAlias")} />
+							<Datum label={t("profile.birth")} value={longDate(own.birth_date)} />
+							<Datum label={t("profile.phone")} value={own.phone ?? t("profile.noPhone")} />
 						</dl>
-						<Button variant="soft" className="mt-auto self-start px-4.5!" onClick={() => open({ name: "profile" })}>
-							Editar mis datos
+						<Button variant="soft" className="mt-auto px-4.5! sm:self-start" onClick={() => open({ name: "profile" })}>
+							{t("profile.edit")}
 						</Button>
 					</section>
-					<Cell id="email" name="Correo" text={own.email} className="desk:col-span-3 desk:min-h-55">
-						{own.pending_email && <p className="mt-2 text-sm font-semibold wrap-anywhere">Falta confirmar {own.pending_email}</p>}
-						<Link to="/account/email" className={soft("desk:mt-auto!")}>
-							{own.pending_email ? "Continuar" : "Cambiar"}
-							<span className="sr-only"> el correo</span>
+					<Cell id="email" name={t("email.name")} text={own.email} className="desk:col-span-3 desk:min-h-55">
+						{own.pending_email && <p className="mt-2 text-sm font-semibold wrap-anywhere">{t("email.pending", { email: own.pending_email })}</p>}
+						<Link to="/account/email" aria-label={t(own.pending_email ? "email.continue" : "email.change")} className={soft("desk:mt-auto!")}>
+							{t(own.pending_email ? "common:actions.continue" : "common:actions.change")}
 						</Link>
 					</Cell>
-					<Cell id="password" name="Contraseña" text="Al cambiarla se cierran todas tus sesiones." className="desk:col-span-3 desk:min-h-55">
-						<Link to="/account/password" className={soft("desk:mt-auto!")}>
-							Cambiar<span className="sr-only"> la contraseña</span>
+					<Cell id="password" name={t("password.name")} text={t("password.text")} className="desk:col-span-3 desk:min-h-55">
+						<Link to="/account/password" aria-label={t("password.change")} className={soft("desk:mt-auto!")}>
+							{t("common:actions.change")}
 						</Link>
 					</Cell>
 					<Cell
 						id="applications"
-						name="Aplicaciones con acceso"
-						text={!applications ? "No podemos consultarlas ahora. Inténtalo más tarde." : applications.items.length ? "Pueden ver los datos que les permitiste." : "Ninguna aplicación tiene acceso a tu cuenta."}
+						name={t("applications.name")}
+						text={t(!applications ? "applications.unavailable" : applications.items.length ? "applications.some" : "applications.none")}
 						className="desk:col-span-6"
 					>
 						<ul>
@@ -126,9 +132,9 @@ export function Account() {
 									</span>
 									<div className="min-w-0 flex-1">
 										<p className="font-semibold wrap-anywhere">{name(app)}</p>
-										<p className="text-sm text-secondary">Desde el {longDay(app.since)}</p>
+										<p className="text-sm text-secondary">{t("applications.since", { date: longDay(app.since) })}</p>
 										<details className="text-sm text-secondary">
-											<summary className="cursor-pointer font-semibold">Qué puede ver</summary>
+											<summary className="cursor-pointer font-semibold">{t("applications.permissions")}</summary>
 											<ul className="mt-1 list-disc pl-5">
 												{app.permissions.map((permission) => (
 													<li key={permission}>{permission}</li>
@@ -136,23 +142,23 @@ export function Account() {
 											</ul>
 										</details>
 									</div>
-									<Button variant="quiet" aria-label={`Retirar el acceso de ${name(app)}`} onClick={() => open({ name: "access", clientId: app.client_id, application: name(app) })}>
-										Retirar
+									<Button variant="quiet" aria-label={t("applications.removeOf", { application: name(app) })} onClick={() => open({ name: "access", clientId: app.client_id, application: name(app) })}>
+										{t("applications.remove")}
 									</Button>
 								</li>
 							))}
 						</ul>
-						{applications?.has_more && <p className="mt-3 text-sm text-secondary">Se muestran las 100 más recientes.</p>}
+						{applications?.has_more && <p className="mt-3 text-sm text-secondary">{t("applications.more")}</p>}
 					</Cell>
 					<section aria-labelledby="delete" className={cn(cell, "flex-row! flex-wrap items-center justify-between gap-5 desk:col-span-12")}>
 						<div>
 							<h2 id="delete" className={title}>
-								Borrar la cuenta
+								{t("deletion.name")}
 							</h2>
-							<p className="mt-1.5 text-sm text-secondary">Tendrás 30 días para arrepentirte.</p>
+							<p className="mt-1.5 text-sm text-secondary">{t("deletion.text")}</p>
 						</div>
-						<Link to="/account/deletion" className={soft("mt-0! self-center")}>
-							Borrar mi cuenta
+						<Link to="/account/deletion" className={soft("mt-0! max-sm:w-full sm:self-center")}>
+							{t("deletion.open")}
 						</Link>
 					</section>
 				</div>

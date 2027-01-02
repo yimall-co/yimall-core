@@ -24,6 +24,3 @@ export const signIn = (target: string, recent = false) => window.location.assign
 
 export const isSignedOut = (error: unknown) => codeOf(error) === "unauthenticated";
 export const isStale = (error: unknown) => codeOf(error) === "insufficient_user_authentication";
-
-const day = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" });
-export const longDay = (instant: string) => day.format(new Date(instant));

@@ -35,12 +35,12 @@ test.describe("@FR-004 the request expires in the middle", () => {
 	test("at the second factor, which is not an expired attempt", async ({ page, engine }) => {
 		engine.on(`POST ${R}/resolve`, { body: { action: "second_factor" } }).on(`GET ${R}/second-factor`, { body: { factors: ["totp"] } }).on(`POST ${R}/second-factor`, error(401, "login_expired"), GONE);
 		await page.goto("/signin/requests/r1");
-		await page.getByLabel("Código de 6 dígitos").fill("123 456");
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("123456");
 		await page.keyboard.press("Enter");
 		await expect(page.getByText("Pasó demasiado tiempo.")).toBeVisible();
 		expect(engine.sent(`POST ${R}/second-factor`)).toEqual([{ factor: "totp", code: "123456" }]);
 		await page.goto("/signin/requests/r1");
-		await page.getByLabel("Código de 6 dígitos").fill("123456");
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("123456");
 		await page.keyboard.press("Enter");
 		await ended(page);
 	});
@@ -56,7 +56,7 @@ test("@FR-020 @FR-021 asking for too many codes keeps the field of the last one"
 	await page.getByRole("button", { name: "Enviar código" }).click();
 	await page.getByRole("button", { name: "Enviar otro código" }).click();
 	await expect(page.getByText(/Ya enviamos 3 códigos/)).toBeVisible();
-	await page.getByLabel("Código de 6 dígitos").fill("492039");
+	await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("492039");
 	await page.getByRole("button", { name: "Confirmar" }).click();
 	await expect(page).toHaveURL(/resume/);
 });
@@ -69,7 +69,7 @@ test("@FR-019 the factors of one account are not offered to another", async ({ p
 		.on(`POST ${R}/second-factor`, error(401, "login_expired"));
 	await page.goto("/signin/requests/r1");
 	await enter(page);
-	await page.getByLabel("Código de 6 dígitos").fill("123456");
+	await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("123456");
 	await page.keyboard.press("Enter");
 	await expect(heading(page, "Inicia sesión")).toBeVisible();
 	await enter(page, "luis@example.com");
@@ -118,7 +118,7 @@ test("@FR-033 a verified account is not asked for its code again", async ({ page
 	await register(page, engine);
 	await page.getByLabel(/Acepto los/).check();
 	await page.getByRole("button", { name: "Crear cuenta" }).click();
-	await page.getByLabel("Código de 6 dígitos").fill("492039");
+	await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("492039");
 	await page.keyboard.press("Enter");
 	await expect(page.getByText("No pudimos conectar con Yimall.")).toBeVisible();
 	await page.getByRole("button", { name: "Continuar" }).click();
@@ -145,7 +145,7 @@ test("@FR-028 the rules that the engine refuses are named", async ({ page, engin
 	// @FR-005: a resend that failed is told.
 	await page.getByRole("button", { name: "Enviar otro código" }).click();
 	await expect(page.getByText("No pudimos conectar con Yimall.")).toBeVisible();
-	await page.getByLabel("Código de 6 dígitos").fill("111111");
+	await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("111111");
 	await page.keyboard.press("Enter");
 	await page.getByLabel("Contraseña nueva").fill("Camion#26");
 	await page.keyboard.press("Enter");
@@ -174,10 +174,10 @@ test.describe("«Mi cuenta»", () => {
 		await page.goto("/account/email");
 		await page.getByLabel("Correo nuevo").fill("ana.r@example.com");
 		await page.getByRole("button", { name: "Enviar código" }).click();
-		await expect(page.getByLabel("Código de 6 dígitos")).toBeFocused();
+		await expect(page.getByRole("textbox", { name: "Código de 6 dígitos" })).toBeFocused();
 		await page.getByRole("button", { name: "Cancelar" }).click();
 		await expect(page.getByText("Falta confirmar ana.r@example.com")).toBeVisible();
 		await page.getByRole("link", { name: /Continuar/ }).click();
-		await expect(page.getByLabel("Código de 6 dígitos")).toBeVisible();
+		await expect(page.getByRole("textbox", { name: "Código de 6 dígitos" })).toBeVisible();
 	});
 });

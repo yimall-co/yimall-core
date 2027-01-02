@@ -1,6 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
+import "../i18n/account";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { request } from "../lib/api";
+import { useSend } from "../lib/send";
 import { art, ErrorScreen } from "../screens/error";
 import { Button, buttonClass } from "../ui/button";
 import { codeOf, Problem } from "../ui/problem";
@@ -22,24 +24,25 @@ const token = takeToken();
 /** Opening the link cancels nothing: it has to be confirmed (FR-054). */
 export function CancelDeletion() {
 	const [code] = useState(token);
-	const cancel = useMutation({ mutationFn: () => request("POST", "/accounts/cancel-deletion", { body: { token: code } }) });
+	const { t } = useTranslation(["account", "common"]);
+	const cancel = useSend({ mutationFn: () => request("POST", "/accounts/cancel-deletion", { body: { token: code } }) });
 	if (!code || codeOf(cancel.error) === "invalid_link") return <ErrorScreen />;
 	return (
-		<Stage art={art(cancel.isSuccess ? 1 : 0.5, cancel.isSuccess)} note="Una sola cuenta para todos los productos de Yimall.">
+		<Stage art={art(cancel.isSuccess ? 1 : 0.5, cancel.isSuccess)} note={t("common:note")}>
 			{cancel.isSuccess ? (
-				<Step direction={1} title="Recuperaste tu cuenta" help={<p role="status">Ya puedes volver a entrar.</p>}>
+				<Step direction={1} title={t("cancelDeletion.doneTitle")} help={<p role="status">{t("cancelDeletion.done")}</p>}>
 					<Actions>
 						<a href="/account" className={buttonClass("solid")}>
-							Ir a Mi cuenta
+							{t("common:actions.goToAccount")}
 						</a>
 					</Actions>
 				</Step>
 			) : (
-				<Step direction={0} title="¿Recuperar tu cuenta?" help="Cancelaremos el borrado y podrás volver a entrar como antes.">
+				<Step direction={0} title={t("cancelDeletion.title")} help={t("cancelDeletion.help")}>
 					<Problem error={cancel.error} />
 					<Actions>
 						<Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>
-							Recuperar mi cuenta
+							{t("cancelDeletion.submit")}
 						</Button>
 					</Actions>
 				</Step>

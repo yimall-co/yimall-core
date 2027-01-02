@@ -1,7 +1,6 @@
 //! La cuenta propia en JSON, para `identity-web` (US-026, FR-136 a FR-141).
 //!
-//! Las mismas comprobaciones y casos de uso que las páginas. La credencial es
-//! la cookie `HttpOnly` de la sesión: ninguna respuesta lleva un token
+//! La credencial es la cookie `HttpOnly` de la sesión: ninguna respuesta lleva un token
 //! (BR-036). Toda petición que cambia algo exige el `Origin` del emisor y la
 //! cabecera `X-CSRF-Token`, atada a esa sesión (FR-137).
 

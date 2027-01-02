@@ -2,8 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 /**
- * The same journey against the real engine, behind the real gateway with the
- * three groups of screens in `web`. Only with these variables:
+ * The same journey against the real engine, behind the real gateway. Only with
+ * these variables:
  *
  *   FULL_STACK_ISSUER=https://localhost:8443
  *   FULL_STACK_CLIENT=<client_id of a third-party client>  (scripts/register_dev_clients.py)
@@ -109,7 +109,7 @@ test("registers, consents, manages the account and leaves", async ({ browser }) 
 		await page.keyboard.press("Enter");
 		await page.getByLabel(/Acepto los/).check();
 		await page.getByRole("button", { name: "Crear cuenta" }).click();
-		await page.getByLabel("Código de 6 dígitos").fill(await code(email));
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill(await code(email));
 		await page.keyboard.press("Enter");
 		await expect(page.getByRole("heading", { name: "Inicia sesión" })).toBeVisible();
 	});
@@ -149,7 +149,7 @@ test("registers, consents, manages the account and leaves", async ({ browser }) 
 		await page.goto(`${ISSUER}/account/email`);
 		await page.getByLabel("Correo nuevo").fill(moved);
 		await page.getByRole("button", { name: "Enviar código" }).click();
-		await page.getByLabel("Código de 6 dígitos").fill(await code(moved));
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill(await code(moved));
 		await page.getByRole("button", { name: "Confirmar" }).click();
 		await expect(page.getByText("Cambiamos el correo de tu cuenta.")).toBeVisible();
 		await page.getByRole("link", { name: "Cambiar la contraseña" }).click();
@@ -169,7 +169,7 @@ test("registers, consents, manages the account and leaves", async ({ browser }) 
 		await other.page.keyboard.press("Enter");
 		await other.page.getByRole("button", { name: "¿La olvidaste?" }).click();
 		await other.page.getByRole("button", { name: "Enviar código" }).click();
-		await other.page.getByLabel("Código de 6 dígitos").fill(await code(moved));
+		await other.page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill(await code(moved));
 		await other.page.keyboard.press("Enter");
 		await other.page.getByLabel("Contraseña nueva").fill(PASSWORD);
 		await other.page.keyboard.press("Enter");
@@ -185,7 +185,7 @@ test("registers, consents, manages the account and leaves", async ({ browser }) 
 		await expect(other.page.getByRole("img", { name: "Código QR" })).toBeVisible();
 		await other.page.getByRole("button", { name: "Atrás" }).click();
 		await other.page.getByRole("button", { name: "Con un código por correo" }).click();
-		await other.page.getByLabel("Código de 6 dígitos").fill(await code(moved));
+		await other.page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill(await code(moved));
 		await other.page.keyboard.press("Enter");
 		backup = await other.page.getByRole("listitem").first().innerText();
 		await other.page.getByLabel("Ya los guardé").check();
@@ -199,7 +199,7 @@ test("registers, consents, manages the account and leaves", async ({ browser }) 
 		// The recovery closed this session.
 		await enter(page, moved, PASSWORD);
 		await page.getByRole("button", { name: "Enviar código" }).click();
-		await page.getByLabel("Código de 6 dígitos").fill(await code(moved));
+		await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill(await code(moved));
 		await page.keyboard.press("Enter");
 		await page.getByRole("dialog").getByRole("button", { name: "Borrar mi cuenta" }).click();
 		await expect(page.getByText("Tu cuenta se borrará")).toBeVisible();

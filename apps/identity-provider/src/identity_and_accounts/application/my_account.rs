@@ -455,20 +455,6 @@ impl MyAccount {
 		Ok(due_at)
 	}
 
-	/// ¿El enlace todavía sirve? Abrirlo no cancela nada (US-009).
-	pub async fn can_cancel_deletion(&self, token: &str) -> Result<bool, DomainError> {
-		let Some(link) = BrowserToken::parse(token) else {
-			return Ok(false);
-		};
-		let now = self.ports.clock.now();
-		let mut tx = self.ports.unit_of_work.begin().await?;
-		Ok(tx
-			.accounts()
-			.find_by_cancel_link(&link.hash())
-			.await?
-			.is_some_and(|mut account| account.cancel_deletion(now).is_ok()))
-	}
-
 	/// FR-032, FR-033. `false` si el enlace caducó, ya se usó o no existe.
 	pub async fn cancel_deletion(
 		&self,

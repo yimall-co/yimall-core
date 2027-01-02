@@ -1,0 +1,13 @@
+# Correo real en vez de Mailpit: usa las IDP_SMTP_* de
+# apps/identity-provider/.env.local, que docker-compose.yaml reemplaza.
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.smtp.yaml up -d --wait server
+#
+# Para volver a Mailpit: docker compose up -d --wait server
+services:
+  server:
+    environment:
+      IDP_SMTP_URL: !reset null
+      IDP_SMTP_FROM: !reset null
+      # Un servidor real siempre va con TLS.
+      IDP_SMTP_ALLOW_PLAINTEXT: "false"

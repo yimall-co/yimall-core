@@ -1,30 +1,34 @@
-import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import * as z from "zod/mini";
 import { useStepForm } from "../lib/form";
 import { code as codeRule, digitsOf } from "../lib/rules";
+import { useSend } from "../lib/send";
 import { Button } from "../ui/button";
-import { Check, CodeField } from "../ui/field";
+import { CodeField } from "../ui/code-field";
+import { Check } from "../ui/field";
 import { codeOf, failureOf, Problem, useCooldown } from "../ui/problem";
 import { Actions, type Direction, Step } from "../ui/stage";
 import { Row, Rows, SessionLimit, type StepProps } from "./common";
 import { readSessions, send, sendTo } from "./engine";
-import { validUntil } from "./second-factor";
+import { codeSent } from "./second-factor";
 
 const digits = z.object({ code: codeRule });
 type Qr = { side: number; path: string };
 
 /** FR-023, FR-024: the engine gives the strokes and the browser draws them. */
 function QrCode({ qr }: { qr: Qr }) {
+	const { t } = useTranslation("signin");
 	return (
-		<svg viewBox={`0 0 ${qr.side} ${qr.side}`} role="img" aria-label="Código QR para tu app de códigos" shapeRendering="crispEdges" className="mx-auto size-46 rounded-md bg-raised">
+		<svg viewBox={`0 0 ${qr.side} ${qr.side}`} role="img" aria-label={t("enroll.qr")} shapeRendering="crispEdges" className="mx-auto size-46 rounded-md bg-raised">
 			<path d={qr.path} className="fill-primary" />
 		</svg>
 	);
 }
 
 export function Enroll({ id, direction, onDone, onExpired, onGone }: StepProps & { onDone: (codes: string[], location: unknown) => void; onExpired: () => void; onGone: () => void }) {
-	const { bind, check, errorOf, fail, getValues, setValue } = useStepForm<{ code: string }>({ code: "" });
+	const { t } = useTranslation(["signin", "common"]);
+	const { bindDigits, check, errorOf, fail, getValues, setValue } = useStepForm<{ code: string }>({ code: "" });
 	const over = (error: unknown): boolean => {
 		const code = codeOf(error);
 		if (code === "gone") onGone();
@@ -32,20 +36,20 @@ export function Enroll({ id, direction, onDone, onExpired, onGone }: StepProps &
 		else return false;
 		return true;
 	};
-	const start = useMutation({
+	const start = useSend({
 		mutationFn: async (factor: "totp" | "email") => ({ factor, body: await sendTo(id, factor === "totp" ? "enrollment/totp" : "enrollment/email-code") }),
 		onError: (error) => void over(error),
 	});
-	const confirm = useMutation({
+	const confirm = useSend({
 		mutationFn: () => sendTo(id, "enrollment", { factor: start.data?.factor, code: digitsOf(getValues("code")) }),
 		onSuccess: (body) => onDone(Array.isArray(body.backup_codes) ? body.backup_codes.map(String) : [], body.location),
 		onError: (error) => {
 			if (over(error) || codeOf(error) !== "invalid_code") return;
 			setValue("code", "");
-			fail([["code", "El código no es válido o venció. Revísalo e inténtalo otra vez."]]);
+			fail([["code", t("enroll.invalidCode")]]);
 		},
 	});
-	const room = useMutation({ mutationFn: (sid: string) => send("/authn/logout/confirm", { sid }), /* The engine ended this attempt when it found no room. */ onSuccess: onExpired });
+	const room = useSend({ mutationFn: (sid: string) => send("/authn/logout/confirm", { sid }), /* The engine ended this attempt when it found no room. */ onSuccess: onExpired });
 	const left = useCooldown(confirm.error);
 	const wait = useCooldown(start.error);
 
@@ -59,14 +63,14 @@ export function Enroll({ id, direction, onDone, onExpired, onGone }: StepProps &
 	}
 	if (!start.data) {
 		return (
-			<Step direction={direction} title="Protege tu cuenta" help="La aplicación pide un segundo factor. Elige cómo quieres confirmar que eres tú.">
+			<Step direction={direction} title={t("enroll.title")} help={t("enroll.help")}>
 				<Problem error={start.error} left={wait} />
 				<Rows>
 					<Row disabled={start.isPending || wait > 0} onClick={() => start.mutate("totp")}>
-						Con una app de códigos
+						{t("enroll.withApp")}
 					</Row>
 					<Row disabled={start.isPending || wait > 0} onClick={() => start.mutate("email")}>
-						Con un código por correo
+						{t("enroll.withEmail")}
 					</Row>
 				</Rows>
 			</Step>
@@ -79,19 +83,19 @@ export function Enroll({ id, direction, onDone, onExpired, onGone }: StepProps &
 	};
 	return (
 		<form className="flex flex-1 flex-col" noValidate onSubmit={submit}>
-			<Step direction={1} title={factor === "totp" ? "Escanea este código" : "Revisa tu correo"} help={factor === "totp" ? "Hazlo con tu app de códigos y escribe el que aparece." : `Enviamos un código a tu correo.${validUntil(body.expires_at)}`}>
+			<Step direction={1} title={t(factor === "totp" ? "enroll.scanTitle" : "enroll.emailTitle")} help={factor === "totp" ? t("enroll.scanHelp") : codeSent(body.expires_at)}>
 				<Problem error={confirm.error} left={left} known={["invalid_code"]} />
 				{factor === "totp" && (
 					<div className="mt-4">
 						{body.qr ? <QrCode qr={body.qr as Qr} /> : null}
 						<p className="mt-2 text-center text-sm text-secondary">
-							¿No puedes escanearlo? Escribe esta clave:
+							{t("enroll.key")}
 							<code className="mt-1 block font-mono font-semibold text-primary wrap-anywhere">{String(body.secret).replace(/(.{4})(?=.)/g, "$1 ")}</code>
 						</p>
 					</div>
 				)}
 				<div className="mt-5">
-					<CodeField {...bind("code")} error={errorOf("code")} />
+					<CodeField {...bindDigits("code")} error={errorOf("code")} />
 				</div>
 				<Actions>
 					<Button
@@ -102,10 +106,10 @@ export function Enroll({ id, direction, onDone, onExpired, onGone }: StepProps &
 							if (!left) confirm.reset();
 						}}
 					>
-						Atrás
+						{t("common:actions.back")}
 					</Button>
 					<Button type="submit" disabled={confirm.isPending || left > 0}>
-						Confirmar
+						{t("common:actions.confirm")}
 					</Button>
 				</Actions>
 			</Step>
@@ -116,10 +120,11 @@ export function Enroll({ id, direction, onDone, onExpired, onGone }: StepProps &
 /** FR-025: shown once, and the flow goes on only when they are kept. */
 export function BackupCodes({ codes, direction, onDone }: { codes: string[]; direction: Direction; onDone: () => void }) {
 	const [kept, setKept] = useState(false);
+	const { t } = useTranslation(["signin", "common"]);
 	const [copied, setCopied] = useState<boolean>();
 	const copy = () => navigator.clipboard.writeText(codes.join("\n")).then(() => setCopied(true), () => setCopied(false));
 	return (
-		<Step direction={direction} title="Guarda tus códigos de respaldo" help="Te dejan entrar si pierdes tu segundo factor. Cada uno sirve una vez y no volveremos a mostrarlos.">
+		<Step direction={direction} title={t("backup.title")} help={t("backup.help")}>
 			<ul className="mt-5 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-md bg-neutral p-4 font-mono font-semibold">
 				{codes.map((code) => (
 					<li key={code}>{code}</li>
@@ -127,19 +132,19 @@ export function BackupCodes({ codes, direction, onDone }: { codes: string[]; dir
 			</ul>
 			<div className="mt-3 flex items-center gap-3">
 				<Button variant="quiet" className="-ml-2.5" onClick={() => void copy()}>
-					Copiar los códigos
+					{t("backup.copy")}
 				</Button>
 				<span role="status" className="text-sm font-semibold text-success">
-					{copied === true && "Copiados"}
-					{copied === false && "No se pudo copiar: anótalos"}
+					{copied === true && t("backup.copied")}
+					{copied === false && t("backup.notCopied")}
 				</span>
 			</div>
 			<Check checked={kept} onChange={(event) => setKept(event.target.checked)}>
-				Ya los guardé
+				{t("backup.kept")}
 			</Check>
 			<Actions>
 				<Button disabled={!kept} onClick={onDone}>
-					Continuar
+					{t("common:actions.continue")}
 				</Button>
 			</Actions>
 		</Step>

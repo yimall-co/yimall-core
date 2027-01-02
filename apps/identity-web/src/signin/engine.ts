@@ -1,3 +1,4 @@
+import { i18n } from "../i18n";
 import { protectedClient, request } from "../lib/api";
 import { sameOrigin } from "../lib/location";
 import { readAuthnToken, readStep, requestPath, type Step } from "../lib/steps";
@@ -29,7 +30,7 @@ export type OpenSession = { sid: string; email: string };
 export const readSessions = (value: unknown): OpenSession[] =>
 	list(value).flatMap((session) => {
 		const { sid, email } = (session ?? {}) as Record<string, unknown>;
-		return typeof sid === "string" ? [{ sid, email: text(email) || "Otra cuenta" }] : [];
+		return typeof sid === "string" ? [{ sid, email: text(email) || i18n.t("signin:unknownAccount") }] : [];
 	});
 
 /** Leaves for an address of the engine. `false` if it is not of this origin (FR-003). */

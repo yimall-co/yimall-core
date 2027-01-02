@@ -13,7 +13,6 @@ use super::login::{
 };
 use super::logout;
 use super::recovery;
-use super::screens;
 use super::second_factor::{
 	begin_totp, confirm_enrollment, options, send_enrollment_code, send_second_factor_code, verify,
 };
@@ -47,8 +46,7 @@ use super::state::AuthnHttpState;
 /// - `POST /authn/requests/{request_id}/recovery/password` (T-06)
 /// - `GET  /admin/authn/audit-events` (T-07a, decision 20)
 ///
-/// The HTML screens of the sign-in flow (BR-021) live under `/signin`; see
-/// [`super::screens`]. Their sign-in routes take the same `guard`.
+/// The screens are those of `identity-web` (BR-021, ADR-006).
 ///
 /// The body limit, `no-store` and the common security headers apply to every
 /// response, including routing and error responses (FR-109, BR-036). Anything
@@ -83,7 +81,7 @@ fn layered(router: Router<AuthnHttpState>, state: AuthnHttpState) -> Router {
 fn routes(
 	guard: impl Fn(MethodRouter<AuthnHttpState>) -> MethodRouter<AuthnHttpState>,
 ) -> Router<AuthnHttpState> {
-	screens::routes(&guard)
+	Router::new()
 		.route("/authn/csrf", get(csrf_token))
 		.route("/authn/requests/{request_id}/resolve", post(resolve))
 		.route("/authn/requests/{request_id}/account", post(choose_account))

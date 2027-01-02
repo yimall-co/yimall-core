@@ -1,0 +1,158 @@
+{
+	"login": {
+		"title": "Inicia sesión",
+		"help": "Escribe el correo de tu cuenta Yimall.",
+		"passwordTitle": "Escribe tu contraseña",
+		"remember": "Recordarme",
+		"forgot": "¿La olvidaste?",
+		"submit": "Entrar",
+		"invalidCredentials": "Credenciales incorrectas. Revisa el correo y la contraseña.",
+		"expired": "Pasó demasiado tiempo. Empieza de nuevo.",
+		"passwordChanged": "Tu contraseña cambió. Inicia sesión con la nueva."
+	},
+	"select": {
+		"title": "Elige una cuenta",
+		"help": "Estas cuentas ya están abiertas en este navegador.",
+		"other": "Usar otra cuenta"
+	},
+	"sessionLimit": {
+		"title": "Cierra una sesión para continuar",
+		"help": "Este navegador ya tiene 5 cuentas abiertas. Elige cuál cerrar."
+	},
+	"closeSessionOf": "Cerrar la sesión de {{email}}",
+	"unknownAccount": "Otra cuenta",
+	"secondFactor": {
+		"totp": {
+			"title": "Confirma que eres tú",
+			"help": "Abre tu app de códigos y escribe el que aparece.",
+			"link": "Usar mi app de códigos"
+		},
+		"email": {
+			"title": "Revisa tu correo",
+			"help": "Te enviaremos un código para confirmar que eres tú.",
+			"link": "Recibir un código por correo"
+		},
+		"backup_code": {
+			"title": "Usa un código de respaldo",
+			"help": "Cada código sirve una sola vez.",
+			"link": "Usar un código de respaldo"
+		},
+		"backupCode": "Código de respaldo",
+		"backupCodeMissing": "Escribe uno de tus códigos de respaldo.",
+		"unavailable": "No pudimos continuar",
+		"codeSent": "Enviamos un código a tu correo.",
+		"codeSentUntil": "Enviamos un código a tu correo. Vale hasta las {{time}}."
+	},
+	"enroll": {
+		"title": "Protege tu cuenta",
+		"help": "La aplicación pide un segundo factor. Elige cómo quieres confirmar que eres tú.",
+		"withApp": "Con una app de códigos",
+		"withEmail": "Con un código por correo",
+		"scanTitle": "Escanea este código",
+		"scanHelp": "Hazlo con tu app de códigos y escribe el que aparece.",
+		"emailTitle": "Revisa tu correo",
+		"qr": "Código QR para tu app de códigos",
+		"key": "¿No puedes escanearlo? Escribe esta clave:",
+		"invalidCode": "El código no es válido o venció. Revísalo e inténtalo otra vez."
+	},
+	"backup": {
+		"title": "Guarda tus códigos de respaldo",
+		"help": "Te dejan entrar si pierdes tu segundo factor. Cada uno sirve una vez y no volveremos a mostrarlos.",
+		"copy": "Copiar los códigos",
+		"copied": "Copiados",
+		"notCopied": "No se pudo copiar: anótalos",
+		"kept": "Ya los guardé"
+	},
+	"recover": {
+		"email": {
+			"title": "Recupera tu contraseña",
+			"help": "Escribe tu correo y te enviaremos un código."
+		},
+		"code": {
+			"title": "Revisa tu correo",
+			"help": "Si {{email}} tiene una cuenta activa, recibirás un código. Vale 10 minutos."
+		},
+		"password": {
+			"title": "Crea una contraseña nueva",
+			"help": "Cerraremos tus otras sesiones.",
+			"submit": "Guardar contraseña"
+		}
+	},
+	"register": {
+		"note": "Cinco pasos cortos. Nada se guarda hasta el final.",
+		"email": {
+			"title": "¿Cuál es tu correo?",
+			"help": "Con él entrarás a tu cuenta."
+		},
+		"name": {
+			"title": "¿Cómo te llamas?"
+		},
+		"birth": {
+			"title": "{{name}}, ¿cuándo naciste?",
+			"missing": "Elige el día, el mes y el año.",
+			"day": "Día",
+			"month": "Mes",
+			"year": "Año"
+		},
+		"password": {
+			"title": "Crea tu contraseña"
+		},
+		"review": {
+			"title": "Revisa y termina, {{name}}",
+			"edit": "Editar",
+			"editField": "Editar: {{field}}",
+			"extra": "Agregar alias o teléfono (opcional)",
+			"phone": "Teléfono con indicativo, como +573001234567 (opcional)",
+			"loadTerms": "Cargar los términos",
+			"terms": "Acepto los <terms>términos</terms> y la <policy>política de datos</policy>",
+			"termsMissing": "Acéptalos para crear la cuenta."
+		},
+		"verify": {
+			"title": "Verifica tu correo",
+			"help": "Enviamos un código a {{email}}. Vale 10 minutos.",
+			"done": "Tu correo está verificado.",
+			"resent": "Si hace falta, recibirás otro código"
+		},
+		"next": "Siguiente",
+		"haveAccount": "Ya tengo cuenta"
+	},
+	"done": {
+		"leaving": {
+			"title": "Listo",
+			"help": "Te llevamos de vuelta a la aplicación."
+		},
+		"passwordChanged": {
+			"title": "Tu contraseña cambió",
+			"help": "Ya puedes volver a la aplicación desde la que llegaste."
+		},
+		"accountCreated": {
+			"title": "Tu cuenta está lista",
+			"help": "Vuelve a la aplicación desde la que llegaste para iniciar sesión."
+		}
+	},
+	"logout": {
+		"note": "Cerrar la sesión también la cierra en las aplicaciones que la usan.",
+		"title": "¿Cerrar sesión?",
+		"account": "Cuenta: {{email}}",
+		"selectTitle": "¿Qué sesión quieres cerrar?",
+		"keep": "No cerrar",
+		"ended": {
+			"closed": {
+				"title": "Cerraste la sesión",
+				"help": "Ya puedes cerrar esta página."
+			},
+			"kept": {
+				"title": "Tu sesión sigue abierta",
+				"help": "Vuelve a la aplicación desde la que llegaste."
+			},
+			"none": {
+				"title": "No hay ninguna sesión abierta",
+				"help": "Ya puedes cerrar esta página."
+			},
+			"leaving": {
+				"title": "Listo",
+				"help": "Te llevamos de vuelta a la aplicación."
+			}
+		}
+	}
+}
