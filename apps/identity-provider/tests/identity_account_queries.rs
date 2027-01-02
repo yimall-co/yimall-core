@@ -45,6 +45,7 @@ fn full_account(state: AccountState, alias: Option<&str>) -> Account {
 		deletion: None,
 		created_at: Timestamp::from_epoch_secs(T0),
 		updated_at: Timestamp::from_epoch_secs(T0 + 77),
+		password_changed_at: None,
 	})
 }
 
@@ -267,6 +268,7 @@ mod flows {
 			deletion: None,
 			created_at: account.created_at(),
 			updated_at: account.updated_at(),
+			password_changed_at: None,
 		});
 		h.save(&revoked).await;
 		assert_eq!(

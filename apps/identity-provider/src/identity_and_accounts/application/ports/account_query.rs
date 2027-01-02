@@ -46,6 +46,8 @@ impl AccountClaims {
 pub struct AccountView {
 	pub state: AccountState,
 	pub claims: AccountClaims,
+	/// El último cambio de contraseña; `None` si no hubo.
+	pub password_changed_at: Option<Timestamp>,
 }
 
 impl AccountView {
@@ -54,6 +56,7 @@ impl AccountView {
 		let profile = account.profile();
 		Self {
 			state: account.state(),
+			password_changed_at: account.password_changed_at(),
 			claims: AccountClaims {
 				sub: account.id().clone(),
 				email: profile.email().clone(),

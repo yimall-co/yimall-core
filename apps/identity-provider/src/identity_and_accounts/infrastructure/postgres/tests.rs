@@ -15,7 +15,7 @@ use super::{
 // + salida/auditoría de T-05 + tipo de auditoría `password_reset`.
 #[test]
 fn the_context_ships_the_base_and_registration_migrations() {
-	assert_eq!(migration_count(), 11);
+	assert_eq!(migration_count(), 12);
 }
 
 // ADR-002: esquema `<app>_<contexto>`

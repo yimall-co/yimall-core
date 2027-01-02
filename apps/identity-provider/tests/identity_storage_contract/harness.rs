@@ -272,6 +272,7 @@ impl Harness {
 			deletion: scheduled_deletion(state),
 			created_at: base.created_at(),
 			updated_at: base.updated_at(),
+			password_changed_at: None,
 		});
 		self.save(&account).await;
 		account
@@ -338,5 +339,6 @@ pub fn account_with(
 		deletion: scheduled_deletion(state),
 		created_at: Timestamp::from_epoch_secs(T0),
 		updated_at: Timestamp::from_epoch_secs(T0),
+		password_changed_at: None,
 	})
 }

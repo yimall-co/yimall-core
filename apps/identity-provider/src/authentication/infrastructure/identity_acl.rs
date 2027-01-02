@@ -120,6 +120,7 @@ impl AccountDirectory for IdentityAccountsAcl {
 			sub: sub.clone(),
 			email,
 			standing,
+			password_changed_at: view.password_changed_at,
 		}))
 	}
 

@@ -97,6 +97,8 @@ impl Api {
 		let addr: SocketAddr = PEER.parse().unwrap();
 		request.extensions_mut().insert(ConnectInfo(addr));
 		let response = self.router.clone().oneshot(request).await.unwrap();
+		// The recovery mails after answering.
+		self.h.recovery.finish_deliveries().await;
 		let status = response.status();
 		let headers = response.headers().clone();
 		let bytes = response.into_body().collect().await.unwrap().to_bytes();

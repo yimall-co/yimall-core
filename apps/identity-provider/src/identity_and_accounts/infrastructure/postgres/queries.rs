@@ -49,6 +49,7 @@ impl AccountQuery for PostgresAccountQueries {
 		};
 		Ok(Some(AccountView {
 			state: AccountState::parse(&row.state).ok_or_else(corrupt)?,
+			password_changed_at: row.password_changed_at.map(to_timestamp),
 			claims: AccountClaims {
 				sub: AccountId::restore(&row.sub).map_err(|_| corrupt())?,
 				email: Email::parse(&row.email).map_err(|_| corrupt())?,

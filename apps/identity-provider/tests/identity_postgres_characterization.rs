@@ -86,6 +86,7 @@ pg_test!(
 			deletion: None,
 			created_at: at(40),
 			updated_at: at(60),
+			password_changed_at: None,
 		});
 		save(&backend, &changed).await.unwrap();
 

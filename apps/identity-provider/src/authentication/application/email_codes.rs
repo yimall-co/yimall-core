@@ -30,6 +30,13 @@ pub(super) enum IssueError {
 	Unavailable,
 }
 
+/// A code already stored, with its value until it is mailed.
+pub(super) struct IssuedCode {
+	code: EmailCode,
+	purpose: CodePurpose,
+	raw: SecretText,
+}
+
 /// The storage or the hasher failed while checking a code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CodesUnavailable;
@@ -107,6 +114,18 @@ impl EmailCodes {
 		recipient: &EmailAddress,
 		purpose: CodePurpose,
 	) -> Result<Timestamp, IssueError> {
+		let issued = self.issue(sub, purpose).await?;
+		self.deliver(&issued, recipient).await?;
+		Ok(issued.code.expires_at())
+	}
+
+	/// The first half of [`Self::issue_and_send`]: the code is stored and the
+	/// send counted, but nothing was mailed yet.
+	pub(super) async fn issue(
+		&self,
+		sub: &Subject,
+		purpose: CodePurpose,
+	) -> Result<IssuedCode, IssueError> {
 		// Cheap early exit before paying for a hash.
 		{
 			let now = self.clock.now();
@@ -135,18 +154,31 @@ impl EmailCodes {
 			.await
 			.map_err(storage)?;
 		tx.commit().await.map_err(storage)?;
+		Ok(IssuedCode {
+			code: issued,
+			purpose,
+			raw: code.secret().clone(),
+		})
+	}
 
+	/// The second half: mails the code, and discards it if it was not accepted
+	/// in time.
+	pub(super) async fn deliver(
+		&self,
+		issued: &IssuedCode,
+		recipient: &EmailAddress,
+	) -> Result<(), IssueError> {
 		let message = EmailMessage {
 			recipient: recipient.clone(),
 			content: EmailContent::OneTimeCode {
-				purpose,
-				code: code.secret().clone(),
+				purpose: issued.purpose,
+				code: issued.raw.clone(),
 			},
 		};
 		match tokio::time::timeout(self.timeout, self.mailer.send(message)).await {
-			Ok(Ok(())) => Ok(issued.expires_at()),
+			Ok(Ok(())) => Ok(()),
 			Ok(Err(_)) | Err(_) => {
-				self.discard(&issued).await;
+				self.discard(&issued.code).await;
 				Err(IssueError::NotSent)
 			}
 		}

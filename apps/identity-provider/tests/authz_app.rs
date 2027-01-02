@@ -790,6 +790,7 @@ impl App {
 			deletion: None,
 			created_at: base.created_at(),
 			updated_at: base.updated_at(),
+			password_changed_at: None,
 		});
 		tx.accounts().save(&account).await.unwrap();
 		tx.commit().await.unwrap();

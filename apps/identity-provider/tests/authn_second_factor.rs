@@ -87,6 +87,12 @@ flow_tests!(
 	an_account_deactivated_during_the_second_factor_keeps_no_session,
 	an_unreachable_identity_fails_closed_at_the_second_factor,
 	a_gone_request_stops_the_second_factor,
+	a_password_change_discards_the_logins_halfway,
+	a_late_password_change_notice_keeps_the_logins_with_the_new_password,
+	a_login_halfway_does_not_outrun_a_late_password_change_notice,
+	a_password_changed_during_the_second_factor_keeps_no_session,
+	a_password_changed_during_the_login_keeps_no_session,
+	a_step_up_waits_for_a_closing_without_holding_its_browser,
 	the_browser_limit_is_checked_before_a_code_is_spent,
 	a_second_factor_reauthenticates_the_session_of_the_account,
 	nothing_secret_reaches_a_debug_representation,
@@ -177,6 +183,148 @@ fn delivered_acr(h: &FlowHarness, ctx: &StepContext) -> Vec<Acr> {
 			other => panic!("unexpected outcome {other:?}"),
 		})
 		.collect()
+}
+
+// --- FR-101 of US-018: the password changed halfway ---
+
+async fn change_password(h: &FlowHarness, changed_at: Timestamp) {
+	h.flow
+		.close_sessions_of_account(&h.sub(EVA), CloseCause::PasswordChange, Some(changed_at))
+		.await
+		.unwrap();
+}
+
+// The second factor does not rescue a login that passed the old password,
+// however long after the change it arrives
+async fn a_password_change_discards_the_logins_halfway(h: FlowHarness) {
+	eva(&h, &[FactorKind::Totp]);
+	let browser = browser();
+	let ctx = pending(&h, &browser).await;
+	h.identity.set_factors(LUIS, &[FactorKind::Totp]);
+	let other_browser = self::browser();
+	let request = h.request(&format!("req-{}", next()), "");
+	let handle = h
+		.password_step(&request, LUIS, LUIS_PASSWORD, &other_browser)
+		.await;
+	let other = h.step(&request, &handle, &other_browser);
+	h.advance(1);
+	change_password(&h, h.now()).await;
+	h.advance(60);
+	assert_eq!(
+		h.second_factor
+			.verify(&ctx, SecondFactorKind::Totp, &code(TOTP_CODE))
+			.await
+			.unwrap_err(),
+		StepError::PendingInvalid
+	);
+	assert_eq!(valid_sessions(&h, &browser).await, 0);
+	// another account goes on
+	h.second_factor
+		.verify(&other, SecondFactorKind::Totp, &code(TOTP_CODE))
+		.await
+		.unwrap();
+}
+
+// FR-103: late or repeated, it leaves what started with the new password
+async fn a_late_password_change_notice_keeps_the_logins_with_the_new_password(h: FlowHarness) {
+	eva(&h, &[FactorKind::Totp]);
+	let changed_at = h.now();
+	h.advance(60);
+	let browser = browser();
+	let ctx = pending(&h, &browser).await;
+	change_password(&h, changed_at).await;
+	h.second_factor
+		.verify(&ctx, SecondFactorKind::Totp, &code(TOTP_CODE))
+		.await
+		.unwrap();
+	assert_eq!(valid_sessions(&h, &browser).await, 1);
+}
+
+// The notice did not arrive yet, but the owner knows: no code is spent
+async fn a_login_halfway_does_not_outrun_a_late_password_change_notice(h: FlowHarness) {
+	eva(&h, &[FactorKind::Totp]);
+	let browser = browser();
+	let ctx = pending(&h, &browser).await;
+	h.advance(1);
+	h.identity.password_changed(EVA, h.now());
+	h.advance(60);
+	assert_eq!(
+		h.second_factor
+			.verify(&ctx, SecondFactorKind::Totp, &code(TOTP_CODE))
+			.await
+			.unwrap_err(),
+		StepError::PendingInvalid
+	);
+	assert_eq!(h.identity.factor_calls(), 0);
+	assert_eq!(valid_sessions(&h, &browser).await, 0);
+}
+
+// The change comes after the first look at the account: the second one, with
+// the session already stored, closes it
+async fn a_password_changed_during_the_second_factor_keeps_no_session(h: FlowHarness) {
+	eva(&h, &[FactorKind::Totp]);
+	let browser = browser();
+	let ctx = pending(&h, &browser).await;
+	h.identity.change_password_after_next_read(EVA, h.now());
+	assert_eq!(
+		h.second_factor
+			.verify(&ctx, SecondFactorKind::Totp, &code(TOTP_CODE))
+			.await
+			.unwrap_err(),
+		StepError::PendingInvalid
+	);
+	assert_eq!(valid_sessions(&h, &browser).await, 0);
+	assert!(h.delivered(&ctx.request_id).is_empty());
+}
+
+async fn a_password_changed_during_the_login_keeps_no_session(h: FlowHarness) {
+	let browser = browser();
+	h.identity.password_changed(ANA, h.now());
+	let request = h.request(&format!("req-{}", next()), "");
+	assert!(matches!(
+		h.login(&request, ANA, ANA_PASSWORD, &browser).await,
+		Err(LoginError::InvalidCredentials)
+	));
+	assert_eq!(valid_sessions(&h, &browser).await, 0);
+	// a second later it can only be the new one
+	h.advance(1);
+	h.login(&request, ANA, ANA_PASSWORD, &browser)
+		.await
+		.unwrap();
+}
+
+// A closing takes the pending login and then the browser. A step-up that took
+// them in the other order would hold the browser while it waits for the login:
+// each would wait for the other
+async fn a_step_up_waits_for_a_closing_without_holding_its_browser(h: FlowHarness) {
+	let browser = browser();
+	let (_, ctx) = step_up_started(&h, &browser, 1).await;
+	// time for the closing to get in once the code is being checked
+	h.identity.set_delay(Duration::from_millis(400));
+	let totp = code(TOTP_CODE);
+	let step_up = h.second_factor.verify(&ctx, SecondFactorKind::Totp, &totp);
+	let closing = async {
+		while h.identity.factor_calls() == 0 {
+			tokio::time::sleep(Duration::from_millis(5)).await;
+		}
+		let mut tx = h.stores.uow.begin().await.unwrap();
+		tx.pending_logins()
+			.delete_of_account(&h.sub(ANA), None)
+			.await
+			.unwrap();
+		// the step-up is now waiting for that row
+		tokio::time::sleep(Duration::from_millis(700)).await;
+		tokio::time::timeout(
+			Duration::from_millis(500),
+			tx.sessions().lock_browser(&browser.hash()),
+		)
+		.await
+		.expect("the step-up does not hold the browser")
+		.unwrap();
+		tx.commit().await.unwrap();
+	};
+	let (step_up, ()) = tokio::join!(step_up, closing);
+	assert_eq!(step_up.unwrap_err(), StepError::PendingInvalid);
 }
 
 // --- FR-027 ---

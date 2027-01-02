@@ -40,7 +40,10 @@
 
 use std::sync::Arc;
 
+use tracing::Instrument;
+
 use super::audit_trail::{closing_event, fact_event, record};
+use super::deliveries::EmailDeliveries;
 use super::email_codes::{EmailCodes, IssueError};
 use super::flow::{LoginFlow, RequestError, Who};
 use super::lockout::record_failure;
@@ -84,6 +87,7 @@ pub struct RecoveryFlow {
 	setter: Arc<dyn PasswordSetter>,
 	probe: Arc<dyn LeakedPasswordProbe>,
 	codes: EmailCodes,
+	deliveries: EmailDeliveries,
 }
 
 /// The user asks for a recovery code (FR-059).
@@ -241,7 +245,19 @@ impl RecoveryFlow {
 			setter: ports.setter,
 			probe: ports.probe,
 			codes,
+			deliveries: EmailDeliveries::default(),
 		}
+	}
+
+	/// Shares the deliveries with whoever waits for them at shutdown.
+	pub fn with_deliveries(mut self, deliveries: EmailDeliveries) -> Self {
+		self.deliveries = deliveries;
+		self
+	}
+
+	/// Waits for the emails that went out after their answer.
+	pub async fn finish_deliveries(&self) {
+		self.deliveries.finish().await;
 	}
 
 	// --- step 1: the code ---
@@ -261,20 +277,26 @@ impl RecoveryFlow {
 			self.codes.spend_issue_cost().await;
 			return Ok(());
 		};
-		match self
-			.codes
-			.issue_and_send(&account.sub, &account.email, CodePurpose::Recovery)
-			.await
-		{
-			Ok(_) => Ok(()),
-			// FR-032: the limit is not revealed. FR-059: nor is a provider
-			// that refused the code (it was discarded).
+		match self.codes.issue(&account.sub, CodePurpose::Recovery).await {
+			// FR-059: the answer does not wait for the provider, and a code it
+			// refuses is discarded without telling.
+			Ok(issued) => {
+				let codes = self.codes.clone();
+				self.deliveries.start(
+					async move {
+						let _ = codes.deliver(&issued, &account.email).await;
+					}
+					// Its logs are still those of the request.
+					.in_current_span(),
+				);
+				Ok(())
+			}
+			// FR-032: the limit is not revealed.
 			Err(IssueError::Limited { .. }) => {
 				self.codes.spend_issue_cost().await;
 				Ok(())
 			}
-			Err(IssueError::NotSent) => Ok(()),
-			Err(IssueError::Unavailable) => Err(RecoveryError::Unavailable),
+			Err(IssueError::NotSent | IssueError::Unavailable) => Err(RecoveryError::Unavailable),
 		}
 	}
 
@@ -695,6 +717,10 @@ impl RecoveryFlow {
 		if account.standing != AccountStanding::Active {
 			return Err(RecoveryError::AccountDisabled);
 		}
+		// Another recovery or the owner changed the password meanwhile.
+		if account.password_changed_since(recovery.created_at()) {
+			return Err(RecoveryError::RecoveryInvalid);
+		}
 		Ok(Loaded { recovery, account })
 	}
 
@@ -762,6 +788,8 @@ impl RecoveryFlow {
 	) -> Result<(), DomainError> {
 		let now = self.base.clock.now();
 		let mut tx = self.base.unit_of_work.begin().await?;
+		// Before reading the sessions: see `try_close_sessions_of_account`.
+		tx.pending_logins().delete_of_account(sub, None).await?;
 		let known = tx.sessions().open_of_subject(sub).await?;
 		let mut browsers: Vec<BrowserIdHash> = Vec::new();
 		for session in &known {
@@ -843,7 +871,10 @@ impl RecoveryFlow {
 					session, cookie, ..
 				} => {
 					tx.commit().await.map_err(|_| ())?;
-					self.base.keep_if_active(&session).await.map_err(|_| ())?;
+					self.base
+						.keep_if_active(&session, None)
+						.await
+						.map_err(|_| ())?;
 					Ok((session, cookie))
 				}
 				Issued::LimitReached(_) => Err(()),
